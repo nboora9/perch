@@ -1,0 +1,395 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Perch Capability Map</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a spec sheet — fixed header band, summary strip, then grouped capability rows
+     in a three-column grid (name / status / tier) that stacks at phone width. */
+  :root {
+    --bg: #F6F8F7;
+    --surface: #FFFFFF;
+    --surface-2: #EFF3F1;
+    --fg: #14191A;
+    --muted: #5C6A6D;
+    --faint: #879497;
+    --line: #DCE3E0;
+    --line-strong: #C3CEC9;
+    --accent: #0B6B46;
+    --accent-soft: #E2F0E9;
+    --paid: #0B6B46;
+    --paid-soft: #E2F0E9;
+    --free: #4A5B63;
+    --free-soft: #E7ECEE;
+    --infra: #7A6410;
+    --infra-soft: #F6EFD8;
+    --font-ui: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-data: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1213;
+      --surface: #161B1C;
+      --surface-2: #1C2224;
+      --fg: #E9EFEC;
+      --muted: #96A3A3;
+      --faint: #76858A;
+      --line: #262E30;
+      --line-strong: #37403F;
+      --accent: #4ECB92;
+      --accent-soft: #14291F;
+      --paid: #4ECB92;
+      --paid-soft: #14291F;
+      --free: #9FB0B7;
+      --free-soft: #1D2427;
+      --infra: #D7B64A;
+      --infra-soft: #2A2411;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1213;
+    --surface: #161B1C;
+    --surface-2: #1C2224;
+    --fg: #E9EFEC;
+    --muted: #96A3A3;
+    --faint: #76858A;
+    --line: #262E30;
+    --line-strong: #37403F;
+    --accent: #4ECB92;
+    --accent-soft: #14291F;
+    --paid: #4ECB92;
+    --paid-soft: #14291F;
+    --free: #9FB0B7;
+    --free-soft: #1D2427;
+    --infra: #D7B64A;
+    --infra-soft: #2A2411;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 72px; }
+
+  /* ---------- header ---------- */
+  .eyebrow {
+    font-family: var(--font-data); font-size: 11px; font-weight: 600;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 42px); font-weight: 700; letter-spacing: -.025em;
+    line-height: 1.08; margin: 10px 0 0; text-wrap: balance;
+  }
+  .lede { color: var(--muted); font-size: 16px; max-width: 62ch; margin: 12px 0 0; }
+
+  /* ---------- trial strip ---------- */
+  .trial { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line);
+           border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 30px; }
+  .trial > div { background: var(--surface); padding: 18px 20px; min-width: 0; }
+  .trial .day { font-family: var(--font-data); font-size: 11px; font-weight: 600;
+                letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+  .trial .what { font-weight: 600; margin-top: 7px; font-size: 15px; }
+  .trial .note { color: var(--muted); font-size: 13.5px; margin-top: 5px; }
+  .trial > div.now { background: var(--accent-soft); }
+  .trial > div.now .day, .trial > div.now .what { color: var(--accent); }
+  .trial > div.now .note { color: var(--muted); }
+
+  /* ---------- summary ---------- */
+  .sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+  .sum div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+             padding: 14px 16px; min-width: 0; }
+  .sum b { display: block; font-family: var(--font-data); font-size: 26px; font-weight: 600;
+           letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .sum span { color: var(--muted); font-size: 12.5px; }
+
+  /* ---------- section headings ---------- */
+  h2 { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+       color: var(--fg); margin: 44px 0 0; }
+  h2 + .sub { color: var(--muted); font-size: 14px; margin-top: 5px; max-width: 70ch; }
+
+  /* ---------- filters ---------- */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+  .filters .lab { font-family: var(--font-data); font-size: 11px; letter-spacing: .1em;
+                  text-transform: uppercase; color: var(--faint); margin-right: 2px; }
+  .chipbtn { font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+             background: var(--surface); color: var(--muted);
+             border: 1px solid var(--line-strong); border-radius: 999px; padding: 5px 13px; }
+  .chipbtn[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .chipbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- the map ---------- */
+  .group { margin-top: 30px; }
+  .group > h3 {
+    font-size: 15px; font-weight: 600; margin: 0 0 2px;
+    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  }
+  .group > h3 .count { font-family: var(--font-data); font-size: 11.5px; color: var(--faint); font-weight: 500; }
+  .rows { border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+          background: var(--surface); margin-top: 10px; }
+  .row { display: grid; grid-template-columns: 1fr 112px 150px; gap: 14px;
+         padding: 13px 16px; border-top: 1px solid var(--line); align-items: start; }
+  .row:first-child { border-top: 0; }
+  .row .nm { font-weight: 500; min-width: 0; }
+  .row .nt { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .row.hide { display: none; }
+
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-data);
+          font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+          padding: 3px 9px; border-radius: 5px; white-space: nowrap; }
+  .chip.ship { background: var(--accent-soft); color: var(--accent); }
+  .chip.plan { background: var(--surface-2); color: var(--muted); }
+  .chip.paid { background: var(--paid-soft); color: var(--paid); }
+  .chip.free { background: var(--free-soft); color: var(--free); }
+  .chip.infra { background: var(--infra-soft); color: var(--infra); }
+  .tier { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .tier .qual { font-size: 12px; color: var(--muted); line-height: 1.35; }
+
+  /* ---------- notes blocks ---------- */
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+           padding: 20px 22px; margin-top: 14px; }
+  .panel.flag { border-left: 3px solid var(--accent); }
+  .panel h4 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  .panel p { margin: 0 0 10px; color: var(--muted); max-width: 72ch; }
+  .panel p:last-child { margin-bottom: 0; }
+  .panel strong { color: var(--fg); font-weight: 600; }
+  ol.decisions { margin: 0; padding-left: 20px; }
+  ol.decisions li { margin-bottom: 11px; color: var(--muted); max-width: 72ch; }
+  ol.decisions li:last-child { margin-bottom: 0; }
+  ol.decisions b { color: var(--fg); font-weight: 600; }
+
+  .principles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 14px; }
+  .principles div { background: var(--surface); border: 1px solid var(--line);
+                    border-radius: 10px; padding: 16px 18px; min-width: 0; }
+  .principles b { display: block; font-size: 14px; margin-bottom: 5px; }
+  .principles span { color: var(--muted); font-size: 13.5px; }
+
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
+           color: var(--faint); font-size: 12.5px; }
+
+  @media (max-width: 760px) {
+    .trial, .sum, .principles { grid-template-columns: 1fr; }
+    .sum { gap: 10px; }
+    .row { grid-template-columns: 1fr; gap: 8px; }
+    .row .meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .tier { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Perch · product plan</div>
+    <h1>Capability map and tiering</h1>
+    <p class="lede">Everything Perch does today, everything planned through 2.0, and which side of the paywall each one lands on. Fourteen days of the full product, then it settles into a free app that stays useful forever.</p>
+
+    <div class="trial">
+      <div class="now">
+        <div class="day">Day 0–14</div>
+        <div class="what">Everything unlocked</div>
+        <div class="note">No card, no account, no email. The whole product, including Reflexes and universal Now Playing.</div>
+      </div>
+      <div>
+        <div class="day">Day 15</div>
+        <div class="what">Settles to Perch Free</div>
+        <div class="note">Paid capabilities lock. Nothing is deleted and nothing breaks — the free app is a complete notch app on its own.</div>
+      </div>
+      <div>
+        <div class="day">Any time after</div>
+        <div class="what">One payment, resumed</div>
+        <div class="note">Rules, shelf items and history come back exactly as they were. Buying later costs nothing in lost work.</div>
+      </div>
+    </div>
+
+    <div class="sum" id="summary"></div>
+  </header>
+
+  <h2>How the line was drawn</h2>
+  <p class="sub">Four rules decided every row below. Where a capability was arguable, these broke the tie.</p>
+  <div class="principles">
+    <div><b>Free has to be a real product</b><span>Free notch apps already exist and are decent. A crippled free tier loses to boring.notch rather than converting. Free gets a complete, pleasant notch app.</span></div>
+    <div><b>Paid is what compounds</b><span>Things that save time every day, repeatedly, and get more valuable the longer they run. A person with nine reflexes has a reason to pay that a pretty island never gives.</span></div>
+    <div><b>Never paywall trust or access</b><span>Accessibility, localisation, security updates, privacy indicators and full-screen auto-hide stay free at every tier. Charging for these reads badly and earns refunds.</span></div>
+    <div><b>Nothing free ever becomes paid</b><span>Anything shipped free stays free for that user, for the life of the app. Taking something back is the fastest way to lose a one-time-purchase audience.</span></div>
+  </div>
+
+  <h2>The map</h2>
+  <p class="sub"><span id="mapcount">Every capability</span> across nine areas. Status is where it stands in the build today, not a promise of dates.</p>
+
+  <div class="filters" role="group" aria-label="Filter capabilities">
+    <span class="lab">Show</span>
+    <button class="chipbtn" data-f="all" aria-pressed="true">All</button>
+    <button class="chipbtn" data-f="free" aria-pressed="false">Free only</button>
+    <button class="chipbtn" data-f="paid" aria-pressed="false">Paid only</button>
+    <button class="chipbtn" data-f="shipping" aria-pressed="false">Shipping today</button>
+    <button class="chipbtn" data-f="planned" aria-pressed="false">Still to build</button>
+  </div>
+
+  <div id="map"></div>
+
+  <h2>What happens on day 15</h2>
+  <div class="panel flag">
+    <h4>Features lock. Data never does.</h4>
+    <p>Reflexes beyond the free two are <strong>paused, not deleted</strong>, and the rule library shows them greyed with a count. Clipboard history stops recording but keeps what it has. Shelf items stay on the shelf. Layouts stay saved.</p>
+    <p>This matters for two reasons. It is the honest thing to do with work someone created during a trial, and it is the strongest re-conversion hook there is — every time they open the library and see four paused reflexes they wrote themselves, that is a better argument than any upgrade screen.</p>
+    <p>One hard rule: <strong>no nag screens, no countdown badges, no modal on launch.</strong> A locked capability shows a single inline line explaining what it does and a buy button. Mac utility buyers punish nagging harder than they punish price.</p>
+  </div>
+
+  <h2>Four calls I would argue about</h2>
+  <div class="panel">
+    <ol class="decisions">
+      <li><b>Universal Now Playing — paid or free?</b> It is marked paid because it is the single most expensive thing to build and maintain, and the most visible differentiator. The counter-argument is real: it is also the best demo in the product, and putting it free would make Perch Free obviously better than every free competitor. A middle path: free users get it for browsers only, paid adds VLC, IINA and Podcasts.</li>
+      <li><b>Two free reflexes, or three?</b> Two matches IFTTT's free tier and is enough to feel the idea. Three is enough to build a morning routine, which is where the habit forms. I would start at two and raise it if conversion is weak — it is much easier to give more later than to take back.</li>
+      <li><b>The Shelf's free limit.</b> Five items with no persistence across quit keeps the feature genuinely useful while leaving a clear reason to upgrade. A hard three feels mean; unlimited gives away one of the better paid hooks.</li>
+      <li><b>Does the iPhone app earn its own price?</b> It is marked as part of the paid unlock. If the cross-device entitlement proves awkward under App Review, selling iOS Pro separately at a lower price is the fallback, and that decision changes the Mac price too.</li>
+    </ol>
+  </div>
+
+  <footer>
+    Status reflects the Swift build as of 3 October 2026. Version tags are sequence, not dates. Free and paid assignments are proposals for review, not decisions.
+  </footer>
+</div>
+
+<script>
+  // [name, note, status, tier, qualifier]
+  // status: ship | v1.0 | v1.1 | v1.2 | v1.3 | v1.4 | v1.5 | v2.0
+  // tier:   free | paid | infra
+  const GROUPS = [
+    ["The island", [
+      ["Island on the real notch", "Sits over the notch, flares into the menu bar", "ship", "free"],
+      ["Virtual island", "Non-notch Macs and external displays", "ship", "free"],
+      ["Hover to peek, click to expand", "The core interaction", "ship", "free"],
+      ["Swipe and scroll gestures", "Change widget, open, close", "ship", "free"],
+      ["Duo view", "Media and calendar side by side", "ship", "free"],
+      ["Appearance settings", "Corner radius, hover behaviour, which widgets show", "ship", "free"],
+      ["Free-form layout editing", "Drag anything anywhere, save per screen and per Focus", "v2.0", "paid"]
+    ]],
+    ["Media", [
+      ["Now Playing — Music and Spotify", "Art, title, artist, album", "ship", "free"],
+      ["Transport and seek bar", "Play, skip, scrub", "ship", "free"],
+      ["Audio visualiser", "Decorative level bars while playing", "ship", "free"],
+      ["Collapsed playing sliver", "Art one side, meter the other, while the island is shut", "ship", "free"],
+      ["Universal Now Playing", "Safari, Chrome, VLC, IINA, Podcasts — via the MediaRemote adapter", "v1.0", "paid", "see decision 1"],
+      ["Synced lyrics", "In the expanded view", "v2.0", "paid"]
+    ]],
+    ["HUDs and system alerts", [
+      ["Volume HUD", "Replaces the grey system box", "ship", "free"],
+      ["Brightness HUD", "Same, via DisplayServices", "ship", "free"],
+      ["Fine steps on ⌥⇧", "Quarter increments", "ship", "free"],
+      ["Charging and battery alerts", "Plugged, unplugged, full, low, critical", "ship", "free"],
+      ["Bluetooth connect and disconnect", "Named, with a device-type icon", "ship", "free"],
+      ["Focus mode changes", "By the focus's own name and symbol", "ship", "free"],
+      ["Full-screen and screen-share auto-hide", "Gets out of the way of video and presentations", "v1.0", "free", "never paywalled"],
+      ["Per-app auto-hide rules", "Fine-grained control over which apps hide it", "v1.0", "paid"]
+    ]],
+    ["Time and calendar", [
+      ["Mini month with busy days", "Dots on days that have events", "ship", "free"],
+      ["Upcoming events", "Next few, coloured by calendar", "ship", "free"],
+      ["Idle and lock presence", "Clock, date and battery after unlocking", "ship", "free"],
+      ["Meeting countdown with Join", "Opens Zoom, Meet or Teams directly", "v1.3", "paid"],
+      ["Timers, stopwatch, Pomodoro", "As live activities in the island", "v1.3", "paid"]
+    ]],
+    ["Shelf and clipboard", [
+      ["Drop files onto the notch", "Park them without leaving what you are doing", "ship", "free", "5 items, not kept on quit"],
+      ["Drag out, reveal, AirDrop all", "Getting things back off the shelf", "ship", "free"],
+      ["Unlimited shelf, kept across restarts", "The shelf as a real holding area", "v1.2", "paid", "see decision 3"],
+      ["Clipboard history", "Text, images, links and files, searchable", "v1.2", "paid"],
+      ["OCR from a screenshot", "Copy an image, get the text", "v1.2", "paid"],
+      ["Convert, compress, rename", "Quick actions on anything on the shelf", "v1.2", "paid"],
+      ["Screenshot annotation", "Mark up before sending", "v2.0", "paid"]
+    ]],
+    ["Reflexes — the automation engine", [
+      ["Trigger bus", "Services post events instead of drawing pills — internal plumbing", "v1.0", "infra", "not user-facing"],
+      ["Two preset reflexes", "Ready-made, switch on and go", "v1.3", "free", "see decision 2"],
+      ["Rule builder", "When / If / Then, about fifteen seconds to write one", "v1.3", "paid"],
+      ["Unlimited custom reflexes", "No cap, no per-rule charge, ever", "v1.3", "paid"],
+      ["Rule library and activity log", "Every run logged, including the ones that skipped and why", "v1.3", "paid"],
+      ["Run a Shortcut, script or webhook", "The escape hatch — Apple's whole action catalogue", "v1.3", "paid"],
+      ["Developer activities", "Xcode builds and agent task status in the island", "v1.3", "paid"],
+      ["Rule suggestions", "Apple's on-device model proposes, you approve, the engine executes", "v2.0", "paid"],
+      ["Shareable rule files", "Import a reflex someone posted", "v2.0", "free", "import free, authoring paid"]
+    ]],
+    ["Devices and privacy", [
+      ["Haptic feedback", "A click on expand, a tap on an update", "v1.1", "free", "it is the demo"],
+      ["Privacy indicators", "Camera and mic dots that name the app using them", "v1.5", "free", "never paywalled"],
+      ["Trackpad-edge swipe", "Thumb on the trackpad edge, plus custom gesture mapping", "v1.1", "paid"],
+      ["Device battery panel", "AirPods per earbud and case, iPhone, Watch, keyboard, mouse", "v1.5", "paid"],
+      ["Menu bar overflow", "Icons stop disappearing behind the notch", "v2.0", "paid"]
+    ]],
+    ["iPhone and cross-device", [
+      ["Live Activities in the Dynamic Island", "The real one — timers and now playing", "v1.4", "free"],
+      ["Perch actions in Shortcuts", "App Intents, Control Centre, Action button, Siri", "v1.4", "paid"],
+      ["iCloud sync", "Rules and layouts across devices, through the user's own iCloud", "v1.4", "paid"],
+      ["Place and NFC triggers", "iPhone notices, the Mac reacts", "v1.4", "paid"],
+      ["Mac events on the iPhone", "A build finishes at the desk, it appears in your pocket", "v2.0", "paid", "needs an APNs relay"]
+    ]],
+    ["Platform, polish and trust", [
+      ["Signing, notarisation, auto-update", "Sparkle, so updates are not a chore", "v1.0", "free"],
+      ["14-day full trial", "No card, no account, no email to start", "v1.0", "infra"],
+      ["Onboarding", "One permission at a time, with a reason for each", "v1.0", "free"],
+      ["VoiceOver, Reduce Transparency, keyboard navigation", "The island is operable without a mouse or sight", "v1.0", "free", "never paywalled"],
+      ["Localisation", "German, French, Spanish, Japanese, Chinese", "v1.0", "free"],
+      ["Event-driven, near-zero idle CPU", "No polling timers, good energy impact", "v1.0", "free"],
+      ["Opt-in crash diagnostics", "Off by default, with a visible switch", "v1.0", "free"],
+      ["Settings search and reset", "Six panes, searchable, each resettable", "v1.0", "free"]
+    ]]
+  ];
+
+  const STATUS_LABEL = { ship: "Shipping" };
+  const TIER_LABEL = { free: "Free", paid: "Paid", infra: "Infrastructure" };
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+
+  let shipping = 0, planned = 0, free = 0, paid = 0, total = 0;
+
+  const mapEl = document.getElementById("map");
+  mapEl.innerHTML = GROUPS.map(([title, items]) => {
+    const rows = items.map(([nm, nt, status, tier, qual]) => {
+      total++;
+      if (status === "ship") shipping++; else planned++;
+      if (tier === "free") free++; else if (tier === "paid") paid++;
+      const statusClass = status === "ship" ? "ship" : "plan";
+      const statusText = STATUS_LABEL[status] || status;
+      return `<div class="row" data-status="${status === "ship" ? "shipping" : "planned"}" data-tier="${tier}">
+        <div class="nm">${esc(nm)}<div class="nt">${esc(nt)}</div></div>
+        <div class="meta"><span class="chip ${statusClass}">${esc(statusText)}</span></div>
+        <div class="tier"><span class="chip ${tier}">${esc(TIER_LABEL[tier])}</span>${qual ? `<span class="qual">${esc(qual)}</span>` : ""}</div>
+      </div>`;
+    }).join("");
+    return `<section class="group">
+      <h3>${esc(title)} <span class="count">${items.length}</span></h3>
+      <div class="rows">${rows}</div>
+    </section>`;
+  }).join("");
+
+  document.getElementById("mapcount").textContent = total + " capabilities";
+
+  document.getElementById("summary").innerHTML = [
+    [total, "capabilities mapped"],
+    [shipping, "already in the build"],
+    [free, "free forever"],
+    [paid, "behind the paid unlock"]
+  ].map(([n, label]) => `<div><b>${n}</b><span>${label}</span></div>`).join("");
+
+  const buttons = Array.from(document.querySelectorAll(".chipbtn"));
+  const rows = Array.from(document.querySelectorAll(".row"));
+  buttons.forEach(btn => btn.addEventListener("click", () => {
+    const f = btn.dataset.f;
+    buttons.forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+    rows.forEach(r => {
+      const show = f === "all" || r.dataset.tier === f || r.dataset.status === f;
+      r.classList.toggle("hide", !show);
+    });
+    document.querySelectorAll(".group").forEach(g => {
+      const visible = g.querySelectorAll(".row:not(.hide)").length;
+      g.hidden = visible === 0;
+      const c = g.querySelector(".count");
+      if (c) c.textContent = visible === g.querySelectorAll(".row").length ? g.querySelectorAll(".row").length : visible + " of " + g.querySelectorAll(".row").length;
+    });
+  }));
+</script>
+
+</body></html>

@@ -1,0 +1,307 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Perch Next Bets</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  --bg:#F5F5F7; --surface:#FFFFFF; --ink:#1D1D1F; --muted:#5F6066; --line:#E1E1E6;
+  --accent:#C2410C; --blue:#0A63D6; --green:#1E7F3F; --amber:#8A5A00; --red:#B3261E;
+  --good-bg:#E3F4E8; --warn-bg:#FBF0D9; --bad-bg:#F9E1DE;
+  --island:#0B0B0D; --island-ink:#F5F5F7; --island-muted:#9A9AA0; --chip:#2C2C2E;
+  --wall:linear-gradient(115deg,#3B5CB8 0%,#8E6F93 55%,#E8894B 100%);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B0B0D; --surface:#1C1C1E; --ink:#F5F5F7; --muted:#A1A1A6; --line:#2C2C2E;
+    --accent:#FF9F0A; --blue:#64A8FF; --green:#30D158; --amber:#FFD60A; --red:#FF6961;
+    --good-bg:#12301C; --warn-bg:#33290F; --bad-bg:#3A1D18;
+    --island:#000000; --chip:#2C2C2E;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+    --bg:#0B0B0D; --surface:#1C1C1E; --ink:#F5F5F7; --muted:#A1A1A6; --line:#2C2C2E;
+    --accent:#FF9F0A; --blue:#64A8FF; --green:#30D158; --amber:#FFD60A; --red:#FF6961;
+    --good-bg:#12301C; --warn-bg:#33290F; --bad-bg:#3A1D18;
+    --island:#000000; --chip:#2C2C2E;
+    color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,-apple-system,"Helvetica Neue",Arial,sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding-inline:20px;padding-block:48px 72px;display:grid;gap:56px}
+h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-0.02em;line-height:1.15}
+h1{font-size:clamp(32px,6vw,46px);font-weight:800}
+h2{font-size:28px;font-weight:700}
+h3{font-size:18px;font-weight:700;letter-spacing:-0.01em}
+p{margin:0;max-width:68ch}
+.eyebrow{font:600 12px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.lede{font-size:18px;color:var(--muted)}
+header,section{display:grid;gap:18px}
+.muted{color:var(--muted)}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.figure{border-radius:20px;background:var(--wall);padding:0 16px 28px;display:flex;flex-direction:column;align-items:center;gap:14px;overflow:hidden}
+.figure.plain{background:var(--surface);border:1px solid var(--line);padding:24px}
+.cap{font-size:13px;color:var(--muted);margin-top:-6px}
+.island{background:var(--island);color:var(--island-ink);border-radius:0 0 28px 28px;padding:16px 22px 18px;width:min(100%,560px);box-shadow:0 18px 40px rgba(0,0,0,.4);display:grid;gap:12px}
+.island .row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.island small{color:var(--island-muted);font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px;background:var(--chip);color:var(--island-ink)}
+.pill.red{background:#FF453A;color:#1A0503}
+.pill.green{background:#30D158;color:#06210F}
+.pill.amber{background:#FFD60A;color:#2A2200}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14.5px}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 11px/1.3 "JetBrains Mono",monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.v{display:inline-block;font:600 11px/1 "JetBrains Mono",monospace;padding:5px 8px;border-radius:999px;white-space:nowrap}
+.v.yes{background:var(--good-bg);color:var(--green)}
+.v.part{background:var(--warn-bg);color:var(--amber)}
+.v.no{background:var(--bad-bg);color:var(--red)}
+.v.done{background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+ul.clean{margin:0;padding-left:20px;display:grid;gap:6px;max-width:68ch}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:640px){.two{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;display:grid;gap:8px;align-content:start}
+.phone{width:250px;border-radius:44px;background:#1C1C1E;padding:12px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.screen{border-radius:34px;background:linear-gradient(180deg,#2B3A67,#6E4D6E 60%,#C77A4B);height:420px;padding:14px 12px;display:flex;flex-direction:column;align-items:center;gap:14px;color:#fff}
+.di{background:#000;border-radius:22px;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;font-size:12.5px;font-weight:600}
+.lock{font-size:46px;font-weight:300;letter-spacing:-1px;margin-top:6px}
+.la{background:rgba(20,20,22,.78);border-radius:20px;padding:12px 14px;width:100%;display:grid;gap:8px;font-size:12.5px}
+.bar{height:6px;border-radius:999px;background:rgba(255,255,255,.18);overflow:hidden}
+.bar i{display:block;height:100%;background:#0A84FF;border-radius:999px}
+.chat{display:grid;gap:10px;width:min(100%,460px)}
+.b{padding:10px 14px;border-radius:18px;max-width:80%;font-size:14.5px;line-height:1.45}
+.b.me{background:#0A84FF;color:#fff;justify-self:end;border-bottom-right-radius:6px}
+.b.bot{background:var(--surface);color:var(--ink);border:1px solid var(--line);justify-self:start;border-bottom-left-radius:6px}
+.toggles{display:grid;gap:0;width:min(100%,520px);background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.toggles div{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-size:14.5px}
+.toggles div:last-child{border-bottom:0}
+.sw{width:38px;height:22px;border-radius:999px;background:#34C759;position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.off{background:var(--line)}
+.sw.off::after{right:auto;left:2px}
+.fingers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media (max-width:640px){.fingers{grid-template-columns:1fr 1fr}}
+.finger{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:8px}
+.finger svg{width:64px;height:44px}
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px;display:grid;gap:6px}
+footer a{color:var(--blue)}
+a{color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">Perch · research brief · 2 October 2026</div>
+  <h1>Perch next bets: meetings, AI, gestures and every Apple device</h1>
+  <p class="lede">Each idea you raised, checked against what macOS and iOS actually allow, with a mockup of how it could look and where it fits in the roadmap. Mockups are proposals, not built features.</p>
+</header>
+
+<section aria-labelledby="sum">
+  <h2 id="sum">At a glance</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Idea</th><th>Possible?</th><th>How, in one line</th><th>Phase</th></tr>
+    <tr><td>Meeting mode</td><td><span class="v yes">Yes, public APIs</span></td><td>CoreAudio names the app using the mic (macOS 14.2+)</td><td>B</td></tr>
+    <tr><td>AI-native Perch</td><td><span class="v yes">Yes</span></td><td>Perch as an MCP server, plus App Intents for Siri</td><td>B–C</td></tr>
+    <tr><td>Trackpad 1–4 finger gestures</td><td><span class="v part">Partly</span></td><td>2-finger, pinch, force click public; 3–4 finger raw touches need a private framework</td><td>C</td></tr>
+    <tr><td>Mouse gestures, side buttons</td><td><span class="v yes">Yes</span></td><td>Event tap, which Perch already has for media keys</td><td>B</td></tr>
+    <tr><td>Fix mouse scrolling, smooth scroll</td><td><span class="v yes">Yes</span></td><td>Rewrite wheel events: own direction, interpolation, curves</td><td>B</td></tr>
+    <tr><td>Vorssaint-style tools with toggles</td><td><span class="v yes">Yes</span></td><td>Half already in Perch; the rest are small modules</td><td>B–C</td></tr>
+    <tr><td>Login, use on many devices</td><td><span class="v yes">Yes</span></td><td>Sign in with Apple and CloudKit, no server of our own</td><td>B</td></tr>
+    <tr><td>Perch for iPhone</td><td><span class="v yes">Yes</span></td><td>Companion app with its own Live Activities and widgets</td><td>C</td></tr>
+    <tr><td>Message a bot to do things</td><td><span class="v part">Yes, with limits</span></td><td>Siri and Shortcuts natively; Telegram bot easy; WhatsApp and iMessage harder</td><td>C–D</td></tr>
+  </table></div>
+</section>
+
+<section aria-labelledby="meet">
+  <div class="eyebrow">1 · Live meetings and sessions</div>
+  <h2 id="meet">Meeting mode: the island becomes your call controls</h2>
+  <div class="figure" role="img" aria-label="Mockup: island during a Zoom call with a timer, mute, camera and leave buttons">
+    <div class="island">
+      <div class="row"><span><span class="dot" style="background:#30D158"></span> <b>Zoom</b> · Design review</span><span class="mono">24:16</span></div>
+      <div class="row">
+        <span class="pill red">● Mic muted</span><span class="pill green">◉ Camera on</span><span class="pill">✋ Hand</span><span class="pill">⇥ Leave</span>
+      </div>
+      <small>You're talking while muted · next meeting in 4 min</small>
+    </div>
+  </div>
+  <p class="cap">Mockup. Appears by itself when a meeting app starts using the microphone.</p>
+  <ul class="clean">
+    <li><b>Auto-detect:</b> since macOS 14.2 CoreAudio lists which process is using audio input, so Perch knows "Zoom is in a call" without guessing.</li>
+    <li><b>One mute for every app:</b> mute the microphone itself, with a big state no app can hide, and ⌃⌥M from anywhere.</li>
+    <li><b>"You're talking while muted":</b> needs microphone permission so Perch can see input level. Optional, off by default.</li>
+    <li><b>Call timer, next-meeting warning, Leave, and Do Not Disturb</b> held for the length of the call.</li>
+    <li><b>Screen-share safe:</b> hides personal widgets while sharing; alerts held until after.</li>
+    <li><b>After the call:</b> notes and links from the chat land on the Shelf.</li>
+  </ul>
+  <p class="muted">Not proposed: recording or transcribing other people. That needs everyone's consent and a different product.</p>
+</section>
+
+<section aria-labelledby="ai">
+  <div class="eyebrow">2 · AI-ready, AI-native</div>
+  <h2 id="ai">Make Perch the place AI shows its work</h2>
+  <p>Future Macs will run more AI agents, not fewer. The notch is the natural place for them to show progress and ask permission, the same way the Dynamic Island shows a ride or a delivery.</p>
+  <div class="figure" role="img" aria-label="Mockup: island showing an AI agent asking for approval to run tests">
+    <div class="island">
+      <div class="row"><span>✳ <b>Claude Code</b> · perch-app</span><span class="pill amber">Needs you</span></div>
+      <div>Wants to run <span class="mono">swift test</span> in the project folder</div>
+      <div class="row"><span class="pill green">Allow once</span><span class="pill">Always for tests</span><span class="pill">Deny</span></div>
+    </div>
+  </div>
+  <p class="cap">Mockup. Any agent that speaks MCP could do this.</p>
+  <div class="two">
+    <div class="card"><h3>Perch as an MCP server</h3><p class="muted">Agents call Perch tools: show progress, ask approval, drop a file on the Shelf, read what's playing. One integration covers Claude and other MCP clients.</p></div>
+    <div class="card"><h3>App Intents for Siri and Shortcuts</h3><p class="muted">Every Perch action becomes something Siri, Shortcuts and Apple Intelligence can run: "start a 25-minute focus", "mute my mic".</p></div>
+    <div class="card"><h3>Already in Perch</h3><p class="muted">Offline voice commands, and Jarvis with Claude and approval for anything risky. These become the first MCP tools.</p></div>
+    <div class="card"><h3>On-device model, parked</h3><p class="muted">If revisited: Apple's Foundation Models framework, no download, tool calling, Apple Intelligence Macs on macOS 26.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="gest">
+  <div class="eyebrow">3 · Gestures that hook people</div>
+  <h2 id="gest">A gesture set worth learning</h2>
+  <div class="fingers">
+    <div class="finger"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="1" y="1" width="62" height="42" rx="8" fill="none" stroke="currentColor" opacity=".35"/><circle cx="32" cy="22" r="6" fill="#FF9F0A"/></svg><h3>1 finger</h3><p class="muted">Force click the notch: Quick Look the top item. Public API.</p></div>
+    <div class="finger"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="1" y="1" width="62" height="42" rx="8" fill="none" stroke="currentColor" opacity=".35"/><circle cx="26" cy="22" r="6" fill="#FF9F0A"/><circle cx="38" cy="22" r="6" fill="#FF9F0A"/></svg><h3>2 fingers</h3><p class="muted">Today: pull down to open, right side for Controls, swipe pages, ⌥ dial. Public.</p></div>
+    <div class="finger"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="1" y="1" width="62" height="42" rx="8" fill="none" stroke="currentColor" opacity=".35"/><circle cx="20" cy="22" r="6" fill="#0A84FF"/><circle cx="32" cy="22" r="6" fill="#0A84FF"/><circle cx="44" cy="22" r="6" fill="#0A84FF"/></svg><h3>3 fingers</h3><p class="muted">Swipe down from the trackpad's top edge: open Perch from anywhere. Private framework.</p></div>
+    <div class="finger"><svg viewBox="0 0 64 44" aria-hidden="true"><rect x="1" y="1" width="62" height="42" rx="8" fill="none" stroke="currentColor" opacity=".35"/><circle cx="14" cy="22" r="5.5" fill="#0A84FF"/><circle cx="26" cy="22" r="5.5" fill="#0A84FF"/><circle cx="38" cy="22" r="5.5" fill="#0A84FF"/><circle cx="50" cy="22" r="5.5" fill="#0A84FF"/></svg><h3>4 fingers</h3><p class="muted">Tap: Controls; swipe: switch layout. Private framework; macOS uses some 4-finger swipes.</p></div>
+  </div>
+  <div class="table-wrap"><table>
+    <tr><th>Mouse gesture</th><th>Does</th><th>How</th></tr>
+    <tr><td>Hold right button, flick up</td><td>Open the island</td><td>Event tap (have it)</td></tr>
+    <tr><td>Hold right button, flick left / right</td><td>Back / forward, or switch Spaces</td><td>Event tap</td></tr>
+    <tr><td>Side buttons</td><td>Back / forward, Controls, Shelf</td><td>Event tap, remappable</td></tr>
+    <tr><td>Middle click on the notch</td><td>Mute the mic in a meeting</td><td>Event tap</td></tr>
+  </table></div>
+  <p class="muted">Orange: public APIs, safe for a paid app. Blue: private MultitouchSupport, the way BetterTouchTool does it. Behind a switch that turns itself off if a macOS update breaks it, and it must not fight Mission Control's own gestures.</p>
+</section>
+
+<section aria-labelledby="scroll">
+  <div class="eyebrow">4 · Fix scrolling on the Mac</div>
+  <h2 id="scroll">Mouse and trackpad finally scroll their own way</h2>
+  <p>macOS uses one natural-scrolling setting for both, and a wheel mouse jumps line by line because macOS doesn't smooth its notches. Mos, LinearMouse and Mac Mouse Fix exist only to fix this. Perch already has the event tap needed.</p>
+  <div class="figure plain" role="img" aria-label="Mockup of a Scrolling settings section with toggles">
+    <div class="toggles">
+      <div><span>Mouse scrolls the other way from the trackpad</span><span class="sw"></span></div>
+      <div><span>Smooth scrolling for wheel mice</span><span class="sw"></span></div>
+      <div><span>Scroll speed: gentle start, fast flick</span><span class="mono muted">Curve ▾</span></div>
+      <div><span>Shift + wheel scrolls sideways</span><span class="sw"></span></div>
+      <div><span>Turn off in games and design apps</span><span class="mono muted">3 apps ›</span></div>
+    </div>
+  </div>
+  <p class="cap">Mockup of a new Scrolling section in Settings.</p>
+</section>
+
+<section aria-labelledby="tools">
+  <div class="eyebrow">5 · Tools, Vorssaint-style</div>
+  <h2 id="tools">A toolbox where each tool is a switch</h2>
+  <p>Vorssaint is a free, open-source menu bar toolkit where you install only the tools you use. Perch already has many of them, as plugins. The idea: one Tools page where every tool can be turned on or off.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Tool</th><th>In Perch?</th><th>Note</th></tr>
+    <tr><td>File shelf, keep awake, system and network monitor</td><td><span class="v done">Built</span></td><td>Already widgets and buttons</td></tr>
+    <tr><td>Clipboard history</td><td><span class="v yes">Planned B</span></td><td>Shelf tab</td></tr>
+    <tr><td>Volume per app</td><td><span class="v yes">Planned B</span></td><td>Needs the same audio tap the visualizer uses</td></tr>
+    <tr><td>Link cleaner</td><td><span class="v yes">Planned B</span></td><td>Strips tracking from copied links</td></tr>
+    <tr><td>Window snapping</td><td><span class="v yes">Planned C</span></td><td>Accessibility API, which Perch has</td></tr>
+    <tr><td>Colour picker, text from screen</td><td><span class="v yes">Planned C</span></td><td>Text capture needs screen recording permission</td></tr>
+    <tr><td>App uninstaller</td><td><span class="v part">Maybe</span></td><td>Deletes files: needs great care</td></tr>
+  </table></div>
+</section>
+
+<section aria-labelledby="acct">
+  <div class="eyebrow">6 · Sign in, every device</div>
+  <h2 id="acct">One Perch across Mac, iPhone, iPad and Watch</h2>
+  <div class="figure plain">
+    <svg viewBox="0 0 720 230" width="100%" role="img" aria-label="Diagram: Macs, iPhone, iPad and Watch sync through iCloud with Sign in with Apple; an optional relay handles messaging bots">
+      <rect x="290" y="80" width="140" height="70" rx="16" fill="#0A84FF"/>
+      <text x="360" y="112" text-anchor="middle" fill="#fff" font-family="Inter,Arial" font-size="17" font-weight="700">iCloud</text>
+      <text x="360" y="134" text-anchor="middle" fill="#fff" font-family="Inter,Arial" font-size="13">CloudKit · no server</text>
+      <g font-family="Inter,Arial" font-size="15" font-weight="600">
+        <rect x="20" y="20" width="160" height="56" rx="14" fill="#2C2C2E"/><text x="100" y="54" text-anchor="middle" fill="#fff">Mac · Perch</text>
+        <rect x="20" y="154" width="160" height="56" rx="14" fill="#2C2C2E"/><text x="100" y="188" text-anchor="middle" fill="#fff">Second Mac</text>
+        <rect x="540" y="20" width="160" height="56" rx="14" fill="#2C2C2E"/><text x="620" y="54" text-anchor="middle" fill="#fff">iPhone · iPad</text>
+        <rect x="540" y="154" width="160" height="56" rx="14" fill="#2C2C2E"/><text x="620" y="188" text-anchor="middle" fill="#fff">Apple Watch</text>
+      </g>
+      <g stroke="#8E8E93" stroke-width="2" fill="none">
+        <path d="M180 48 L290 100"/><path d="M180 182 L290 130"/><path d="M540 48 L430 100"/><path d="M540 182 L430 130"/>
+      </g>
+    </svg>
+  </div>
+  <ul class="clean">
+    <li><b>Sign in with Apple</b>, no new password. CloudKit syncs layouts, settings, Shelf items and Live Activities between a person's devices. It's Apple's backend, free within generous limits, so there's no server for us to run.</li>
+    <li>The account also carries the licence, so buying once covers all your Macs.</li>
+    <li>A server of our own is needed only for two things: pushing Live Activity updates to the iPhone when the app is closed (APNs), and messaging bots.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="ios">
+  <div class="eyebrow">7 · Perch for iPhone</div>
+  <h2 id="ios">Your Mac, on your iPhone's Lock Screen</h2>
+  <div class="two">
+    <div class="figure" style="padding:28px 16px" role="img" aria-label="Mockup: iPhone Lock Screen with a Mac build Live Activity and a Dynamic Island showing the build">
+      <div class="phone"><div class="screen">
+        <div class="di"><span>⚒ Mac</span><span>Build 72%</span></div>
+        <div class="lock">9:41</div>
+        <div class="la"><div style="display:flex;justify-content:space-between"><b>Perch · MacBook Air</b><span>72%</span></div><div>Xcode · Perch (Release)</div><div class="bar"><i style="width:72%"></i></div></div>
+        <div class="la"><div style="display:flex;justify-content:space-between"><b>Focus timer</b><span>18:22</span></div></div>
+      </div></div>
+    </div>
+    <div class="card"><h3>What the iPhone app does</h3>
+      <ul class="clean">
+        <li><b>Live Activities</b> for what your Mac is doing: builds, downloads, timers, a call in progress. Perch's own, which iOS allows, unlike reading other apps'. They also show on Apple Watch.</li>
+        <li><b>Remote controls:</b> play, pause, volume, lock the Mac, start a timer.</li>
+        <li><b>Share to Mac:</b> send a photo or link from the iPhone straight to the Mac's Shelf.</li>
+        <li><b>Widgets:</b> Mac battery, storage, what's playing.</li>
+        <li>Fixes today's iPhone-battery workaround: the app reports it directly.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="cap">Mockup. Live Activity updates from a closed app need push notifications, so this is where a small server appears.</p>
+</section>
+
+<section aria-labelledby="bot">
+  <div class="eyebrow">8 · Ask by message</div>
+  <h2 id="bot">Message Perch, it does it on your Mac</h2>
+  <div class="figure plain" role="img" aria-label="Mockup chat: asking Perch to send a file and start a timer, with a confirmation step">
+    <div class="chat">
+      <div class="b me">Send me the slides on my Mac's Shelf</div>
+      <div class="b bot">Found "Perch roadmap.pdf" on the Shelf. Sending it here.</div>
+      <div class="b me">Lock the Mac and start a 25 min focus when I'm back</div>
+      <div class="b bot">Lock now? Tap to confirm on your iPhone. Focus will start at your next unlock.</div>
+    </div>
+  </div>
+  <div class="table-wrap"><table>
+    <tr><th>Channel</th><th>Possible?</th><th>Note</th></tr>
+    <tr><td>Siri and Shortcuts</td><td><span class="v yes">Yes</span></td><td>Apple-native, no bot needed; comes with App Intents</td></tr>
+    <tr><td>Perch iPhone app chat</td><td><span class="v yes">Yes</span></td><td>Messages travel through iCloud, end to end with the account</td></tr>
+    <tr><td>Telegram</td><td><span class="v yes">Yes</span></td><td>Free bot API; the user creates their own bot token</td></tr>
+    <tr><td>WhatsApp</td><td><span class="v part">Harder</span></td><td>Needs a Meta business account and a server</td></tr>
+    <tr><td>iMessage bot</td><td><span class="v part">Limited</span></td><td>No general bot API; business messaging needs Apple's approval (not verified)</td></tr>
+  </table></div>
+  <p><b>Safety rule:</b> remote commands only from your own signed-in devices, a fixed list of allowed actions, and anything that deletes, sends or locks asks on a device you hold. The same approval model Jarvis already uses.</p>
+</section>
+
+<section aria-labelledby="where">
+  <h2 id="where">Where these fit</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Phase</th><th>Adds</th></tr>
+    <tr><td>B · Daily use</td><td>Meeting mode · scrolling fixes · mouse gestures · clipboard, link cleaner, per-app volume · App Intents · Sign in with Apple and iCloud sync</td></tr>
+    <tr><td>C · Stand apart</td><td>Perch MCP server for AI agents · iPhone app with Live Activities and remote controls · 3 and 4 finger gestures (behind a switch) · window snapping, colour picker, text capture · Telegram bot</td></tr>
+    <tr><td>D · Later</td><td>WhatsApp and iMessage channels · on-device AI (parked)</td></tr>
+  </table></div>
+  <p class="muted">The iPhone app is a second product to build, test and review in the App Store. Treat it as its own project inside Phase C rather than a feature.</p>
+</section>
+
+<footer>
+  <div>Sources</div>
+  <div>Meeting detection: <a href="https://macnotetaker.com/blog/which-app-is-using-mic-coreaudio-process-objects">How macOS tells you which app is using the microphone (CoreAudio process objects)</a> · <a href="https://github.com/t0mer/onair">OnAir monitor</a></div>
+  <div>Vorssaint: <a href="https://vorssaint.com/">vorssaint.com</a> · <a href="https://www.geeky-gadgets.com/mac-powertoys-alternative-vorssaint/">Geeky Gadgets review</a></div>
+  <div>Scrolling: <a href="https://hayorov.me/posts/macos-scroll-direction-linearmouse/">Per-device scroll settings with LinearMouse</a> · <a href="https://linguax.app/blog/how-to-fix-choppy-mouse-scrolling-mac">Why wheel scrolling is choppy on Mac</a></div>
+  <div>Gestures: <a href="https://github.com/mrkai77/Subsurface">Subsurface (MultitouchSupport)</a> · <a href="https://curflow.app/blog/custom-trackpad-gestures-mac">No public API for custom trackpad gestures</a></div>
+  <div>Accounts and devices: <a href="https://developer.apple.com/icloud/cloudkit/">Apple CloudKit</a> · <a href="https://developer.apple.com/videos/play/wwdc2023/10185/">Update Live Activities with push notifications (WWDC23)</a> · <a href="https://developer.apple.com/videos/play/wwdc2025/286/">Foundation Models (WWDC25)</a></div>
+</footer>
+</div>
+
+</body></html>

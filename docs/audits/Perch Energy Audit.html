@@ -1,0 +1,179 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Perch Energy Audit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --ink: #14171c; --muted: #5b6370; --line: #dde1e7;
+  --accent: #a8500d; --accent-soft: #f6e6d8; --good: #1f7f47; --good-soft: #ddf1e5;
+  --warn: #9a6a00; --warn-soft: #f7ecd1; --bad: #b8382a; --bad-soft: #f7e0dc;
+  --before: #c9ced6; --after: #a8500d;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b21; --ink: #e8ebef; --muted: #98a1ae; --line: #2a3039;
+    --accent: #f0a04b; --accent-soft: #3a2a19; --good: #5cc98a; --good-soft: #17301f;
+    --warn: #e6b84f; --warn-soft: #33290f; --bad: #f07a6a; --bad-soft: #3a1d18;
+    --before: #3a414c; --after: #f0a04b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b21; --ink: #e8ebef; --muted: #98a1ae; --line: #2a3039;
+  --accent: #f0a04b; --accent-soft: #3a2a19; --good: #5cc98a; --good-soft: #17301f;
+  --warn: #e6b84f; --warn-soft: #33290f; --bad: #f07a6a; --bad-soft: #3a1d18;
+  --before: #3a414c; --after: #f0a04b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 Manrope, -apple-system, "Helvetica Neue", sans-serif; }
+.wrap { max-width: 880px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 64px; display: grid; gap: 40px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 15px; font-weight: 700; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font: 600 11px/1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+.lede { color: var(--muted); font-size: 16px; }
+header { display: grid; gap: 12px; }
+section { display: grid; gap: 16px; }
+.mono, .num { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 6px; }
+.tile .big { font: 600 28px/1.1 "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
+.tile .label { color: var(--muted); font-size: 13px; }
+.tile .delta { font: 500 12px/1.3 "IBM Plex Mono", monospace; color: var(--good); }
+
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.row { display: grid; grid-template-columns: minmax(130px, 210px) 1fr; gap: 12px; align-items: center; }
+.row .name { font-size: 13px; font-weight: 600; }
+.bars { display: grid; gap: 4px; }
+.bar { height: 14px; border-radius: 4px; background: var(--c); width: calc(var(--v) / 24 * 100%); min-width: 3px; position: relative; }
+.bar b { position: absolute; left: calc(100% + 8px); top: -2px; font: 500 12px/18px "IBM Plex Mono", monospace; white-space: nowrap; color: var(--ink); }
+.bar.na { background: transparent; }
+.bar.na b { left: 0; color: var(--muted); }
+.axis { display: grid; grid-template-columns: minmax(130px, 210px) 1fr; gap: 12px; }
+.axis .ticks { display: flex; justify-content: space-between; font: 500 11px "IBM Plex Mono", monospace; color: var(--muted); border-top: 1px solid var(--line); padding-top: 4px; }
+@media (max-width: 560px) { .row, .axis { grid-template-columns: 1fr; gap: 4px; } .axis > span:first-child { display: none; } }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 13.5px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 11px/1.3 "IBM Plex Mono", monospace; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+td.num, th.num { text-align: right; }
+tr:last-child td { border-bottom: 0; }
+.pill { display: inline-block; font: 600 11px/1 "IBM Plex Mono", monospace; padding: 4px 7px; border-radius: 999px; white-space: nowrap; }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+
+.list { display: grid; gap: 10px; }
+.item { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+.item .pill { grid-row: span 2; align-self: start; margin-top: 2px; }
+.item p { color: var(--muted); font-size: 14px; }
+
+.decision { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 12px; padding: 18px; display: grid; gap: 10px; }
+.decision p { color: var(--ink); }
+.note { font-size: 13px; color: var(--muted); }
+footer { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Perch · energy audit · 2 Oct 2026</div>
+    <h1>Perch Energy Audit</h1>
+    <p class="lede">How much power Perch draws on a MacBook Air (macOS 27), measured live with Activity Monitor's own energy metric, before and after this round of fixes. Measured while music played in Safari, the realistic everyday case.</p>
+  </header>
+
+  <section aria-labelledby="summary">
+    <h2 id="summary">Summary</h2>
+    <div class="verdict">
+      <div class="tile"><span class="label">Resting island, music playing</span><span class="big">1.0</span><span class="delta">energy impact · was 7.5–10</span></div>
+      <div class="tile"><span class="label">Resting CPU</span><span class="big">0.9%</span><span class="delta">was 7–10% (spikes to 22%)</span></div>
+      <div class="tile"><span class="label">Open island with live visualizer</span><span class="big">12.3</span><span class="delta">energy impact · was 23.3</span></div>
+      <div class="tile"><span class="label">Audio tap when not on screen</span><span class="big">off</span><span class="delta">was always on during music</span></div>
+    </div>
+    <p>Perch was quietly expensive. Even with nothing visible changing it redrew the whole island 11–40 times a second, and its audio tap ran whenever music played. After the fixes it sits at about <strong>1% CPU while resting</strong>, which is where an always-on notch utility should be. The visualizer now only costs energy while you are looking at it.</p>
+  </section>
+
+  <section aria-labelledby="chart-title">
+    <h2 id="chart-title">Energy impact by state</h2>
+    <div class="chart" role="img" aria-label="Bar chart comparing energy impact before and after the fixes for four states">
+      <div class="legend"><span style="--c: var(--before)">Before</span><span style="--c: var(--after)">After</span></div>
+      <div class="row"><span class="name">Resting, visualizer setting on</span>
+        <div class="bars"><div class="bar" style="--c: var(--before); --v: 10.2"><b>10.2</b></div><div class="bar" style="--c: var(--after); --v: 1.0"><b>1.0</b></div></div></div>
+      <div class="row"><span class="name">Resting, visualizer setting off</span>
+        <div class="bars"><div class="bar" style="--c: var(--before); --v: 7.5"><b>7.5</b></div><div class="bar" style="--c: var(--after); --v: 1.0"><b>1.0</b></div></div></div>
+      <div class="row"><span class="name">Island open, no visualizer</span>
+        <div class="bars"><div class="bar na" style="--c: var(--before); --v: 0"><b>not measured</b></div><div class="bar" style="--c: var(--after); --v: 3.9"><b>3.9</b></div></div></div>
+      <div class="row"><span class="name">Island open, live visualizer</span>
+        <div class="bars"><div class="bar" style="--c: var(--before); --v: 23.3"><b>23.3</b></div><div class="bar" style="--c: var(--after); --v: 12.3"><b>12.3</b></div></div></div>
+      <div class="axis"><span></span><div class="ticks"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
+    </div>
+    <p class="note">Energy impact is the unitless score Activity Monitor shows (the POWER column in <span class="mono">top</span>). For a sense of scale: an idle Finder sits near 0, a playing browser tab around 10–20.</p>
+  </section>
+
+  <section aria-labelledby="table-title">
+    <h2 id="table-title">All measurements</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>State</th><th class="num">Perch CPU</th><th class="num">Wakeups/s</th><th class="num">Energy</th><th class="num">coreaudiod</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td>Before · resting, live visualizer on</td><td class="num">10.0–22.0%</td><td class="num">124–730</td><td class="num">10.2–22.3</td><td class="num">13.4–13.8%</td><td>Tap ran all the time</td></tr>
+          <tr><td>Before · resting, live visualizer off</td><td class="num">7.2%</td><td class="num">302</td><td class="num">7.5</td><td class="num">11.0%</td><td>Stand-in bars redrew the island</td></tr>
+          <tr><td>Before · open, capsule visualizer</td><td class="num">22.3–23.1%</td><td class="num">442–653</td><td class="num">22.6–23.3</td><td class="num">11.5–13.7%</td><td>Same cost real or simulated</td></tr>
+          <tr><td>After · resting</td><td class="num">0.9%</td><td class="num">290–600*</td><td class="num">0.9–1.0</td><td class="num">10.9–11.1%</td><td><span class="pill good">fixed</span></td></tr>
+          <tr><td>After · open, no visualizer</td><td class="num">3.8%</td><td class="num">690*</td><td class="num">3.9</td><td class="num">10.8%</td><td>Baseline for an open island</td></tr>
+          <tr><td>After · open, live visualizer</td><td class="num">11.5%</td><td class="num">366</td><td class="num">12.3</td><td class="num">14.8%</td><td><span class="pill warn">only while visible</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">coreaudiod is macOS's audio service; about 11% of it is Safari playing music, and would be there without Perch. The audio tap adds roughly 2–4% on top while the visualizer is on screen. *Wakeups after the fix track mouse movement: Perch watches the pointer to know when you reach the island, and you were using the Mac during the test.</p>
+  </section>
+
+  <section aria-labelledby="found">
+    <h2 id="found">What was using the energy</h2>
+    <div class="list">
+      <div class="item"><span class="pill good">fixed</span><h3>The whole island redrew for every visualizer frame</h3><p>The bar levels lived on the media model that every view watches, so 11–40 times a second SwiftUI rebuilt the entire island, even with no visualizer on screen. Levels now have their own model that only the bars watch.</p></div>
+      <div class="item"><span class="pill good">fixed</span><h3>The audio tap ran whenever music played</h3><p>It now starts only while a visualizer is actually on screen and music is playing, and stops the moment the island closes.</p></div>
+      <div class="item"><span class="pill good">fixed</span><h3>The playback position woke every view each second</h3><p>The seek bar now works out the position itself; the rest of the island only updates when the track, play state or artwork really changes.</p></div>
+      <div class="item"><span class="pill good">fixed</span><h3>The visualizer drew 16 shadowed, animated capsules</h3><p>Redrawn as a single canvas pass with no per-bar shadow. Half the cost for the same look.</p></div>
+      <div class="item"><span class="pill good">fixed</span><h3>Activity check scanned Downloads every second</h3><p>Now every second only while a timer, download or recording is running; every 3 seconds otherwise. Finished downloads still arrive instantly through the folder watcher.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="decision-title">
+    <h2 id="decision-title">The live visualizer: keep it, on screen only</h2>
+    <div class="decision">
+      <p><strong>Cost while visible:</strong> about 7.6% Perch CPU (11.5% vs 3.8% for the same open page without it) plus 2–4% in macOS's audio service. <strong>Cost while not visible:</strong> nothing. The tap and the drawing both stop.</p>
+      <p>Drawing the bars, not listening to the audio, is most of the cost: the simulated bars cost about the same as real ones. Real audio adds only the 2–4% audio-service share. The island is usually open for seconds at a time, so over a day the visualizer is a small fraction of Perch's total. It stays on by default, and Settings › Media & HUDs can switch it to simulated bars or off.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="next">
+    <h2 id="next">What can still be improved</h2>
+    <div class="list">
+      <div class="item"><span class="pill warn">medium</span><h3>Draw the visualizer at 30 instead of 40 frames a second</h3><p>Should cut its remaining cost by roughly a quarter with no visible difference. Lowest-effort win left.</p></div>
+      <div class="item"><span class="pill warn">medium</span><h3>Cheaper pointer tracking</h3><p>Perch is woken for every mouse movement anywhere on screen (the 290–690 wakeups a second). A first check that the pointer is in the top strip of the screen, or a dedicated thin hover window, would skip almost all of them.</p></div>
+      <div class="item"><span class="pill warn">medium</span><h3>Open-island baseline of 3.8%</h3><p>The scrolling title, the per-second seek bar and the glass material all redraw while open. Pausing the title scroll after one pass and updating the seek bar only when its pixel width changes would bring this closer to 1–2%.</p></div>
+      <div class="item"><span class="pill good">low</span><h3>Focus mode is checked by reading a file every 2 seconds</h3><p>A file-change watcher would replace the polling.</p></div>
+      <div class="item"><span class="pill good">low</span><h3>Timer tolerance everywhere</h3><p>Giving every remaining repeating timer a tolerance lets macOS batch Perch's wakeups with the system's.</p></div>
+      <div class="item"><span class="pill good">low</span><h3>A battery-life figure for the website</h3><p>A one-hour run under Xcode Instruments' Energy Log on battery would give the "uses less than X% of your battery" number a paying customer looks for.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="click">
+    <h2 id="click">Also fixed: the click that only woke the island</h2>
+    <p>Perch runs in the background, so its window is almost never the active one. macOS was spending the first click on activating that window, and only a second click reached the island or its volume slider. The island now accepts the first click directly. This has no energy cost.</p>
+  </section>
+
+  <footer>
+    <p>Method: <span class="mono">top -stats cpu,idlew,power</span>, 5-second samples averaged over 30–40 seconds, first sample discarded; CPU profiles with <span class="mono">sample</span>. MacBook Air, macOS 27.0, Perch release build, music playing in Safari throughout. Before-figures were taken in the same session ahead of each fix. Wakeup counts vary with how much the mouse moves and are best compared within a row.</p>
+  </footer>
+</div>
+
+</body></html>
