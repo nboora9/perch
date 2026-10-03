@@ -17,7 +17,16 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
   classifier, voice grammar, download and timer helpers (P1-28). The beta script won't
   package a build unless they pass.
 
+- Licensing (P1-12, P1-29, P1-31): trial, Perch Free and licensed states; licences signed
+  with Ed25519 and checked offline; every paid capability gated where it starts, with one
+  inline line and Buy in Settings and a quiet alert on the island; downgrades never touch
+  data. **Switched off in all builds** until the free/paid map and store are decided.
+- `scripts/licence-tool.swift` to make the signing key and issue licences.
+- Beta build 2.
+
 ### Fixed
+- `build.sh --install` and `--run` now quit the running Perch first; before, `open` only
+  re-activated the old process, so a fresh install kept running the previous build.
 - `build.sh` shipped Apple-silicon-only builds with newer Swift toolchains, which moved the
   universal build folder; it now asks SwiftPM for the path.
 
