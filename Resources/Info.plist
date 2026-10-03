@@ -2,54 +2,54 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key>
-	<string>Perch</string>
 	<key>CFBundleDisplayName</key>
 	<string>Perch</string>
+	<key>CFBundleExecutable</key>
+	<string>Perch</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.nishant.perch</string>
-	<key>CFBundleExecutable</key>
+	<key>CFBundleName</key>
 	<string>Perch</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
-	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.9.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Perch feedback</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>perch</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
-	<key>NSAppSleepDisabled</key>
-	<true/>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSHighResolutionCapable</key>
+	<key>NSAppSleepDisabled</key>
 	<true/>
-	<key>NSCalendarsUsageDescription</key>
-	<string>Perch shows your upcoming events in the notch.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Perch shows your upcoming events in the notch.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Perch controls Music and Spotify playback and can switch Dark Mode for you.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Perch's visualizer moves to the music you're playing. Audio is turned into levels on this Mac and never recorded.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Perch announces Bluetooth devices as they connect and disconnect.</string>
-    <key>NSAudioCaptureUsageDescription</key>
-    <string>Perch's visualizer moves to the music you're playing. Audio is turned into levels on this Mac and never recorded.</string>
-    <key>NSMicrophoneUsageDescription</key>
-    <string>Perch listens only while you hold the island or press ⌃⌥Space, so you can control it by voice.</string>
-    <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Perch turns what you say into commands, on this Mac where possible.</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>Perch controls Music and Spotify playback and can switch Dark Mode for you.</string>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLName</key>
-            <string>Perch feedback</string>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>perch</string>
-            </array>
-        </dict>
-    </array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Perch shows your upcoming events in the notch.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Perch shows your upcoming events in the notch.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Perch listens only while you hold the island or press ⌃⌥Space, so you can control it by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Perch turns what you say into commands, on this Mac where possible.</string>
 </dict>
 </plist>

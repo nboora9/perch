@@ -45,6 +45,7 @@ struct NotchRootView: View {
     }
 
     private func startEditing(page: Int?) {
+        guard LicenseStore.shared.check(.layoutEditing) else { return }
         withAnimation(.island) {
             state.editPage = page
             state.editing = true
@@ -260,7 +261,14 @@ struct NotchRootView: View {
     }
 
     /// Anything dropped anywhere on the island goes onto the Shelf.
-    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+    private func handleDrop(_ dropped: [NSItemProvider]) -> Bool {
+        // Perch Free's Shelf is full: refuse the drop itself, so nothing is copied and a
+        // screenshot thumbnail stays where it was. Only as many as fit are taken.
+        var providers = dropped
+        if let room = shelf.freeRoom {
+            guard room > 0 else { _ = LicenseStore.shared.check(.unlimitedShelf); return false }
+            if providers.count > room { _ = LicenseStore.shared.check(.unlimitedShelf); providers = Array(providers.prefix(room)) }
+        }
         let collector = URLCollector()
         let group = DispatchGroup()
         let owned = URLCollector()

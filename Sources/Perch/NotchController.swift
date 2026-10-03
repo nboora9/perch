@@ -48,6 +48,7 @@ final class NotchController: NSObject {
         installScrollMonitor()
         installClickThroughMonitor()
         installFileDragMonitor()
+        observeLockedCapabilities()
         #if DEBUG
         installDiagnostics()
         #endif
@@ -134,6 +135,21 @@ final class NotchController: NSObject {
 
     private func present(_ transient: Transient) {
         activeIsland?.state.present(transient)
+    }
+
+    /// Batteries per part (each AirPod, the case, an iPhone) are paid; Perch Free still
+    /// announces the device, just without them.
+    private static func gated(_ batteries: [DeviceBattery]) -> [DeviceBattery] {
+        LicenseStore.shared.allows(.deviceBatteries) ? batteries : []
+    }
+
+    /// Something locked was tried: one quiet line on the island, then it goes (no modal).
+    private func observeLockedCapabilities() {
+        NotificationCenter.default.addObserver(forName: .perchCapabilityLocked, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.object as? String, let capability = Capability(rawValue: raw) else { return }
+            self?.present(Transient(kind: .alert(symbol: "lock.fill", title: capability.title, detail: "Part of Perch",
+                                                 tint: .neutral), duration: 2.4))
+        }
     }
 
     // MARK: settings feedback
@@ -301,7 +317,7 @@ final class NotchController: NSObject {
         activities.start()
         DeviceBatteries.shared.onPhoneUpdate = { [weak self] phone in
             guard let self, self.prefs.deviceAnimation else { return }
-            self.present(Transient(kind: .device(name: phone.name, symbol: phone.symbol, batteries: phone.batteries), duration: 3))
+            self.present(Transient(kind: .device(name: phone.name, symbol: phone.symbol, batteries: Self.gated(phone.batteries)), duration: 3))
         }
         DeviceBatteries.shared.start()
         HealthSync.shared.start()
@@ -347,7 +363,7 @@ final class NotchController: NSObject {
             guard let self, self.prefs.bluetoothAlerts else { return }
             if self.prefs.deviceAnimation, !device.batteries.isEmpty {
                 // AirPods-style: the device pops in, each battery fills to its level.
-                self.present(Transient(kind: .device(name: device.name, symbol: device.symbol, batteries: device.batteries),
+                self.present(Transient(kind: .device(name: device.name, symbol: device.symbol, batteries: Self.gated(device.batteries)),
                                        duration: 3.2))
             } else {
                 self.present(Transient(kind: .alert(
@@ -734,10 +750,12 @@ final class NotchController: NSObject {
         case .action(let a):
             return perform(a, on: activeIsland, source: "voice")
         case .timer(let minutes):
+            guard LicenseStore.shared.allows(.timers) else { return Capability.timers.lockedLine }
             activities.startTimer(minutes: minutes)
             let m = Int(minutes)
             return minutes < 1 ? "Timer set for \(Int(minutes * 60)) seconds." : "Timer set for \(m) minute\(m == 1 ? "" : "s")."
         case .pomodoro(let start):
+            if start, !LicenseStore.shared.allows(.timers) { return Capability.timers.lockedLine }
             if start { activities.startPomodoro(); return "Focus for \(Int(prefs.pomodoroFocusMinutes)) minutes. Go." }
             activities.stopPomodoro(); return "Pomodoro ended."
         case .stopTimer:
@@ -1147,6 +1165,8 @@ final class NotchController: NSObject {
 
     /// Puts the island under the pointer (or the notch's) into edit mode.
     func editIsland(page: Int? = nil) {
+        // Locked in Perch Free: the saved layout stays and keeps showing; only editing waits.
+        guard LicenseStore.shared.check(.layoutEditing) else { return }
         guard let island = activeIsland ?? islands.first else { return }
         settingsWindow?.orderOut(nil)
         withAnimation(.island) {
@@ -1165,6 +1185,10 @@ final class NotchController: NSObject {
     }
 
     // MARK: diagnostics (Debug builds only)
+
+    #if DEBUG
+    private var lastLicenseResult = ""
+    #endif
 
     // The test channel below can synthesise clicks, drags and keystrokes with Perch's
     // Accessibility permission, and any process on the Mac can post to it. It must never
@@ -1322,6 +1346,25 @@ final class NotchController: NSObject {
                                                                height: edit.height - IslandState.editToolbarHeight - 2))
             canvas.placements.append(placed)
             withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command.hasPrefix("license:") {
+            // "license:trial|free|licensed" forces a state and switches gating on;
+            // "license:off" switches gating off; "license:clear" goes back to the real state;
+            // "license:activate:<path>" installs a licence file; "license:deactivate".
+            let arg = String(command.dropFirst(8))
+            if arg.hasPrefix("activate:") {
+                UserDefaults.standard.removeObject(forKey: "debugLicenseState")
+                let text = (try? String(contentsOfFile: String(arg.dropFirst(9)), encoding: .utf8)) ?? ""
+                let result = LicenseStore.shared.activate(text)
+                lastLicenseResult = "\(result)"
+            } else if arg == "deactivate" {
+                LicenseStore.shared.deactivate()
+            } else if arg == "clear" {
+                UserDefaults.standard.removeObject(forKey: "debugLicenseState")
+            } else {
+                UserDefaults.standard.set(arg, forKey: "debugLicenseState")
+            }
+            LicenseStore.shared.refresh()
+            media.refreshGating()
         } else if command.hasPrefix("pref:") {
             // "pref:background=glass", "pref:theme=light", "pref:motion=bouncy"
             let kv = command.dropFirst(5).split(separator: "=").map(String.init)
@@ -1471,6 +1514,16 @@ final class NotchController: NSObject {
             "visualizer": AudioLevels.shared.isLive ? "live audio" : (AudioSpectrum.shared.isRunning ? "tap running, silent" : (AudioSpectrum.shared.unavailable ? "unavailable" : (AudioLevels.shared.bands.isEmpty ? "off (not on screen)" : "stand-in"))),
             "levels": AudioLevels.shared.bands.prefix(8).map { (($0 * 100).rounded()) / 100 },
             "accessibilityTrusted": MediaKeyTap.hasAccessibility,
+            "license": [
+                "enforced": LicensePolicy.enforced,
+                "state": "\(LicenseStore.shared.state)",
+                "allowed": Capability.allCases.filter { LicenseStore.shared.allows($0) }.map(\.rawValue),
+                "lastActivation": lastLicenseResult,
+                "shelfCount": shelf.items.count,
+                "mediaHiddenReason": media.hiddenReason ?? "",
+                "activities": activities.activities.map(\.id),
+                "voiceReply": "\(voice.phase)",
+            ] as [String: Any],
             "voice": "\(voice.phase)",
             "keyboardLight": KeyboardBacklight.isAvailable ? KeyboardBacklight.level : -1,
             "insights": usage.insights.map(\.title),

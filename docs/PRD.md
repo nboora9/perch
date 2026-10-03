@@ -135,6 +135,16 @@ downloadable from the website; licence purchase works end to end.
 | 5 | Price | **Open.** Benchmarks: Hazel $42, Keyboard Maestro $36, BetterTouchTool $25 | Needed before the store is set up (week 3). |
 | 6 | Beta group | Open | Needed by week 5. |
 
+**Open decisions raised in week 2** (gating is built but switched off until these are made):
+
+| # | Decision | Options | Blocks |
+|---|---|---|---|
+| 7 | Do features that **already ship free** become paid? The proposal marks layout editing, every-app Now Playing, timers and Pomodoro, and per-AirPod battery as paid, but all four ship free in the beta. RULES §8: nothing free ever becomes paid | (a) Accept: the beta is pre-release, 1.0 sets the line. (b) Move some to free | P1-30, switching gating on |
+| 8 | Every-app Now Playing | Paid as proposed; free for browsers only; or free | P1-30 |
+| 9 | Free Shelf | Built as: 5 items, kept across restarts, never evicted on downgrade. The proposal said "not kept on quit", which would delete items and break P1-31 | P1-30 |
+| 10 | Shipped features the map doesn't list (premium widgets, Smart Stack, clock faces, voice, Claude, insights, lock/unlock animations, Live Activities for downloads/AirDrop/recording) | Free (current default) or paid | P1-30 |
+| 11 | Licence signing key: keep the development key made on 3 Oct, or make a new one when the store is set up | Keep (back it up now) or rotate (free until the first sale) | P1-11, first sale |
+
 ## 7. Risks
 
 | Risk | Likelihood | Plan |

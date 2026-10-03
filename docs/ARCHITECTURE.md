@@ -135,14 +135,33 @@ off-screen Settings renderer and `IslandState.log` compile **only into Debug bui
 P1-03); check with `strings Perch.app/Contents/MacOS/Perch | grep app.perch.diagnostics`, which
 must print nothing.
 
-## 12. Licensing and feature tiers (Phase 1, planned)
+## 12. Licensing and feature tiers
 
-- `LicenseStore`: state = trial(until:) | free | licensed(licence). Licence is a file signed with
-  our private key and verified locally with the embedded public key; no network at launch.
-- `Entitlements.allows(_ capability:)`: every gated capability declares `tier: .free | .paid`.
-  Trial returns true for everything; free returns true only for `.free`.
-- Gating happens at the capability (start a feature, add a paid widget), never by deleting data.
-- Minimum platform: macOS 26 Tahoe (decided 3 Oct 2026).
+Built in week 2 (P1-12, P1-29, P1-31). **Switched off** in every build until the free/paid
+map and the store are decided: `LicensePolicy.enforced` is true only when Info.plist has
+`PerchLicensing = enforced` (the 1.0 release), or in Debug when forced.
+
+| Piece | File | What it does |
+|---|---|---|
+| `Capability` | `Licensing/Entitlements.swift` | Every gated capability, its tier and its one inline line. Not listed = free. A unit test pins the paid set so it can't change by accident |
+| `LicenseState` | same | `trial(until:)`, `free`, `licensed(License)`; `resolve` works it out; `allows(_:)` is the one gate |
+| `License` | `Licensing/License.swift` | `<payload>.<signature>`, base64url, Ed25519. Verified offline with the embedded public key |
+| `LicenseStore` | `Licensing/LicenseStore.swift` | Trial clock (recorded twice: preferences and a file, earliest wins), licence file, `allows`, `check` |
+| `LockedLine` | `Views/LockedLine.swift` | The single line and Buy button a locked capability shows in Settings |
+
+- **Where gates sit:** where something *starts*: `editIsland` and the island's own edit
+  entry, `ActivityCenter.startTimer/startPomodoro`, `ShelfStore.add` and the drop handler,
+  `MediaController.republish` (display only), device alerts and the batteries piece.
+- **Data is never touched by a gate (P1-31).** A locked layout keeps showing; Shelf items
+  over the free limit stay; Now Playing is hidden, not stopped; preferences are not written.
+- **Locked attempt:** `check` posts `.perchCapabilityLocked`; the controller shows one quiet
+  alert ("Layout editing · Part of Perch") for 2.4 s. No modal, no badge, no countdown.
+- **Files:** `~/Library/Application Support/Perch/Licence/Perch.licence` and `.trial`.
+- **Issuing licences:** `swift scripts/licence-tool.swift issue "Name" [id] [major]`. The
+  private key is `~/.perch-keys/licence-signing.key`, outside the repo. Back it up.
+- **Debug:** `perchpost license:trial|free|licensed|enforce|off|clear`,
+  `license:activate:<file>`, `license:deactivate`.
+- Not built yet: the licence pane (P1-13), the store and Buy link (P1-11), the agreed map (P1-30).
 
 ## 13. Build and release
 

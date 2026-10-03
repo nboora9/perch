@@ -11,6 +11,7 @@ struct SettingsView: View {
     @EnvironmentObject var activityCenter: ActivityCenter
     @EnvironmentObject var deviceBatteries: DeviceBatteries
     @ObservedObject private var healthSync = HealthSync.shared
+    @ObservedObject private var licence = LicenseStore.shared
     @State private var phoneShortcutStatus: String?
 
     /// Opens on this pane instead of the default.
@@ -288,12 +289,14 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            LockedLine(.layoutEditing)
             Button {
                 onEditIsland()
             } label: {
                 Label("Edit Island", systemImage: "slider.horizontal.3")
                     .frame(maxWidth: .infinity)
             }
+            .disabled(!licence.allows(.layoutEditing))
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
             Button {
@@ -303,6 +306,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
+            .disabled(!licence.allows(.layoutEditing))
         }
         Section {
             Picker("When the island opens", selection: $prefs.openToLastPage) {
@@ -423,6 +427,7 @@ struct SettingsView: View {
                     Text(String(format: "%.2fs", prefs.hoverGrace)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
                 }
             }
+            LockedLine(.layoutEditing)
             Button {
                 onEditHover()
             } label: {
@@ -431,6 +436,7 @@ struct SettingsView: View {
             }
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
+            .disabled(!licence.allows(.layoutEditing))
         } header: {
             Text("Size & timing")
         } footer: {
@@ -473,10 +479,12 @@ struct SettingsView: View {
                 }
             }
             Toggle("Play a sound when a timer ends", isOn: $prefs.activitySounds)
+            LockedLine(.timers)
             HStack {
                 Button("5-minute Timer", systemImage: "timer") { activityCenter.startTimer(minutes: 5) }
                 Button("Start Pomodoro", systemImage: "brain.head.profile") { activityCenter.startPomodoro() }
             }
+            .disabled(!licence.allows(.timers))
         } header: {
             Text("Timers & Pomodoro")
         } footer: {
@@ -486,6 +494,7 @@ struct SettingsView: View {
         Section {
             Toggle("Charging animation", isOn: $prefs.chargingAnimation)
             Toggle("AirPods and accessories connecting, with their batteries", isOn: $prefs.deviceAnimation)
+            LockedLine(.deviceBatteries)
             // Phones have their own section below.
             let accessories = deviceBatteries.devices.filter { $0.symbol != "iphone" && $0.symbol != "ipad" }
             if !accessories.isEmpty {
@@ -601,9 +610,11 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary).frame(width: 44)
                     }
                 }
+                if moment == .unlock { LockedLine(.layoutEditing) }   // once per pane
                 HStack {
                     Button("Arrange the \(moment.title) layout", systemImage: "slider.horizontal.3") { onEditMoment(moment) }
                         .buttonStyle(.borderedProminent)
+                        .disabled(!licence.allows(.layoutEditing))
                     Spacer()
                     Button("Play", systemImage: "play.fill") { onPlayMoment(moment) }
                 }
@@ -637,12 +648,14 @@ struct SettingsView: View {
             }
             .disabled(!prefs.dropAnywhere)
             Toggle("Show the Shelf after dropping", isOn: $prefs.openShelfAfterDrop)
+            LockedLine(.unlimitedShelf)
             LabeledContent("Shelf holds up to") {
                 HStack(spacing: 6) {
                     Text("\(prefs.shelfLimit) items").monospacedDigit().foregroundStyle(.secondary)
                     Stepper("", value: $prefs.shelfLimit, in: 3...40).labelsHidden()
                 }
             }
+            .disabled(!licence.allows(.unlimitedShelf))
             HStack {
                 Button("Show the Drop Target", systemImage: "tray.and.arrow.down", action: onTryDropZone)
                 Spacer()
@@ -1009,6 +1022,7 @@ struct SettingsView: View {
             }
         }
         Section {
+            LockedLine(.universalNowPlaying)
             Picker("Show what's playing from", selection: $prefs.nowPlayingSources) {
                 ForEach(NowPlayingSources.allCases) { Text($0.title).tag($0) }
             }

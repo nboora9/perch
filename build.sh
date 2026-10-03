@@ -87,9 +87,11 @@ echo "==> Built ${PWD}/${BUNDLE} (${CONFIG})"
 
 case "${ACTION}" in
   --run)
+    pkill -x "${APP_NAME}" 2>/dev/null && sleep 1   # else open just re-activates the old process
     open "${BUNDLE}"
     ;;
   --install)
+    pkill -x "${APP_NAME}" 2>/dev/null && sleep 1
     rm -rf "/Applications/${BUNDLE}"
     cp -R "${BUNDLE}" /Applications/
     open "/Applications/${BUNDLE}"
