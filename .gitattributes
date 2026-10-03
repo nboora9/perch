@@ -1,0 +1,10 @@
+# Normalise text, keep scripts runnable
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Office files and images are binary: no diffs, no line-ending changes
+*.pptx binary
+*.docx binary
+*.png binary
+*.jpg binary
+*.pdf binary

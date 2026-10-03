@@ -1,0 +1,33 @@
+# Build output
+.build/
+Perch.app/
+*.dmg
+*.xcarchive
+DerivedData/
+
+# SwiftPM / Xcode user state
+.swiftpm/
+*.xcuserstate
+xcuserdata/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+
+# Screen recordings and large media (keep them out of history)
+*.mov
+*.mp4
+
+# Local-only Claude Code state
+.claude/settings.local.json
+.claude/hooks/.feedback-read-lines
+
+# Secrets — never commit (signing, notarization, Sparkle keys)
+*.p12
+*.cer
+*.key
+*.pem
+.env
+.env.*
