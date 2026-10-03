@@ -48,7 +48,9 @@ final class NotchController: NSObject {
         installScrollMonitor()
         installClickThroughMonitor()
         installFileDragMonitor()
+        #if DEBUG
         installDiagnostics()
+        #endif
     }
 
     func stop() {
@@ -989,6 +991,7 @@ final class NotchController: NSObject {
         return AnyView(view)
     }
 
+    #if DEBUG
     /// Renders one Settings pane at full length off-screen (no scrolling, nothing
     /// cropped) to $TMPDIR/perch-diagnostics/settings-<pane>.png, for layout checks.
     private func renderSettingsPane(_ pane: SettingsView.Pane, height: CGFloat = 1700) {
@@ -1007,6 +1010,7 @@ final class NotchController: NSObject {
             window.orderOut(nil)
         }
     }
+    #endif
 
     func showSettings() {
         if let settingsWindow {
@@ -1160,7 +1164,12 @@ final class NotchController: NSObject {
         }
     }
 
-    // MARK: diagnostics
+    // MARK: diagnostics (Debug builds only)
+
+    // The test channel below can synthesise clicks, drags and keystrokes with Perch's
+    // Accessibility permission, and any process on the Mac can post to it. It must never
+    // ship: everything here compiles only into Debug builds (`./build.sh --debug`).
+    #if DEBUG
 
     /// Lets a script check the running app without Screen Recording permission: Perch
     /// renders its own windows and writes them, plus its live state, to
@@ -1500,6 +1509,7 @@ final class NotchController: NSObject {
         view.cacheDisplay(in: rect, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
+    #endif
 
     // MARK: menu bar commands
 
