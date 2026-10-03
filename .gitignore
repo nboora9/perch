@@ -31,3 +31,6 @@ Icon?
 *.pem
 .env
 .env.*
+
+# Shareable builds (scripts/make-beta.sh)
+dist/

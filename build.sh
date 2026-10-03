@@ -29,12 +29,13 @@ if ! command -v swift >/dev/null 2>&1; then
 fi
 
 echo "==> Building (${CONFIG})…"
-UNIVERSAL_DIR=".build/apple/Products/Release"
 if [ "${CONFIG}" = "debug" ]; then
   swift build -c debug                 # this Mac only: faster, and never shipped
   BIN_PATH="$(swift build -c debug --show-bin-path | tail -n 1)"
-elif swift build -c "${CONFIG}" --arch arm64 --arch x86_64 && [ -x "${UNIVERSAL_DIR}/${APP_NAME}" ]; then
-  BIN_PATH="${UNIVERSAL_DIR}"          # Intel + Apple silicon in one binary
+elif swift build -c "${CONFIG}" --arch arm64 --arch x86_64 \
+     && UNIVERSAL_DIR="$(swift build -c "${CONFIG}" --arch arm64 --arch x86_64 --show-bin-path | tail -n 1)" \
+     && [ -x "${UNIVERSAL_DIR}/${APP_NAME}" ]; then
+  BIN_PATH="${UNIVERSAL_DIR}"          # Intel + Apple silicon in one binary (path varies by toolchain)
 else
   echo "==> Universal build unavailable, building for this Mac only…"
   swift build -c "${CONFIG}"
@@ -52,6 +53,7 @@ mkdir -p "${BUNDLE}/Contents/MacOS" "${BUNDLE}/Contents/Resources"
 cp "${BIN_PATH}/${APP_NAME}" "${BUNDLE}/Contents/MacOS/${APP_NAME}"
 cp Resources/Info.plist "${BUNDLE}/Contents/Info.plist"
 printf 'APPL????' > "${BUNDLE}/Contents/PkgInfo"
+cp Resources/AppIcon.icns "${BUNDLE}/Contents/Resources/"   # made by scripts/make-icon.swift
 
 # System-wide Now Playing helper: a small library the system perl hosts (see
 # Helpers/NowPlaying). Optional — without it Perch falls back to Music and Spotify.
