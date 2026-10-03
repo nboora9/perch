@@ -130,8 +130,11 @@ final class IslandState: ObservableObject {
     /// Recent hover/gesture events, for diagnostics.
     var eventLog: [String] = []
     func log(_ s: String) {
+        // Hover and gesture traces, for the Debug test channel only.
+        #if DEBUG
         eventLog.append("\(Date().formatted(date: .omitted, time: .standard)) \(s)")
         if eventLog.count > 20 { eventLog.removeFirst() }
+        #endif
     }
     /// Width of the screen this island lives on, so edit mode can use the room there is.
     @Published var screenWidth: CGFloat = 1440

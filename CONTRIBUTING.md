@@ -12,7 +12,8 @@ Read [`docs/RULES.md`](docs/RULES.md) first. It's short, and every change is che
    ```
 3. **Build, install and check it on screen:**
    ```bash
-   ./build.sh --install
+   ./build.sh --debug --install   # Debug: includes the test channel for on-screen checks
+   ./build.sh --install           # Release: what users get; check it before merging
    ```
 4. **Commit in small steps.** Message format:
    ```

@@ -4,6 +4,9 @@
 #   ./build.sh            release build into ./Perch.app
 #   ./build.sh --run      build, then launch it
 #   ./build.sh --install  build, then move it into /Applications and launch
+#   ./build.sh --debug    Debug build for development (combine: --debug --install). Only Debug
+#                         builds contain the test channel used to check changes on screen;
+#                         never distribute one.
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,6 +14,14 @@ cd "$(dirname "$0")"
 APP_NAME="Perch"
 BUNDLE="${APP_NAME}.app"
 CONFIG="release"
+ACTION=""
+for arg in "$@"; do
+  case "${arg}" in
+    --debug) CONFIG="debug" ;;
+    --run|--install) ACTION="${arg}" ;;
+    *) echo "Unknown option: ${arg}"; exit 1 ;;
+  esac
+done
 
 if ! command -v swift >/dev/null 2>&1; then
   echo "Swift isn't installed. Install Xcode, or run: xcode-select --install"
@@ -19,7 +30,10 @@ fi
 
 echo "==> Building (${CONFIG})…"
 UNIVERSAL_DIR=".build/apple/Products/Release"
-if swift build -c "${CONFIG}" --arch arm64 --arch x86_64 && [ -x "${UNIVERSAL_DIR}/${APP_NAME}" ]; then
+if [ "${CONFIG}" = "debug" ]; then
+  swift build -c debug                 # this Mac only: faster, and never shipped
+  BIN_PATH="$(swift build -c debug --show-bin-path | tail -n 1)"
+elif swift build -c "${CONFIG}" --arch arm64 --arch x86_64 && [ -x "${UNIVERSAL_DIR}/${APP_NAME}" ]; then
   BIN_PATH="${UNIVERSAL_DIR}"          # Intel + Apple silicon in one binary
 else
   echo "==> Universal build unavailable, building for this Mac only…"
@@ -67,9 +81,9 @@ else
     "${BUNDLE}" 2>/dev/null || codesign --force --deep --sign - "${BUNDLE}"
 fi
 
-echo "==> Built ${PWD}/${BUNDLE}"
+echo "==> Built ${PWD}/${BUNDLE} (${CONFIG})"
 
-case "${1:-}" in
+case "${ACTION}" in
   --run)
     open "${BUNDLE}"
     ;;

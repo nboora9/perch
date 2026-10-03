@@ -124,13 +124,16 @@ Audio Capture. Accessibility is requested at runtime (media keys, event taps, sy
 | `CGWindowListCreateImage` (dlsym) | Debug captures only | Debug only |
 | IOBluetooth battery keys (KVC) | AirPods per-bud battery | Plain "Connected" alert |
 
-## 11. Debug tooling (Phase 1 change)
+## 11. Debug tooling
 
-Today `NotchController.installDiagnostics` listens on the distributed notification
-`app.perch.diagnostics` in every build. It renders windows, writes `state.json`, and can
-synthesise clicks, drags, swipes and keystrokes. **Phase 1 (P1-02) moves all of it behind
-`#if DEBUG`** and a Debug build configuration, because any local process can post that
-notification and borrow Perch's Accessibility permission.
+`NotchController.installDiagnostics` listens on the distributed notification
+`app.perch.diagnostics`. It renders windows, writes `$TMPDIR/perch-diagnostics/state.json`, and
+can synthesise clicks, drags, swipes and keystrokes. Any local process can post that
+notification and so borrow Perch's Accessibility permission, so the whole channel, the
+off-screen Settings renderer and `IslandState.log` compile **only into Debug builds**
+(`#if DEBUG`, built with `./build.sh --debug`). Release binaries contain none of it (P1-02,
+P1-03); check with `strings Perch.app/Contents/MacOS/Perch | grep app.perch.diagnostics`, which
+must print nothing.
 
 ## 12. Licensing and feature tiers (Phase 1, planned)
 
@@ -145,6 +148,6 @@ notification and borrow Perch's Accessibility permission.
 
 | Today | Phase 1 target |
 |---|---|
-| `build.sh`: SwiftPM release build (universal), assemble bundle, compile helper, sign with local identity | `release.sh`: same, plus Developer ID + hardened runtime, notarize, staple, DMG, Sparkle appcast, git tag |
+| `build.sh`: SwiftPM release build (universal; `--debug` for development), assemble bundle, compile helper, sign with local identity | `release.sh`: same, plus Developer ID + hardened runtime, notarize, staple, DMG, Sparkle appcast, git tag |
 | No tests | XCTest target for pure logic (`swift test`) |
 | No version control | git, branch per task |

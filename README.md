@@ -40,11 +40,13 @@ Everything is configurable in Settings, and every gesture can be remapped.
 ./build.sh             # builds Perch.app in the project folder
 ./build.sh --run       # builds and launches it
 ./build.sh --install   # builds, copies to /Applications, launches
+./build.sh --debug --install   # development build with the on-screen test channel
 ```
 
 `build.sh` compiles a universal binary with SwiftPM, builds the Now Playing helper, assembles the
 app bundle and signs it. It signs with a local identity called **Perch Local Signing** if your
 keychain has one, which keeps macOS permissions across rebuilds; otherwise it signs ad hoc.
+Debug builds include a test channel that can drive the island; never distribute one.
 
 ## Permissions
 
