@@ -1,0 +1,119 @@
+import Foundation
+import EventKit
+import Combine
+import SwiftUI
+
+/// Upcoming events for the calendar widget.
+final class CalendarService: ObservableObject {
+
+    struct Item: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let start: Date
+        let end: Date
+        let isAllDay: Bool
+        let colorHex: String
+        let location: String?
+
+        var isNow: Bool { Date() >= start && Date() <= end }
+    }
+
+    @Published private(set) var events: [Item] = []
+    @Published private(set) var accessGranted = false
+    /// Days of the current month that have at least one event.
+    @Published private(set) var busyDays: Set<Int> = []
+
+    private let store = EKEventStore()
+    private var timer: Timer?
+
+    func start() {
+        requestAccess { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.accessGranted = granted
+                guard granted else { return }
+                self.reload()
+                self.timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
+                    self?.reload()
+                }
+                NotificationCenter.default.addObserver(
+                    forName: .EKEventStoreChanged, object: self.store, queue: .main
+                ) { [weak self] _ in self?.reload() }
+            }
+        }
+    }
+
+    func stop() { timer?.invalidate(); timer = nil }
+
+    private func requestAccess(_ completion: @escaping (Bool) -> Void) {
+        if #available(macOS 14.0, *) {
+            store.requestFullAccessToEvents { granted, _ in completion(granted) }
+        } else {
+            store.requestAccess(to: .event) { granted, _ in completion(granted) }
+        }
+    }
+
+    func reload() {
+        let calendar = Calendar.current
+        let now = Date()
+        let end = calendar.date(byAdding: .day, value: 7, to: now) ?? now
+        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-3600), end: end, calendars: nil)
+
+        let matching: [EKEvent] = store.events(matching: predicate)
+        let upcoming: [EKEvent] = matching.filter { event in
+            !event.isAllDay || calendar.isDateInToday(event.startDate)
+        }
+        let sortedUpcoming: [EKEvent] = upcoming.sorted { $0.startDate < $1.startDate }
+        let limited: [EKEvent] = Array(sortedUpcoming.prefix(12))
+
+        events = limited.map(Self.makeItem)
+        busyDays = Self.busyDays(in: store, calendar: calendar, reference: now)
+    }
+
+    private static func makeItem(from event: EKEvent) -> Item {
+        var location: String? = event.location
+        if location?.isEmpty == true { location = nil }
+
+        return Item(
+            id: event.eventIdentifier ?? UUID().uuidString,
+            title: event.title ?? "Untitled",
+            start: event.startDate,
+            end: event.endDate,
+            isAllDay: event.isAllDay,
+            colorHex: hex(from: event.calendar?.cgColor),
+            location: location
+        )
+    }
+
+    private static func busyDays(in store: EKEventStore, calendar: Calendar, reference: Date) -> Set<Int> {
+        guard let monthRange = calendar.range(of: .day, in: .month, for: reference),
+              let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: reference)),
+              let monthEnd = calendar.date(byAdding: .day, value: monthRange.count, to: monthStart)
+        else { return [] }
+        let predicate = store.predicateForEvents(withStart: monthStart, end: monthEnd, calendars: nil)
+        var days = Set<Int>()
+        for event in store.events(matching: predicate) {
+            days.insert(calendar.component(.day, from: event.startDate))
+        }
+        return days
+    }
+
+    private static func hex(from color: CGColor?) -> String {
+        guard let color, let comps = color.components, comps.count >= 3 else { return "#8E8E93" }
+        let r = Int(comps[0] * 255), g = Int(comps[1] * 255), b = Int(comps[2] * 255)
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        var value: UInt64 = 0
+        Scanner(string: s).scanHexInt64(&value)
+        let r = Double((value & 0xFF0000) >> 16) / 255
+        let g = Double((value & 0x00FF00) >> 8) / 255
+        let b = Double(value & 0x0000FF) / 255
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: 1)
+    }
+}

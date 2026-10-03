@@ -1,0 +1,324 @@
+import Foundation
+import Combine
+import ServiceManagement
+
+/// Every user-facing toggle lives here. Backed by UserDefaults, observable by SwiftUI.
+final class Preferences: ObservableObject {
+    static let shared = Preferences()
+
+    private let d = UserDefaults.standard
+
+    // MARK: Live activities
+    @Published var showNowPlaying: Bool { didSet { d.set(showNowPlaying, forKey: "showNowPlaying") } }
+    @Published var showVisualizer: Bool { didSet { d.set(showVisualizer, forKey: "showVisualizer") } }
+    /// Drive the visualizer from the real audio (asks once for audio-capture permission).
+    @Published var liveVisualizer: Bool { didSet { d.set(liveVisualizer, forKey: "liveVisualizer") } }
+
+    // MARK: Layout
+    /// What the expanded island shows, page by page. Edited by drag and drop in Settings.
+    @Published var layout: IslandLayout { didSet { save(layout, forKey: "layout") } }
+    /// Everything placed on the island — resting and on each open page — with position and size.
+    @Published var design: IslandDesign { didSet { save(design, forKey: "design") } }
+    /// Reopen the island on the page it was last on (otherwise always page 1).
+    @Published var openToLastPage: Bool { didSet { d.set(openToLastPage, forKey: "openToLastPage") } }
+    /// Keep music parts in the mini island while a track is paused, not just while it plays.
+    @Published var keepMusicWhenPaused: Bool { didSet { d.set(keepMusicWhenPaused, forKey: "keepMusicWhenPaused") } }
+    /// Widgets built in Settings › Layout.
+    @Published var customWidgets: [CustomWidget] {
+        didSet {
+            save(customWidgets, forKey: "customWidgets")
+            let pruned = layout.pruned(customs: customWidgets)
+            if pruned != layout { layout = pruned }
+            let prunedDesign = design.pruned(customs: customWidgets)
+            if prunedDesign != design { design = prunedDesign }
+        }
+    }
+
+    /// Which media shows on the island.
+    @Published var nowPlayingSources: NowPlayingSources { didSet { d.set(nowPlayingSources.rawValue, forKey: "nowPlayingSources") } }
+    /// Keep the island quiet while the playing app fills the screen (a film, a full-screen video).
+    @Published var hideNowPlayingInFullScreen: Bool { didSet { d.set(hideNowPlayingInFullScreen, forKey: "hideNowPlayingInFullScreen") } }
+
+    // MARK: HUDs
+    @Published var replaceVolumeHUD: Bool { didSet { d.set(replaceVolumeHUD, forKey: "replaceVolumeHUD") } }
+    @Published var replaceBrightnessHUD: Bool { didSet { d.set(replaceBrightnessHUD, forKey: "replaceBrightnessHUD") } }
+
+    // MARK: Alerts
+    @Published var batteryAlerts: Bool { didSet { d.set(batteryAlerts, forKey: "batteryAlerts") } }
+    @Published var bluetoothAlerts: Bool { didSet { d.set(bluetoothAlerts, forKey: "bluetoothAlerts") } }
+    @Published var focusAlerts: Bool { didSet { d.set(focusAlerts, forKey: "focusAlerts") } }
+    @Published var idlePresence: Bool { didSet { d.set(idlePresence, forKey: "idlePresence") } }
+
+    // MARK: Look & feel
+    /// Draw a virtual island on Macs (or displays) without a physical notch.
+    @Published var virtualIslandOnAllScreens: Bool { didSet { d.set(virtualIslandOnAllScreens, forKey: "virtualIslandOnAllScreens") } }
+    @Published var expandOnHover: Bool { didSet { d.set(expandOnHover, forKey: "expandOnHover") } }
+    @Published var cornerRadius: Double { didSet { d.set(cornerRadius, forKey: "cornerRadius") } }
+    @Published var hapticFeedback: Bool { didSet { d.set(hapticFeedback, forKey: "hapticFeedback") } }
+
+    // MARK: Appearance
+    @Published var background: IslandBackground { didSet { d.set(background.rawValue, forKey: "background") } }
+    @Published var theme: IslandTheme { didSet { d.set(theme.rawValue, forKey: "theme") } }
+    /// Colour for the Tinted background and the tint laid over Glass.
+    @Published var tintHex: String { didSet { d.set(tintHex, forKey: "tintHex") } }
+    /// How strongly the tint shows through Glass, 0…1.
+    @Published var glassTint: Double { didSet { d.set(glassTint, forKey: "glassTint") } }
+    @Published var showBorder: Bool { didSet { d.set(showBorder, forKey: "showBorder") } }
+    @Published var showShadow: Bool { didSet { d.set(showShadow, forKey: "showShadow") } }
+    @Published var motion: MotionStyle { didSet { d.set(motion.rawValue, forKey: "motion") } }
+    @Published var reduceMotion: Bool { didSet { d.set(reduceMotion, forKey: "reduceMotion") } }
+
+    // MARK: Gestures
+    /// 0 = needs a long, deliberate swipe to change page; 1 = the lightest flick does it.
+    @Published var swipeSensitivity: Double { didSet { d.set(swipeSensitivity, forKey: "swipeSensitivity") } }
+    @Published var scrollToOpen: Bool { didSet { d.set(scrollToOpen, forKey: "scrollToOpen") } }
+    @Published var swipeToChangePage: Bool { didSet { d.set(swipeToChangePage, forKey: "swipeToChangePage") } }
+    /// Seconds the pointer rests on the island before it swells.
+    @Published var hoverDelay: Double { didSet { d.set(hoverDelay, forKey: "hoverDelay") } }
+
+    /// How the Glance arrives and leaves.
+    @Published var hoverStyle: HoverStyle { didSet { d.set(hoverStyle.rawValue, forKey: "hoverStyle") } }
+    /// Multiplies the hover animation's duration: 0.5 is twice as quick, 2 is twice as slow.
+    @Published var hoverSpeed: Double { didSet { d.set(hoverSpeed, forKey: "hoverSpeed") } }
+    /// Seconds the Glance stays after the pointer leaves.
+    @Published var hoverGrace: Double { didSet { d.set(hoverGrace, forKey: "hoverGrace") } }
+    /// Width of the Glance strip, in points.
+    @Published var glanceWidth: Double { didSet { d.set(glanceWidth, forKey: "glanceWidth") } }
+
+    /// Gesture → action, keyed by `GestureKind.rawValue`. Missing entries use the default.
+    @Published var gestureMap: [String: String] { didSet { d.set(gestureMap, forKey: "gestureMap") } }
+    /// Two-finger scroll over the island with ⌥ held adjusts this, continuously.
+    @Published var optionScrollTarget: AdjustTarget { didSet { d.set(optionScrollTarget.rawValue, forKey: "optionScrollTarget") } }
+
+    func action(for gesture: GestureKind) -> PerchAction {
+        gestureMap[gesture.rawValue].flatMap(PerchAction.init(rawValue:)) ?? gesture.defaultAction
+    }
+
+    // MARK: Lock & unlock
+    // `idlePresence` (above) is whether the Unlock moment plays.
+    @Published var lockMoment: Bool { didSet { d.set(lockMoment, forKey: "lockMoment") } }
+    @Published var unlockStyle: HoverStyle { didSet { d.set(unlockStyle.rawValue, forKey: "unlockStyle") } }
+    @Published var lockStyle: HoverStyle { didSet { d.set(lockStyle.rawValue, forKey: "lockStyle") } }
+    @Published var unlockDuration: Double { didSet { d.set(unlockDuration, forKey: "unlockDuration") } }
+    @Published var lockDuration: Double { didSet { d.set(lockDuration, forKey: "lockDuration") } }
+    /// Duration multiplier for both moments' animations.
+    @Published var momentSpeed: Double { didSet { d.set(momentSpeed, forKey: "momentSpeed") } }
+
+    // MARK: Live Activities
+    /// Which kinds may appear (LiveActivity.Kind raw values).
+    @Published var liveActivityKinds: [String] { didSet { d.set(liveActivityKinds, forKey: "liveActivityKinds") } }
+    /// While something's running, it takes the resting island (like the Dynamic Island).
+    @Published var liveActivitiesTakeOver: Bool { didSet { d.set(liveActivitiesTakeOver, forKey: "liveActivitiesTakeOver") } }
+    @Published var pomodoroFocusMinutes: Double { didSet { d.set(pomodoroFocusMinutes, forKey: "pomodoroFocusMinutes") } }
+    @Published var pomodoroBreakMinutes: Double { didSet { d.set(pomodoroBreakMinutes, forKey: "pomodoroBreakMinutes") } }
+    @Published var activitySounds: Bool { didSet { d.set(activitySounds, forKey: "activitySounds") } }
+    /// A charging animation when the power cable goes in.
+    @Published var chargingAnimation: Bool { didSet { d.set(chargingAnimation, forKey: "chargingAnimation") } }
+    /// AirPods and other devices connecting get an animation with their batteries.
+    @Published var deviceAnimation: Bool { didSet { d.set(deviceAnimation, forKey: "deviceAnimation") } }
+
+    // MARK: Shelf
+    /// Catch a file being dragged anywhere near the notch, whatever the island is showing.
+    @Published var dropAnywhere: Bool { didSet { d.set(dropAnywhere, forKey: "dropAnywhere") } }
+    /// How close (points) a dragged file has to come to the island before it opens to catch it.
+    @Published var dragCatchDistance: Double { didSet { d.set(dragCatchDistance, forKey: "dragCatchDistance") } }
+    /// After a drop, open the island on the Shelf page so you can see what landed.
+    @Published var openShelfAfterDrop: Bool { didSet { d.set(openShelfAfterDrop, forKey: "openShelfAfterDrop") } }
+    @Published var shelfLimit: Int { didSet { d.set(shelfLimit, forKey: "shelfLimit") } }
+    /// Seconds the island stays open after the pointer leaves, for the things listed in `lingerItems`.
+    @Published var lingerTime: Double { didSet { d.set(lingerTime, forKey: "lingerTime") } }
+    /// Pages holding any of these (item tokens, or "controls" for the Controls panel)
+    /// stay open for `lingerTime` instead of folding away at once.
+    @Published var lingerItems: [String] { didSet { d.set(lingerItems, forKey: "lingerItems") } }
+
+    // MARK: Voice & Claude
+    @Published var voiceHotkey: Bool { didSet { d.set(voiceHotkey, forKey: "voiceHotkey") } }
+    /// ⌃⌥C opens and closes Controls from anywhere.
+    @Published var controlsHotkey: Bool { didSet { d.set(controlsHotkey, forKey: "controlsHotkey") } }
+    /// The one-time "pull down on the right for Controls" hint has been shown.
+    @Published var controlsTipShown: Bool { didSet { d.set(controlsTipShown, forKey: "controlsTipShown") } }
+    @Published var spokenReplies: Bool { didSet { d.set(spokenReplies, forKey: "spokenReplies") } }
+    @Published var claudeEnabled: Bool { didSet { d.set(claudeEnabled, forKey: "claudeEnabled") } }
+    @Published var claudeModel: String { didSet { d.set(claudeModel, forKey: "claudeModel") } }
+    @Published var claudeEffort: String { didSet { d.set(claudeEffort, forKey: "claudeEffort") } }
+    /// Lets Claude run AppleScript / shell commands — each one still needs a click to allow.
+    @Published var claudeAllowScripts: Bool { didSet { d.set(claudeAllowScripts, forKey: "claudeAllowScripts") } }
+
+    // MARK: Insights
+    @Published var learnFromUsage: Bool { didSet { d.set(learnFromUsage, forKey: "learnFromUsage") } }
+    @Published var autoEveningBrightness: Bool { didSet { d.set(autoEveningBrightness, forKey: "autoEveningBrightness") } }
+    @Published var autoAppVolume: Bool { didSet { d.set(autoAppVolume, forKey: "autoAppVolume") } }
+    /// Daily screen-time goal for the Mac Rings, in hours.
+    @Published var screenTimeGoal: Double { didSet { d.set(screenTimeGoal, forKey: "screenTimeGoal") } }
+
+    // MARK: Clock
+    @Published var showSeconds: Bool { didSet { d.set(showSeconds, forKey: "showSeconds") } }
+    @Published var analogClock: Bool {
+        didSet {
+            d.set(analogClock, forKey: "analogClock")
+            // Kept in step with the face picker (older settings, voice and Claude use this).
+            if analogClock, clockFace != .analog { clockFace = .analog }
+            if !analogClock, clockFace == .analog { clockFace = .digital }
+        }
+    }
+    /// The Clock widget's face — StandBy-style choices.
+    @Published var clockFace: ClockFace {
+        didSet {
+            d.set(clockFace.rawValue, forKey: "clockFace")
+            let isAnalog = clockFace == .analog
+            if analogClock != isAnalog { analogClock = isAnalog }
+        }
+    }
+
+    @Published var launchAtLogin: Bool {
+        didSet {
+            d.set(launchAtLogin, forKey: "launchAtLogin")
+            applyLaunchAtLogin()
+        }
+    }
+
+    private init() {
+        showNowPlaying = d.object(forKey: "showNowPlaying") == nil ? true : d.bool(forKey: "showNowPlaying")
+        showVisualizer = d.object(forKey: "showVisualizer") == nil ? true : d.bool(forKey: "showVisualizer")
+        liveVisualizer = d.bool(forKey: "liveVisualizer")   // opt-in: asks for audio permission
+        let customs = Self.load([CustomWidget].self, from: d, key: "customWidgets") ?? []
+        customWidgets = customs
+        let oldLayout = (Self.load(IslandLayout.self, from: d, key: "layout") ?? IslandLayout.migrated(
+            showMedia: d.object(forKey: "showNowPlaying") == nil ? true : d.bool(forKey: "showNowPlaying"),
+            showCalendar: d.object(forKey: "showCalendar") == nil ? true : d.bool(forKey: "showCalendar"),
+            showShelf: d.object(forKey: "showShelf") == nil ? true : d.bool(forKey: "showShelf"),
+            duo: d.bool(forKey: "duoView")
+        )).pruned(customs: customs)
+        layout = oldLayout
+        design = (Self.load(IslandDesign.self, from: d, key: "design") ?? CanvasGeometry.design(
+            compact: Self.load(CompactLayout.self, from: d, key: "compactLayout") ?? .standard,
+            layout: oldLayout,
+            customs: customs
+        )).pruned(customs: customs)
+        nowPlayingSources = NowPlayingSources(rawValue: d.string(forKey: "nowPlayingSources") ?? "") ?? .music
+        hideNowPlayingInFullScreen = d.object(forKey: "hideNowPlayingInFullScreen") == nil ? true : d.bool(forKey: "hideNowPlayingInFullScreen")
+        openToLastPage = d.object(forKey: "openToLastPage") == nil ? true : d.bool(forKey: "openToLastPage")
+        keepMusicWhenPaused = d.object(forKey: "keepMusicWhenPaused") == nil ? true : d.bool(forKey: "keepMusicWhenPaused")
+        replaceVolumeHUD = d.object(forKey: "replaceVolumeHUD") == nil ? true : d.bool(forKey: "replaceVolumeHUD")
+        replaceBrightnessHUD = d.object(forKey: "replaceBrightnessHUD") == nil ? true : d.bool(forKey: "replaceBrightnessHUD")
+        batteryAlerts = d.object(forKey: "batteryAlerts") == nil ? true : d.bool(forKey: "batteryAlerts")
+        bluetoothAlerts = d.object(forKey: "bluetoothAlerts") == nil ? true : d.bool(forKey: "bluetoothAlerts")
+        focusAlerts = d.object(forKey: "focusAlerts") == nil ? true : d.bool(forKey: "focusAlerts")
+        idlePresence = d.object(forKey: "idlePresence") == nil ? true : d.bool(forKey: "idlePresence")
+        virtualIslandOnAllScreens = d.object(forKey: "virtualIslandOnAllScreens") == nil ? true : d.bool(forKey: "virtualIslandOnAllScreens")
+        expandOnHover = d.object(forKey: "expandOnHover") == nil ? true : d.bool(forKey: "expandOnHover")
+        cornerRadius = d.object(forKey: "cornerRadius") == nil ? 14 : d.double(forKey: "cornerRadius")
+        hapticFeedback = d.object(forKey: "hapticFeedback") == nil ? true : d.bool(forKey: "hapticFeedback")
+        background = IslandBackground(rawValue: d.string(forKey: "background") ?? "") ?? .solid
+        theme = IslandTheme(rawValue: d.string(forKey: "theme") ?? "") ?? .dark
+        tintHex = d.string(forKey: "tintHex") ?? "#1C1C1E"
+        glassTint = d.object(forKey: "glassTint") == nil ? 0.25 : d.double(forKey: "glassTint")
+        showBorder = d.object(forKey: "showBorder") == nil ? true : d.bool(forKey: "showBorder")
+        showShadow = d.object(forKey: "showShadow") == nil ? true : d.bool(forKey: "showShadow")
+        motion = MotionStyle(rawValue: d.string(forKey: "motion") ?? "") ?? .smooth
+        reduceMotion = d.bool(forKey: "reduceMotion")
+        swipeSensitivity = d.object(forKey: "swipeSensitivity") == nil ? 0.5 : d.double(forKey: "swipeSensitivity")
+        scrollToOpen = d.object(forKey: "scrollToOpen") == nil ? true : d.bool(forKey: "scrollToOpen")
+        swipeToChangePage = d.object(forKey: "swipeToChangePage") == nil ? true : d.bool(forKey: "swipeToChangePage")
+        hoverDelay = d.object(forKey: "hoverDelay") == nil ? 0.08 : d.double(forKey: "hoverDelay")
+        hoverStyle = HoverStyle(rawValue: d.string(forKey: "hoverStyle") ?? "") ?? .swell
+        hoverSpeed = d.object(forKey: "hoverSpeed") == nil ? 1 : d.double(forKey: "hoverSpeed")
+        hoverGrace = d.object(forKey: "hoverGrace") == nil ? 0.3 : d.double(forKey: "hoverGrace")
+        glanceWidth = d.object(forKey: "glanceWidth") == nil ? 260 : d.double(forKey: "glanceWidth")
+        gestureMap = d.dictionary(forKey: "gestureMap") as? [String: String] ?? [:]
+        optionScrollTarget = AdjustTarget(rawValue: d.string(forKey: "optionScrollTarget") ?? "") ?? .volume
+        lockMoment = d.object(forKey: "lockMoment") == nil ? true : d.bool(forKey: "lockMoment")
+        unlockStyle = HoverStyle(rawValue: d.string(forKey: "unlockStyle") ?? "") ?? .cascade
+        lockStyle = HoverStyle(rawValue: d.string(forKey: "lockStyle") ?? "") ?? .swell
+        unlockDuration = d.object(forKey: "unlockDuration") == nil ? 2.5 : d.double(forKey: "unlockDuration")
+        lockDuration = d.object(forKey: "lockDuration") == nil ? 1.1 : d.double(forKey: "lockDuration")
+        momentSpeed = d.object(forKey: "momentSpeed") == nil ? 1 : d.double(forKey: "momentSpeed")
+        liveActivityKinds = d.stringArray(forKey: "liveActivityKinds") ?? LiveActivity.Kind.allCases.map(\.rawValue)
+        liveActivitiesTakeOver = d.object(forKey: "liveActivitiesTakeOver") == nil ? true : d.bool(forKey: "liveActivitiesTakeOver")
+        pomodoroFocusMinutes = d.object(forKey: "pomodoroFocusMinutes") == nil ? 25 : d.double(forKey: "pomodoroFocusMinutes")
+        pomodoroBreakMinutes = d.object(forKey: "pomodoroBreakMinutes") == nil ? 5 : d.double(forKey: "pomodoroBreakMinutes")
+        activitySounds = d.object(forKey: "activitySounds") == nil ? true : d.bool(forKey: "activitySounds")
+        chargingAnimation = d.object(forKey: "chargingAnimation") == nil ? true : d.bool(forKey: "chargingAnimation")
+        deviceAnimation = d.object(forKey: "deviceAnimation") == nil ? true : d.bool(forKey: "deviceAnimation")
+        dropAnywhere = d.object(forKey: "dropAnywhere") == nil ? true : d.bool(forKey: "dropAnywhere")
+        dragCatchDistance = d.object(forKey: "dragCatchDistance") == nil ? 120 : d.double(forKey: "dragCatchDistance")
+        openShelfAfterDrop = d.object(forKey: "openShelfAfterDrop") == nil ? true : d.bool(forKey: "openShelfAfterDrop")
+        shelfLimit = d.object(forKey: "shelfLimit") == nil ? 12 : d.integer(forKey: "shelfLimit")
+        lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")
+        lingerItems = d.stringArray(forKey: "lingerItems") ?? ["tile:shelf", "controls"]
+        voiceHotkey = d.object(forKey: "voiceHotkey") == nil ? true : d.bool(forKey: "voiceHotkey")
+        controlsHotkey = d.object(forKey: "controlsHotkey") == nil ? true : d.bool(forKey: "controlsHotkey")
+        controlsTipShown = d.bool(forKey: "controlsTipShown")
+        spokenReplies = d.object(forKey: "spokenReplies") == nil ? true : d.bool(forKey: "spokenReplies")
+        claudeEnabled = d.bool(forKey: "claudeEnabled")
+        claudeModel = d.string(forKey: "claudeModel") ?? "claude-opus-5"
+        claudeEffort = d.string(forKey: "claudeEffort") ?? "low"
+        claudeAllowScripts = d.bool(forKey: "claudeAllowScripts")
+        learnFromUsage = d.object(forKey: "learnFromUsage") == nil ? true : d.bool(forKey: "learnFromUsage")
+        autoEveningBrightness = d.bool(forKey: "autoEveningBrightness")
+        autoAppVolume = d.bool(forKey: "autoAppVolume")
+        screenTimeGoal = d.object(forKey: "screenTimeGoal") == nil ? 8 : d.double(forKey: "screenTimeGoal")
+        showSeconds = d.object(forKey: "showSeconds") == nil ? true : d.bool(forKey: "showSeconds")
+        analogClock = d.bool(forKey: "analogClock")
+        clockFace = ClockFace(rawValue: d.string(forKey: "clockFace") ?? "") ?? (d.bool(forKey: "analogClock") ? .analog : .digital)
+        launchAtLogin = d.bool(forKey: "launchAtLogin")
+        // The music Glance gained the song title (layout v2); it hadn't been customised yet.
+        if d.integer(forKey: "hoverMusicLayout") < 2 {
+            design.hoverMusic = CanvasGeometry.defaultHoverMusic()
+            d.set(2, forKey: "hoverMusicLayout")
+        }
+    }
+
+    private func save<T: Encodable>(_ value: T, forKey key: String) {
+        if let data = try? JSONEncoder().encode(value) { d.set(data, forKey: key) }
+    }
+
+    private static func load<T: Decodable>(_ type: T.Type, from d: UserDefaults, key: String) -> T? {
+        guard let data = d.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private func applyLaunchAtLogin() {
+        guard #available(macOS 13.0, *) else { return }
+        do {
+            if launchAtLogin {
+                if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
+            } else {
+                if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            }
+        } catch {
+            NSLog("Perch: launch-at-login change failed: \(error.localizedDescription)")
+        }
+    }
+}
+
+enum NowPlayingSources: String, CaseIterable, Identifiable {
+    case music, everything
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .music: return "Music & audio"
+        case .everything: return "Everything, including videos"
+        }
+    }
+}
+
+/// Clock widget faces, after iPhone StandBy.
+enum ClockFace: String, CaseIterable, Identifiable {
+    case digital, analog, float, solar, big, night
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .digital: return "Digital"
+        case .analog: return "Analog"
+        case .float: return "Float"
+        case .solar: return "Solar"
+        case .big: return "Big"
+        case .night: return "Night"
+        }
+    }
+    var next: ClockFace {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
+    }
+}

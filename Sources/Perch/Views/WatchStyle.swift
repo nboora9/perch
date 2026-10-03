@@ -1,0 +1,370 @@
+import SwiftUI
+
+/// Apple Watch's visual language, brought to the notch: Activity-style rings, circular
+/// complications, and a Smart Stack that floats whatever matters right now to the top.
+enum WatchColors {
+    static let move = Color(red: 0.98, green: 0.07, blue: 0.31)      // Activity red
+    static let exercise = Color(red: 0.65, green: 1.0, blue: 0.0)    // Activity green
+    static let stand = Color(red: 0.0, green: 0.94, blue: 1.0)       // Activity cyan
+}
+
+/// The three numbers behind Mac Rings.
+struct RingValues {
+    /// Time in front of apps today versus your daily goal.
+    let screen: Double
+    /// How far through the day it is.
+    let day: Double
+    /// Battery (or full, on power).
+    let battery: Double
+
+    static func now(usage: UsageStore, power: PowerModel, goalHours: Double) -> RingValues {
+        let today = UsageStore.dayKey(Date())
+        let seconds = usage.appUsage[today]?.filter { !UsageStore.ignoredApps.contains($0.key) }
+            .values.reduce(0) { $0 + $1.values.reduce(0, +) } ?? 0
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: Date())
+        let day = Date().timeIntervalSince(start) / 86_400
+        return RingValues(screen: seconds / (goalHours * 3600), day: day,
+                          battery: power.hasBattery ? Double(power.percentage) / 100 : 1)
+    }
+}
+
+/// Concentric Activity rings. Values past 1 keep going round, like closing your Move ring twice.
+struct ActivityRings: View {
+    let values: [Double]
+    let colors: [Color]
+    var lineFraction: CGFloat = 0.13
+
+    var body: some View {
+        GeometryReader { geo in
+            let d = min(geo.size.width, geo.size.height)
+            let line = d * lineFraction
+            ZStack {
+                ForEach(values.indices, id: \.self) { i in
+                    let inset = CGFloat(i) * (line + d * 0.02) + line / 2
+                    Ring(value: values[i], color: colors[i % colors.count], line: line)
+                        .padding(inset)
+                }
+            }
+            .frame(width: d, height: d)
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    private struct Ring: View {
+        let value: Double
+        let color: Color
+        let line: CGFloat
+
+        var body: some View {
+            ZStack {
+                Circle().stroke(color.opacity(0.22), lineWidth: line)
+                Circle()
+                    .trim(from: 0, to: min(max(value, 0.001), 1))
+                    .stroke(AngularGradient(colors: [color.opacity(0.85), color], center: .center),
+                            style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if value > 1 {
+                    // The overlap past a full ring, with its little shadowed tip.
+                    Circle()
+                        .trim(from: 0, to: min(value - 1, 1))
+                        .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: .black.opacity(0.4), radius: line * 0.3)
+                }
+            }
+            .animation(.island, value: value)
+        }
+    }
+}
+
+/// A Watch circular complication: a 270° gauge open at the bottom, the symbol inside
+/// and the reading in the gap.
+struct CircularComplication: View {
+    let value: Double
+    let symbol: String
+    let label: String
+    var tint: Color = .white
+
+    var body: some View {
+        GeometryReader { geo in
+            let d = min(geo.size.width, geo.size.height)
+            ZStack {
+                Circle()
+                    .trim(from: 0.125, to: 0.875)
+                    .stroke(Color.primary.opacity(0.2), style: StrokeStyle(lineWidth: d * 0.1, lineCap: .round))
+                    .rotationEffect(.degrees(90))
+                Circle()
+                    .trim(from: 0.125, to: 0.125 + 0.75 * min(max(value, 0), 1))
+                    .stroke(tint, style: StrokeStyle(lineWidth: d * 0.1, lineCap: .round))
+                    .rotationEffect(.degrees(90))
+                    .animation(.island, value: value)
+                Image(systemName: symbol)
+                    .font(.system(size: d * 0.32, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .offset(y: -d * 0.04)
+                Text(label)
+                    .font(.system(size: d * 0.2, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.5)
+                    .offset(y: d * 0.4)
+            }
+            .padding(d * 0.06)
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+// MARK: - Tiles
+
+/// The Activity widget, for your Mac: screen time, the day, the battery.
+struct RingsTile: View {
+    @EnvironmentObject var usage: UsageStore
+    @EnvironmentObject var power: PowerModel
+    @EnvironmentObject var prefs: Preferences
+    @Environment(\.tileSize) private var tileSize
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let v = RingValues.now(usage: usage, power: power, goalHours: prefs.screenTimeGoal)
+            let small = tileSize.map { TileFit($0) == .small } ?? false
+            let ring = min(max((tileSize?.height ?? 132) - 36, 60), 150)
+            HStack(spacing: 14) {
+                ActivityRings(values: [v.screen, v.day, v.battery],
+                              colors: [WatchColors.move, WatchColors.exercise, WatchColors.stand])
+                    .frame(width: ring, height: ring)
+                if !small { VStack(alignment: .leading, spacing: 6) {
+                    stat("SCREEN", "\(Self.hm(v.screen * prefs.screenTimeGoal * 3600))", "/\(Int(prefs.screenTimeGoal))h", WatchColors.move)
+                    stat("DAY", "\(Int(v.day * 100))", "%", WatchColors.exercise)
+                    stat("BATTERY", power.hasBattery ? "\(power.percentage)" : "AC", power.hasBattery ? "%" : "", WatchColors.stand)
+                } }
+            }
+            // Centred in the tile, so the rings page doesn't end in an empty strip.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func stat(_ title: String, _ value: String, _ unit: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.5).foregroundStyle(color)
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(value).font(.system(size: 16, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(color)
+                Text(unit).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(color.opacity(0.8))
+            }
+        }
+    }
+
+    static func hm(_ seconds: Double) -> String {
+        let m = Int(seconds / 60)
+        return m >= 60 ? "\(m / 60):\(String(format: "%02d", m % 60))" : "\(m)m"
+    }
+}
+
+/// watchOS's Smart Stack: the most relevant card first — what's playing, what's next on
+/// the calendar, the app you usually open now, your rings — the rest a flick away.
+struct SmartStackTile: View {
+    @EnvironmentObject var media: MediaController
+    @EnvironmentObject var calendar: CalendarService
+    @EnvironmentObject var usage: UsageStore
+    @EnvironmentObject var power: PowerModel
+    @EnvironmentObject var time: TimeService
+    @EnvironmentObject var prefs: Preferences
+
+    @State private var drag: CGFloat = 0
+    /// The card you left it on — kept across closing the island and relaunches.
+    @AppStorage("smartStackCard") private var remembered: String = ""
+
+    enum Card: String, Hashable { case media, event, suggestion, rings, battery, clock }
+
+    /// Where the remembered card sits among the cards that are relevant right now.
+    private var index: Int {
+        cards.firstIndex { $0.rawValue == remembered } ?? 0
+    }
+
+    private func show(_ i: Int) {
+        let list = cards
+        guard !list.isEmpty else { return }
+        remembered = list[(i % list.count + list.count) % list.count].rawValue
+    }
+
+    /// Ordered by relevance, the way the Smart Stack re-ranks itself.
+    private var cards: [Card] {
+        var list: [Card] = []
+        if media.isPlaying { list.append(.media) }
+        if let e = calendar.events.first, e.start.timeIntervalSinceNow < 2 * 3600 { list.append(.event) }
+        if power.hasBattery, power.percentage <= 20 || power.isCharging { list.append(.battery) }
+        if usage.suggestion != nil { list.append(.suggestion) }
+        if media.hasTrack, !media.isPlaying { list.append(.media) }
+        list.append(.rings)
+        list.append(.clock)
+        var seen = Set<Card>()
+        return list.filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        let cards = self.cards
+        let current = cards[min(index, cards.count - 1)]
+        HStack(spacing: 8) {
+            ZStack(alignment: .bottom) {
+                // Only a sliver of the next card peeks out underneath, like the real stack.
+                if cards.count > 1 {
+                    // Tucked behind the card, 6 pt showing — one stack, not a separate bar.
+                    // The card is translucent, so the back card is only drawn where it
+                    // shows: a 7 pt lip under the front card's edge.
+                    UnevenRoundedLip()
+                        .fill(Color.primary.opacity(0.14))
+                        .frame(height: 7)
+                        .padding(.horizontal, 14)
+                        .offset(y: 7)
+                }
+                card(current)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.08)))
+                    )
+                    .offset(y: drag)
+                    .rotation3DEffect(.degrees(Double(drag) / 4), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+                    .id(current)
+                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                            removal: .move(edge: .top).combined(with: .opacity)))
+            }
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { drag = $0.translation.height * 0.4 }
+                    .onEnded { g in
+                        withAnimation(.island) {
+                            if g.translation.height < -20 { show(index + 1) }
+                            else if g.translation.height > 20 { show(index - 1) }
+                            drag = 0
+                        }
+                    }
+            )
+            .onTapGesture { withAnimation(.island) { show(index + 1) } }
+
+            // The stack's position dots, vertical like watchOS.
+            VStack(spacing: 4) {
+                ForEach(cards.indices, id: \.self) { i in
+                    Capsule()
+                        .fill(Color.primary.opacity(i == min(index, cards.count - 1) ? 0.85 : 0.25))
+                        .frame(width: 4, height: i == min(index, cards.count - 1) ? 10 : 4)
+                }
+            }
+            .animation(.islandFast, value: index)
+        }
+    }
+
+    @ViewBuilder
+    private func card(_ c: Card) -> some View {
+        switch c {
+        case .media:
+            VStack(alignment: .leading, spacing: 6) {
+                header("music.note", "NOW PLAYING", .pink)
+                HStack(spacing: 8) {
+                    TrackArtwork(size: 40, radius: 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(media.now.title).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
+                        Text(media.now.artist).font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
+                    }
+                }
+                HStack(spacing: 18) {
+                    Button(action: media.previous) { Image(systemName: "backward.fill") }
+                    Button(action: media.playPause) { Image(systemName: media.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 15)) }
+                    Button(action: media.next) { Image(systemName: "forward.fill") }
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .font(.system(size: 12, weight: .bold))
+                .frame(maxWidth: .infinity)
+            }
+        case .event:
+            if let e = calendar.events.first {
+                VStack(alignment: .leading, spacing: 4) {
+                    header("calendar", "UP NEXT", IslandColors.red)
+                    Text(e.title).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(2)
+                    Text(e.start, style: .relative).font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color(hex: e.colorHex))
+                }
+            }
+        case .suggestion:
+            if let s = usage.suggestion {
+                VStack(alignment: .leading, spacing: 6) {
+                    header("sparkles", "SUGGESTED", .yellow)
+                    Button { usage.launch(s) } label: {
+                        HStack(spacing: 8) {
+                            Image(nsImage: s.icon).resizable().frame(width: 34, height: 34)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(s.name).font(.system(size: 13, weight: .semibold, design: .rounded))
+                                Text("You usually open it around now").font(.system(size: 9, weight: .medium, design: .rounded))
+                                    .foregroundStyle(.primary.opacity(0.55))
+                            }
+                        }
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                }
+            }
+        case .rings:
+            let v = RingValues.now(usage: usage, power: power, goalHours: prefs.screenTimeGoal)
+            HStack(spacing: 10) {
+                ActivityRings(values: [v.screen, v.day, v.battery], colors: [WatchColors.move, WatchColors.exercise, WatchColors.stand])
+                    .frame(width: 58, height: 58)
+                VStack(alignment: .leading, spacing: 2) {
+                    header("circle.circle", "MAC RINGS", WatchColors.move)
+                    Text(RingsTile.hm(v.screen * prefs.screenTimeGoal * 3600) + " screen").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(WatchColors.move)
+                    Text("\(Int(v.day * 100))% of the day").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(WatchColors.exercise)
+                }
+            }
+        case .battery:
+            HStack(spacing: 10) {
+                BatteryRing(level: Double(power.percentage) / 100, charging: power.isCharging, diameter: 50)
+                VStack(alignment: .leading, spacing: 2) {
+                    header("battery.75", "BATTERY", IslandColors.green)
+                    Text("\(power.percentage)%").font(.system(size: 20, weight: .semibold, design: .rounded))
+                    Text(power.isCharging ? "Charging" : "Low").font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(power.isCharging ? IslandColors.green : IslandColors.red)
+                }
+            }
+        case .clock:
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                VStack(alignment: .leading, spacing: 2) {
+                    header("clock", time.timeZone.identifier.split(separator: "/").last.map(String.init)?.uppercased() ?? "TIME", .orange)
+                    Text(time.now, format: Date.FormatStyle(date: .omitted, time: .shortened, timeZone: time.timeZone))
+                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text(time.now, format: Date.FormatStyle(timeZone: time.timeZone).weekday(.wide).day().month())
+                        .font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(IslandColors.red)
+                }
+            }
+        }
+    }
+
+    private func header(_ symbol: String, _ title: String, _ tint: Color) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .foregroundStyle(tint)
+            .labelStyle(.titleAndIcon)
+    }
+}
+
+/// The visible edge of the next card in a stack: flat on top (it tucks under the front
+/// card), rounded underneath.
+struct UnevenRoundedLip: Shape {
+    func path(in r: CGRect) -> Path {
+        let radius = min(r.height, 7)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - radius, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - radius), control: CGPoint(x: r.minX, y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}

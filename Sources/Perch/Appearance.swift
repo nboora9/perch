@@ -1,0 +1,247 @@
+import SwiftUI
+import AppKit
+
+/// What the island is made of.
+enum IslandBackground: String, CaseIterable, Identifiable {
+    case solid, glass, clear, tinted
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .solid: return "Solid"
+        case .glass: return "Glass"
+        case .clear: return "Clear"
+        case .tinted: return "Tinted"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .solid: return "circle.fill"
+        case .glass: return "drop.halffull"
+        case .clear: return "circle.dashed"
+        case .tinted: return "paintpalette.fill"
+        }
+    }
+}
+
+enum IslandTheme: String, CaseIterable, Identifiable {
+    case dark, light, system
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+/// Motion presets, named after the springs Apple ships.
+enum MotionStyle: String, CaseIterable, Identifiable {
+    case smooth, snappy, bouncy
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+/// How the Glance comes out of the notch when the pointer rests on it.
+enum HoverStyle: String, CaseIterable, Identifiable {
+    case swell, drop, bounce, cascade, fade, instant
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .swell: return "Swell"
+        case .drop: return "Drop"
+        case .bounce: return "Bounce"
+        case .cascade: return "Cascade"
+        case .fade: return "Fade"
+        case .instant: return "Instant"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .swell: return "circle.circle"
+        case .drop: return "arrow.down.to.line"
+        case .bounce: return "arrow.up.and.down.circle"
+        case .cascade: return "square.stack.3d.down.right"
+        case .fade: return "circle.lefthalf.filled"
+        case .instant: return "bolt.fill"
+        }
+    }
+    var blurb: String {
+        switch self {
+        case .swell: return "Grows out of the notch with a soft blur, like the Dynamic Island"
+        case .drop: return "Slides down from the camera"
+        case .bounce: return "Springs open with a playful overshoot"
+        case .cascade: return "Each item arrives a beat after the last, left to right"
+        case .fade: return "Cross-fades in place, no movement"
+        case .instant: return "Appears at once"
+        }
+    }
+}
+
+extension Animation {
+    /// The Glance's own motion, per Settings › Hover.
+    static var hover: Animation { styled(Preferences.shared.hoverStyle, speed: Preferences.shared.hoverSpeed) }
+
+    /// The motion for a style at a speed (a duration multiplier: 2 is twice as slow).
+    static func styled(_ style: HoverStyle, speed: Double) -> Animation {
+        let prefs = Preferences.shared
+        let k = min(max(speed, 0.3), 3)
+        if prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return .easeInOut(duration: 0.18)
+        }
+        switch style {
+        case .swell, .cascade: return .spring(response: 0.4 * k, dampingFraction: 0.84)
+        case .drop: return .spring(response: 0.36 * k, dampingFraction: 0.92)
+        case .bounce: return .spring(response: 0.48 * k, dampingFraction: 0.58)
+        case .fade: return .easeInOut(duration: 0.28 * k)
+        case .instant: return .linear(duration: 0.01)
+        }
+    }
+
+    /// The one spring the whole app animates with, so every transition feels related.
+    /// Follows Settings › Appearance › Motion and Reduce Motion.
+    static var island: Animation {
+        let prefs = Preferences.shared
+        if prefs.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return .easeInOut(duration: 0.18)
+        }
+        switch prefs.motion {
+        case .smooth: return .spring(response: 0.42, dampingFraction: 0.86)
+        case .snappy: return .spring(response: 0.28, dampingFraction: 0.84)
+        case .bouncy: return .spring(response: 0.46, dampingFraction: 0.66)
+        }
+    }
+
+    static var islandFast: Animation {
+        if Preferences.shared.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return .easeInOut(duration: 0.12)
+        }
+        return .spring(response: 0.24, dampingFraction: 0.86)
+    }
+}
+
+extension AnyTransition {
+    /// Content morphing in and out of the island: a blur, a slight scale and a fade, the
+    /// way the Dynamic Island swaps what it is showing.
+    static var islandMorph: AnyTransition {
+        .modifier(active: MorphModifier(progress: 0), identity: MorphModifier(progress: 1))
+    }
+}
+
+extension AnyTransition {
+    /// How the Glance's content arrives, matched to the hover style.
+    static var hover: AnyTransition { styled(Preferences.shared.hoverStyle) }
+
+    /// How one item arrives in a style. Cascade's stagger comes from `CanvasView`.
+    static func styled(_ style: HoverStyle) -> AnyTransition {
+        if Preferences.shared.reduceMotion { return .opacity }
+        switch style {
+        case .swell: return .islandMorph
+        case .cascade: return .scale(scale: 0.5).combined(with: .opacity).combined(with: .offset(y: -6))
+        case .drop: return .move(edge: .top).combined(with: .opacity)
+        case .bounce: return .scale(scale: 0.4, anchor: .top).combined(with: .opacity)
+        case .fade: return .opacity
+        case .instant: return .identity
+        }
+    }
+}
+
+private struct MorphModifier: ViewModifier {
+    let progress: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: (1 - progress) * 8)
+            .scaleEffect(0.92 + 0.08 * progress)
+            .opacity(progress)
+    }
+}
+
+extension Color {
+    /// "#RRGGBB" for storage.
+    var hexString: String {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .black
+        return String(format: "#%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    }
+}
+
+/// The island's body, in whichever material the user picked.
+struct IslandBackgroundView<S: Shape>: View {
+    let shape: S
+    let raised: Bool
+    @EnvironmentObject var prefs: Preferences
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            switch prefs.background {
+            case .solid:
+                shape.fill(scheme == .dark ? Color.black : Color(white: 0.97))
+            case .tinted:
+                shape.fill(Color(hex: prefs.tintHex))
+            case .clear:
+                // Barely there: enough to catch the pointer and hint at the edge.
+                shape.fill(Color.primary.opacity(0.001))
+            case .glass:
+                glass
+            }
+        }
+        .overlay {
+            if prefs.showBorder {
+                shape.stroke(
+                    LinearGradient(colors: [Color.primary.opacity(raised ? 0.22 : 0.12), Color.primary.opacity(0.04)],
+                                   startPoint: .top, endPoint: .bottom),
+                    lineWidth: 0.8
+                )
+            }
+        }
+        .shadow(color: .black.opacity(prefs.showShadow && raised && prefs.background != .clear ? 0.35 : 0),
+                radius: 18, y: 8)
+    }
+
+    @ViewBuilder
+    private var glass: some View {
+        let tint = Color(hex: prefs.tintHex).opacity(prefs.glassTint)
+        if #available(macOS 26.0, *) {
+            // Liquid Glass.
+            shape.fill(Color.clear)
+                .glassEffect(.regular.tint(tint), in: shape)
+        } else {
+            VisualEffectBlur(material: scheme == .dark ? .hudWindow : .popover)
+                .overlay(tint)
+                .clipShape(shape)
+        }
+    }
+}
+
+/// Behind-window blur for macOS versions before Liquid Glass.
+struct VisualEffectBlur: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.material = material
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
+    }
+}
+
+extension View {
+    /// Forces the island's light/dark look, or leaves it to the system.
+    @ViewBuilder
+    func islandTheme(_ theme: IslandTheme) -> some View {
+        switch theme {
+        case .dark: environment(\.colorScheme, .dark)
+        case .light: environment(\.colorScheme, .light)
+        case .system: self
+        }
+    }
+
+    /// Keeps content legible when the island has no body of its own.
+    @ViewBuilder
+    func clearLegibility(_ on: Bool) -> some View {
+        if on {
+            shadow(color: .black.opacity(0.55), radius: 3, y: 1)
+        } else {
+            self
+        }
+    }
+}

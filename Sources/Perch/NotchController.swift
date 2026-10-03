@@ -1,0 +1,1539 @@
+import AppKit
+import SwiftUI
+import Combine
+
+/// Owns the window, the services, and the wiring between them. Main thread only.
+final class NotchController: NSObject {
+
+    private let prefs = Preferences.shared
+    private let media = MediaController()
+    private let calendar = CalendarService()
+    private let shelf = ShelfStore()
+    private let activities = ActivityCenter.shared
+    private let power = PowerModel()
+    private let time = TimeService()
+    private let feedback = FeedbackService()
+    private let controls = ControlsModel()
+    private let bus = ActionBus()
+    private let usage = UsageStore.shared
+    private let voice = VoiceService.shared
+    private var voiceIsland: Island?
+    private var hotkeyMonitors: [Any] = []
+    private var magnifyMonitor: Any?
+    private var pinchAccum: CGFloat = 0
+    private var pinchSpent = false
+    private var feedbackWindow: NSWindow?
+
+    private let keyTap = MediaKeyTap()
+    private let powerService = PowerService()
+    private let deviceService = DeviceService()
+    private let focusService = FocusService()
+
+    /// One island per display: the real notch, plus a virtual pill on every other screen.
+    private var islands: [Island] = []
+    private var scrollMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var globalMouseMonitor: Any?
+    private var settingsWindow: NSWindow?
+    private var batteryTimer: Timer?
+    private var cancellables = Set<AnyCancellable>()
+
+    // MARK: lifecycle
+
+    func start() {
+        buildIslands()
+        startServices()
+        observeSystem()
+        observePreferences()
+        installScrollMonitor()
+        installClickThroughMonitor()
+        installFileDragMonitor()
+        installDiagnostics()
+    }
+
+    func stop() {
+        keyTap.stop()
+        powerService.stop()
+        deviceService.stop()
+        focusService.stop()
+        calendar.stop()
+        time.stop()
+        usage.stop()
+        activities.stop()
+        media.stop()
+        batteryTimer?.invalidate()
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
+        if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
+    }
+
+    // MARK: window
+
+    private func buildIslands() {
+        islands.forEach { $0.window.orderOut(nil) }
+        islands = NSScreen.screens.compactMap { screen in
+            let geometry = NotchGeometry.notchSize(for: screen, prefs: prefs)
+            guard geometry.physical || prefs.virtualIslandOnAllScreens else { return nil }
+            return makeIsland(on: screen, geometry: geometry)
+        }
+    }
+
+    private func makeIsland(on screen: NSScreen, geometry: (size: CGSize, physical: Bool)) -> Island {
+        let state = IslandState()
+        state.notchSize = geometry.size
+        state.hasPhysicalNotch = geometry.physical
+
+        weak var island: Island?
+        let root = NotchRootView(
+            onSizeChange: { size in island?.updateHitRegion(size: size) },
+            onOpenSettings: { [weak self] in self?.showSettings() },
+            onGesture: { [weak self] gesture in self?.gesture(gesture, on: island) }
+        )
+        .environmentObject(state)
+        .environmentObject(prefs)
+        .environmentObject(media)
+        .environmentObject(calendar)
+        .environmentObject(shelf)
+        .environmentObject(power)
+        .environmentObject(time)
+        .environmentObject(controls)
+        .environmentObject(bus)
+        .environmentObject(usage)
+        .environmentObject(activities)
+        .environmentObject(DeviceBatteries.shared)
+        .environmentObject(voice)
+
+        let host = HitTestHostingView<AnyView>(rootView: AnyView(root))
+        host.autoresizingMask = [.width, .height]
+        let window = NotchWindow(screen: screen, content: host)
+        let made = Island(screen: screen, state: state, window: window, host: host)
+        island = made
+        state.pointerInside = { [weak made] in
+            guard let made else { return false }
+            return made.host.interactiveFrame.contains(made.window.convertPoint(fromScreen: NSEvent.mouseLocation))
+        }
+        state.screenWidth = screen.frame.width
+        made.updateHitRegion(size: state.size(prefs: prefs, live: liveContext, isDropTarget: false))
+        window.orderFrontRegardless()
+        return made
+    }
+
+    private var liveContext: LiveContext {
+        LiveContext.current(prefs: prefs, media: media, calendar: calendar)
+    }
+
+    /// The island on the screen the pointer is on — where HUDs and alerts should appear.
+    private var activeIsland: Island? {
+        let mouse = NSEvent.mouseLocation
+        return islands.first { $0.screen.frame.contains(mouse) }
+            ?? islands.first { $0.state.hasPhysicalNotch }
+            ?? islands.first
+    }
+
+    private func present(_ transient: Transient) {
+        activeIsland?.state.present(transient)
+    }
+
+    // MARK: settings feedback
+
+    private var lastSettings: [String: (label: String, value: String)] = [:]
+    private var settingsWork: DispatchWorkItem?
+
+    /// Every user-visible setting, as label + readable value, so a change can be named.
+    private func settingsSnapshot() -> [String: (label: String, value: String)] {
+        func onOff(_ b: Bool) -> String { b ? "On" : "Off" }
+        var out: [String: (String, String)] = [
+            "background": ("Look", prefs.background.title),
+            "theme": ("Appearance", prefs.theme.title),
+            "tint": ("Tint", prefs.tintHex),
+            "glassTint": ("Tint strength", "\(Int(prefs.glassTint * 100))%"),
+            "radius": ("Corner radius", "\(Int(prefs.cornerRadius))"),
+            "border": ("Edge highlight", onOff(prefs.showBorder)),
+            "shadow": ("Shadow", onOff(prefs.showShadow)),
+            "motion": ("Animation", prefs.motion.title),
+            "reduceMotion": ("Reduce motion", onOff(prefs.reduceMotion)),
+            "haptics": ("Haptics", onOff(prefs.hapticFeedback)),
+            "hover": ("Hover", onOff(prefs.expandOnHover)),
+            "hoverDelay": ("Hover delay", String(format: "%.2fs", prefs.hoverDelay)),
+            "hoverStyle": ("Hover animation", prefs.hoverStyle.title),
+            "hoverSpeed": ("Hover speed", String(format: "%.1f×", 1 / prefs.hoverSpeed)),
+            "hoverGrace": ("Hover stays", String(format: "%.2fs", prefs.hoverGrace)),
+            "glanceWidth": ("Glance width", "\(Int(prefs.glanceWidth)) pt"),
+            "sensitivity": ("Swipe sensitivity", "\(Int(prefs.swipeSensitivity * 100))%"),
+            "swipePages": ("Swipe pages", onOff(prefs.swipeToChangePage)),
+            "scrollOpen": ("Swipe open/close", onOff(prefs.scrollToOpen)),
+            "optionScroll": ("⌥ scroll", prefs.optionScrollTarget.title),
+            "music": ("Music while paused", onOff(prefs.keepMusicWhenPaused)),
+            "visualizer": ("Visualizer", onOff(prefs.showVisualizer)),
+            "seconds": ("Seconds", onOff(prefs.showSeconds)),
+            "analog": ("Clock face", onOff(prefs.analogClock)),
+            "volumeHUD": ("Volume HUD", onOff(prefs.replaceVolumeHUD)),
+            "brightnessHUD": ("Brightness HUD", onOff(prefs.replaceBrightnessHUD)),
+            "batteryAlerts": ("Battery alerts", onOff(prefs.batteryAlerts)),
+            "bluetoothAlerts": ("Bluetooth alerts", onOff(prefs.bluetoothAlerts)),
+            "focusAlerts": ("Focus alerts", onOff(prefs.focusAlerts)),
+            "idle": ("Unlock animation", onOff(prefs.idlePresence)),
+            "lockMoment": ("Lock animation", onOff(prefs.lockMoment)),
+            "unlockStyle": ("Unlock style", prefs.unlockStyle.title),
+            "lockStyle": ("Lock style", prefs.lockStyle.title),
+            "unlockDuration": ("Unlock shows for", String(format: "%.1fs", prefs.unlockDuration)),
+            "lockDuration": ("Lock shows for", String(format: "%.1fs", prefs.lockDuration)),
+            "momentSpeed": ("Moment speed", String(format: "%.1f×", 1 / prefs.momentSpeed)),
+            "virtual": ("Islands on all screens", onOff(prefs.virtualIslandOnAllScreens)),
+            "login": ("Start at login", onOff(prefs.launchAtLogin)),
+            "hotkey": ("⌃⌥Space", onOff(prefs.voiceHotkey)),
+            "controlsHotkey": ("⌃⌥C for Controls", onOff(prefs.controlsHotkey)),
+            "spoken": ("Spoken replies", onOff(prefs.spokenReplies)),
+            "claude": ("Claude", onOff(prefs.claudeEnabled)),
+            "scripts": ("Claude scripts", onOff(prefs.claudeAllowScripts)),
+            "learn": ("Learning", onOff(prefs.learnFromUsage)),
+            "autoBright": ("Evening dimming", onOff(prefs.autoEveningBrightness)),
+            "autoVolume": ("App volumes", onOff(prefs.autoAppVolume)),
+            "dropAnywhere": ("Drop anywhere", onOff(prefs.dropAnywhere)),
+            "catch": ("Catch distance", "\(Int(prefs.dragCatchDistance)) pt"),
+            "openShelf": ("Open Shelf after drop", onOff(prefs.openShelfAfterDrop)),
+            "shelfLimit": ("Shelf holds", "\(prefs.shelfLimit) items"),
+            "linger": ("Stays open", String(format: "%.1fs", prefs.lingerTime)),
+            "lingerItems": ("Keep open longer", "\(prefs.lingerItems.count) chosen"),
+            "goal": ("Screen goal", "\(Int(prefs.screenTimeGoal)) h"),
+        ]
+        for g in GestureKind.allCases {
+            out["gesture." + g.rawValue] = (g.title, prefs.action(for: g).title)
+        }
+        return out
+    }
+
+    /// Shows each settings change on the island, in the new look, so it's visible the
+    /// moment it happens. Appearance changes also open the island briefly to show it off.
+    private func announceSettingsChanges() {
+        let now = settingsSnapshot()
+        defer { lastSettings = now }
+        guard !lastSettings.isEmpty else { return }
+        let changed = now.filter { lastSettings[$0.key]?.value != $0.value.value }
+        guard let (key, entry) = changed.first else { return }
+        let appearanceKeys: Set<String> = ["background", "theme", "tint", "glassTint", "radius", "border", "shadow", "motion"]
+        let island = settingsIsland
+        // Lock and unlock settings are confirmed by playing that moment (without locking).
+        let momentKeys: [String: Moment] = ["idle": .unlock, "unlockStyle": .unlock, "unlockDuration": .unlock,
+                                             "lockMoment": .lock, "lockStyle": .lock, "lockDuration": .lock, "momentSpeed": .unlock]
+        if changed.count == 1, let moment = momentKeys[key], entry.value != "Off" {
+            if prefs.hapticFeedback { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            if island?.state.editing != true { playMoment(moment) }
+            return
+        }
+        // Hover settings are best confirmed by doing it: play the hover itself.
+        if changed.count == 1, ["hoverStyle", "hoverSpeed", "glanceWidth", "hoverGrace"].contains(key) {
+            if prefs.hapticFeedback { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            if island?.state.editing != true { previewHover(on: island) }
+            return
+        }
+        let isOn = entry.value == "On"
+        let isOff = entry.value == "Off"
+        let symbol = appearanceKeys.contains(key) ? "paintbrush.fill"
+            : key.hasPrefix("gesture.") ? "hand.draw.fill"
+            : isOff ? "circle" : "checkmark.circle.fill"
+        let title = changed.count > 1 ? "\(changed.count) settings" : entry.label
+        island?.state.present(Transient(kind: .alert(
+            symbol: symbol, title: title, detail: changed.count > 1 ? "Updated" : entry.value,
+            tint: isOff ? .neutral : (isOn ? .green : .blue)
+        ), duration: 1.8))
+        if prefs.hapticFeedback { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        if appearanceKeys.contains(key), let state = island?.state, state.mode == .collapsed {
+            // Show the new look on a real surface for a moment, then fold away.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) {
+                withAnimation(.island) { state.mode = .peek }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                    if state.mode == .peek { withAnimation(.island) { state.mode = .collapsed } }
+                }
+            }
+        }
+    }
+
+    /// The island on the screen Settings is open on — that's where you're looking.
+    private var settingsIsland: Island? {
+        if let window = settingsWindow, window.isVisible, let screen = window.screen,
+           let island = islands.first(where: { $0.screen == screen }) {
+            return island
+        }
+        return activeIsland
+    }
+
+    private func observePreferences() {
+        lastSettings = settingsSnapshot()
+        prefs.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                // objectWillChange fires before the value lands; read it a beat later,
+                // and coalesce a slider's stream of changes into one announcement.
+                self?.settingsWork?.cancel()
+                let work = DispatchWorkItem { self?.announceSettingsChanges(); self?.media.updateSpectrum() }
+                self?.settingsWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+            }
+            .store(in: &cancellables)
+
+        prefs.$virtualIslandOnAllScreens
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.buildIslands() }
+            .store(in: &cancellables)
+
+        prefs.$design
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.islands.forEach { $0.state.clampPage(prefs: self.prefs) }
+            }
+            .store(in: &cancellables)
+    }
+
+    private func rebuildForScreenChange() {
+        buildIslands()
+    }
+
+    // MARK: services
+
+    private func startServices() {
+        usage.start()
+        activities.onFinish = { [weak self] activity, message in self?.activityFinished(activity, message) }
+        activities.start()
+        DeviceBatteries.shared.onPhoneUpdate = { [weak self] phone in
+            guard let self, self.prefs.deviceAnimation else { return }
+            self.present(Transient(kind: .device(name: phone.name, symbol: phone.symbol, batteries: phone.batteries), duration: 3))
+        }
+        DeviceBatteries.shared.start()
+        HealthSync.shared.start()
+        bus.perform = { [weak self] action in
+            guard let self else { return }
+            self.perform(action, on: self.activeIsland, source: "control")
+        }
+        voice.run = { [weak self] command in self?.execute(command) ?? "" }
+        voice.onActiveChange = { [weak self] active in
+            guard let self else { return }
+            if active {
+                if self.voiceIsland == nil { self.voiceIsland = self.activeIsland }
+                if self.voiceIsland?.state.showsVoice == false {
+                    withAnimation(.island) { self.voiceIsland?.state.showsVoice = true }
+                }
+            } else {
+                withAnimation(.island) { self.voiceIsland?.state.showsVoice = false }
+                self.voiceIsland = nil
+            }
+        }
+        Jarvis.shared.run = { [weak self] command in self?.execute(command) ?? "" }
+        Jarvis.shared.status = { [weak self] in self?.statusSnapshot() ?? [:] }
+        installHotkey()
+        installPinchMonitor()
+        feedback.onReceive = { [weak self] entry in
+            self?.present(Transient(kind: .alert(
+                symbol: "bubble.left.and.text.bubble.right.fill",
+                title: "Sent to Claude",
+                detail: entry.source == "siri" ? "via Siri" : "Thanks",
+                tint: .blue
+            ), duration: 2.4))
+        }
+        calendar.start()
+        time.start()
+
+        powerService.onEvent = { [weak self] event in
+            DispatchQueue.main.async { self?.handlePower(event) }
+        }
+        powerService.start()
+        power.update(from: powerService.read())
+
+        deviceService.onConnect = { [weak self] device in
+            guard let self, self.prefs.bluetoothAlerts else { return }
+            if self.prefs.deviceAnimation, !device.batteries.isEmpty {
+                // AirPods-style: the device pops in, each battery fills to its level.
+                self.present(Transient(kind: .device(name: device.name, symbol: device.symbol, batteries: device.batteries),
+                                       duration: 3.2))
+            } else {
+                self.present(Transient(kind: .alert(
+                    symbol: device.symbol, title: device.name, detail: "Connected", tint: .blue
+                )))
+            }
+        }
+        deviceService.onDisconnect = { [weak self] device in
+            guard let self, self.prefs.bluetoothAlerts else { return }
+            self.present(Transient(kind: .alert(
+                symbol: device.symbol, title: device.name, detail: "Disconnected", tint: .neutral
+            )))
+        }
+        deviceService.start()
+
+        focusService.onChange = { [weak self] focus in
+            guard let self, self.prefs.focusAlerts else { return }
+            self.present(Transient(kind: .alert(
+                symbol: FocusService.symbol(for: focus),
+                title: focus ?? "Focus",
+                detail: focus == nil ? "Off" : "On",
+                tint: focus == nil ? .neutral : .blue
+            )))
+        }
+        focusService.start()
+
+        keyTap.onKey = { [weak self] key, modifiers, isRepeat in
+            self?.handleMediaKey(key, modifiers: modifiers, isRepeat: isRepeat) ?? false
+        }
+        keyTap.start()
+        watchForAccessibility()
+
+        // Keeps the battery readout in the idle view current.
+        batteryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.power.update(from: self.powerService.read())
+        }
+    }
+
+    /// A timer ran out, a Pomodoro phase changed, a download or AirDrop landed.
+    private func activityFinished(_ activity: LiveActivity, _ message: String) {
+        let island = activeIsland ?? islandUnderPointer ?? islands.first
+        island?.state.present(Transient(kind: .alert(symbol: activity.kind == .timer ? "bell.fill" : activity.symbol,
+                                                     title: message.components(separatedBy: " · ").first ?? message,
+                                                     detail: message.components(separatedBy: " · ").dropFirst().first ?? activity.detail,
+                                                     tint: activity.tint), duration: activity.kind == .timer ? 4 : 2.6))
+        if prefs.hapticFeedback { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
+        if prefs.activitySounds, [.timer, .pomodoro].contains(activity.kind) { NSSound(named: "Glass")?.play() }
+    }
+
+    private func handlePower(_ event: PowerService.Event) {
+        power.update(from: powerService.snapshot)
+        guard prefs.batteryAlerts else { return }
+        switch event {
+        case .pluggedIn(let s):
+            if prefs.chargingAnimation {
+                // The time to full needs a moment to be estimated after plugging in.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    guard let self else { return }
+                    let now = self.powerService.read()
+                    self.present(Transient(kind: .charging(percent: now.percentage,
+                                                           minutesToFull: now.timeToFullMinutes > 0 ? now.timeToFullMinutes : nil),
+                                           duration: 3))
+                }
+            } else {
+                present(Transient(kind: .alert(
+                    symbol: "battery.100.bolt", title: "Charging", detail: "\(s.percentage)%", tint: .green
+                )))
+            }
+        case .unplugged(let s):
+            present(Transient(kind: .alert(
+                symbol: "battery.50", title: "On battery", detail: "\(s.percentage)%", tint: .neutral
+            )))
+        case .fullyCharged:
+            present(Transient(kind: .alert(
+                symbol: "battery.100.bolt", title: "Fully charged", detail: "100%", tint: .green
+            )))
+        case .low(let s):
+            present(Transient(kind: .alert(
+                symbol: "battery.25", title: "Low battery", detail: "\(s.percentage)%", tint: .yellow
+            ), duration: 3))
+        case .critical(let s):
+            present(Transient(kind: .alert(
+                symbol: "battery.0", title: "Battery critical", detail: "\(s.percentage)%", tint: .red
+            ), duration: 4))
+        }
+    }
+
+    // MARK: media keys
+
+    private func handleMediaKey(_ key: MediaKeyTap.Key, modifiers: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
+        let fineStep = modifiers.contains(.option) && modifiers.contains(.shift)
+        let step = fineStep ? 1.0 / 64.0 : 1.0 / 16.0
+
+        switch key {
+        case .soundUp, .soundDown, .mute:
+            guard prefs.replaceVolumeHUD else { return false }
+            if key == .mute {
+                VolumeService.toggleMute()
+            } else {
+                let current = VolumeService.volume
+                VolumeService.setVolume(key == .soundUp ? current + step : current - step)
+            }
+            present(Transient(kind: .volume(VolumeService.volume, muted: VolumeService.isMuted), duration: 1.4))
+            usage.recordLevel("volume", VolumeService.volume, source: "key")
+            return true
+
+        case .brightnessUp, .brightnessDown:
+            guard prefs.replaceBrightnessHUD, BrightnessService.isAvailable else { return false }
+            let current = BrightnessService.brightness
+            BrightnessService.setBrightness(key == .brightnessUp ? current + step : current - step)
+            present(Transient(kind: .brightness(BrightnessService.brightness), duration: 1.4))
+            usage.recordLevel("brightness", BrightnessService.brightness, source: "key")
+            return true
+
+        case .play, .next, .previous:
+            // Let the key reach the player, then catch the island up.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.media.refreshAsync()
+            }
+            return false
+        }
+    }
+
+    // MARK: system observation
+
+    private func observeSystem() {
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.rebuildForScreenChange()
+        }
+
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.islands.forEach { $0.state.screenLocked = true }
+        }
+        distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.islands.forEach { $0.state.screenLocked = false; $0.state.moment = nil }
+            // Wait for the lock screen to clear, then play the Unlock moment.
+            if self.prefs.idlePresence {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.playMoment(.unlock) }
+            }
+        }
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.media.start()
+            self.power.update(from: self.powerService.read())
+        }
+    }
+
+    /// Two-finger scroll over the notch flips between widgets (horizontal) and
+    /// opens or closes the island (vertical).
+    private func installScrollMonitor() {
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, let island = self.islands.first(where: { $0.window === event.window }),
+                  !island.state.editing else { return event }
+            return self.handleScroll(event, on: island) ? nil : event
+        }
+    }
+
+    /// Two-finger swipes, one page per gesture. Movement adds up until it passes the
+    /// threshold the sensitivity slider sets, then the gesture is spent until the fingers
+    /// lift — so a long swipe or its momentum never skips several pages.
+    private var scrollAccum = CGSize.zero
+    private var scrollSpent = false
+
+    private func handleScroll(_ event: NSEvent, on island: Island) -> Bool {
+        if event.phase == .began || (event.phase == [] && event.momentumPhase == []) && !event.hasPreciseScrollingDeltas {
+            scrollAccum = .zero
+            scrollSpent = false
+        }
+        // Momentum after a swipe never triggers anything on its own.
+        if event.momentumPhase != [] { return true }
+
+        scrollAccum.width += event.scrollingDeltaX
+        scrollAccum.height += event.scrollingDeltaY
+        defer {
+            if event.phase == .ended || event.phase == .cancelled {
+                scrollAccum = .zero
+                scrollSpent = false
+            }
+        }
+        guard !scrollSpent else { return true }
+
+        // ⌥ + two-finger scroll: a continuous dial for volume, brightness or keyboard light.
+        if event.modifierFlags.contains(.option), prefs.optionScrollTarget != .none {
+            let raw = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
+            let fingersUp = event.isDirectionInvertedFromDevice ? raw < 0 : raw > 0
+            let delta = Double(abs(raw)) / 600 * (fingersUp ? 1 : -1)
+            controls.adjust(prefs.optionScrollTarget, by: delta)
+            showLevelHUD(for: prefs.optionScrollTarget)
+            scrollAccum = .zero
+            return true
+        }
+
+        let sensitivity = prefs.swipeSensitivity
+        let threshold: CGFloat = event.hasPreciseScrollingDeltas ? 140 - 120 * sensitivity : 1
+        let dx = scrollAccum.width, dy = scrollAccum.height
+        let inverted = event.isDirectionInvertedFromDevice
+        var gesture: GestureKind?
+        if abs(dx) > abs(dy) * 1.2, abs(dx) > threshold {
+            let fingersLeft = inverted ? dx < 0 : dx > 0
+            gesture = fingersLeft ? .swipeLeft : .swipeRight
+            if !prefs.swipeToChangePage, [.nextPage, .previousPage].contains(prefs.action(for: gesture!)) { return false }
+        } else if abs(dy) > abs(dx) * 1.2, abs(dy) > threshold * 0.7 {
+            guard prefs.scrollToOpen else { return false }
+            let fingersDown = inverted ? dy > 0 : dy < 0
+            // Pulling down on the right of the camera is Control Center, as on iPhone.
+            let onRight = NSEvent.mouseLocation.x > island.window.frame.midX + 6
+            gesture = fingersDown ? (onRight ? .swipeDownRight : .swipeDown) : .swipeUp
+        }
+        guard let gesture else { return true }
+        scrollSpent = true
+        self.gesture(gesture, on: island)
+        return true
+    }
+
+    /// Pinch on the island: open it out, or pinch it closed. One action per pinch.
+    private func installPinchMonitor() {
+        magnifyMonitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { [weak self] event in
+            guard let self, let island = self.islands.first(where: { $0.window === event.window }),
+                  !island.state.editing else { return event }
+            if event.phase == .began { self.pinchAccum = 0; self.pinchSpent = false }
+            self.pinchAccum += event.magnification
+            if !self.pinchSpent, abs(self.pinchAccum) > 0.18 {
+                self.pinchSpent = true
+                self.gesture(self.pinchAccum > 0 ? .pinchOut : .pinchIn, on: island)
+            }
+            if event.phase == .ended || event.phase == .cancelled { self.pinchAccum = 0; self.pinchSpent = false }
+            return nil
+        }
+    }
+
+    /// ⌃⌥Space anywhere starts (or stops) listening. Global key monitoring rides on the
+    /// Accessibility permission Perch already has for the media keys.
+    private func installHotkey() {
+        let handler: (NSEvent) -> Bool = { [weak self] event in
+            guard let self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.control, .option] else { return false }
+            if event.keyCode == 49, self.prefs.voiceHotkey {
+                self.perform(.voiceCommand, on: self.activeIsland, source: "hotkey")
+                return true
+            }
+            // ⌃⌥C: Controls on the screen you're working on.
+            if event.keyCode == 8, self.prefs.controlsHotkey {
+                self.perform(.showControls, on: self.activeIsland ?? self.islandUnderPointer ?? self.islands.first, source: "hotkey")
+                return true
+            }
+            return false
+        }
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { _ = handler($0) }) { hotkeyMonitors.append(g) }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { handler($0) ? nil : $0 }) { hotkeyMonitors.append(l) }
+    }
+
+    // MARK: gestures and actions
+
+    /// The island on the screen the pointer is on, even when it isn't over the island.
+    private var islandUnderPointer: Island? {
+        let p = NSEvent.mouseLocation
+        return islands.first { $0.screen.frame.contains(p) }
+    }
+
+    /// A recognised gesture on one island → whatever Settings › Gestures maps it to.
+    func gesture(_ kind: GestureKind, on island: Island?) {
+        let action = prefs.action(for: kind)
+        (island ?? activeIsland)?.state.log("gesture \(kind.rawValue) -> \(action.rawValue)")
+        guard action != .none else { return }
+        if prefs.hapticFeedback, kind != .hover {
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        }
+        perform(action, on: island ?? activeIsland, source: kind.rawValue)
+        // Teach the Controls gesture once, the first time the island is explored.
+        if kind == .hover, !prefs.controlsTipShown, prefs.action(for: .swipeDownRight) == .showControls,
+           let state = (island ?? activeIsland)?.state {
+            prefs.controlsTipShown = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                state.present(Transient(kind: .alert(symbol: "switch.2", title: "Controls",
+                                                     detail: "Pull down on the right", tint: .blue), duration: 2.6))
+            }
+        }
+    }
+
+    /// The one place every action is carried out. Returns a short spoken-style reply.
+    @discardableResult
+    func perform(_ action: PerchAction, on island: Island?, source: String) -> String {
+        usage.record(action, source: source)
+        let state = island?.state
+        let step = 1.0 / 16.0
+        switch action {
+        case .none:
+            return ""
+        case .peek:
+            // Resting on a running Live Activity shows its details and controls instead.
+            if let state, state.mode == .collapsed, state.takeover(prefs: prefs) != nil {
+                withAnimation(.hover) { state.mode = .activity }
+            } else {
+                withAnimation(.hover) { if state?.mode == .collapsed { state?.mode = .peek } }
+            }
+        case .showControls:
+            // A second time closes it, so the same gesture or shortcut opens and shuts.
+            withAnimation(.island) { state?.mode = state?.mode == .controls ? .collapsed : .controls }
+        case .openIsland:
+            withAnimation(.island) { state?.mode = .expanded }
+        case .closeIsland:
+            withAnimation(.island) { state?.mode = .collapsed }
+        case .toggleIsland:
+            // With a Live Activity on the island, a click opens that activity first.
+            if state?.mode == .collapsed, let state, state.takeover(prefs: prefs) != nil {
+                withAnimation(.island) { state.mode = .activity }
+            } else {
+                let isOpen = [.expanded, .controls, .activity].contains(state?.mode)
+                withAnimation(.island) { state?.mode = isOpen ? .collapsed : .expanded }
+            }
+        case .nextPage, .previousPage:
+            if state?.mode != .expanded { withAnimation(.island) { state?.mode = .expanded } }
+            state?.cyclePage(forward: action == .nextPage)
+        case .playPause:
+            media.playPause(); return media.isPlaying ? "Playing." : "Paused."
+        case .nextTrack:
+            media.next(); return "Next track."
+        case .previousTrack:
+            media.previous(); return "Previous track."
+        case .volumeUp, .volumeDown:
+            controls.setVolume(VolumeService.volume + (action == .volumeUp ? step : -step))
+            showLevelHUD(for: .volume)
+            usage.recordLevel("volume", VolumeService.volume, source: source)
+            return "Volume \(Int(VolumeService.volume * 100)) percent."
+        case .toggleMute:
+            controls.toggleMute()
+            showLevelHUD(for: .volume)
+            return controls.muted ? "Muted." : "Unmuted."
+        case .brightnessUp, .brightnessDown:
+            guard BrightnessService.isAvailable else { return "Brightness isn't controllable on this display." }
+            controls.setBrightness(BrightnessService.brightness + (action == .brightnessUp ? step : -step))
+            showLevelHUD(for: .brightness)
+            usage.recordLevel("brightness", BrightnessService.brightness, source: source)
+            return "Brightness \(Int(BrightnessService.brightness * 100)) percent."
+        case .keyboardUp, .keyboardDown:
+            guard KeyboardBacklight.isAvailable else { return "This keyboard has no adjustable backlight." }
+            controls.setKeyboard(KeyboardBacklight.level + (action == .keyboardUp ? 0.1 : -0.1))
+            showLevelHUD(for: .keyboard)
+            return "Keyboard light \(Int(KeyboardBacklight.level * 100)) percent."
+        case .toggleAwake:
+            controls.toggleAwake()
+            present(Transient(kind: .alert(symbol: "cup.and.saucer.fill", title: "Keep Awake",
+                                           detail: controls.awake ? "On" : "Off", tint: controls.awake ? .yellow : .neutral)))
+            return controls.awake ? "Keeping your Mac awake." : "Your Mac can sleep again."
+        case .toggleDarkMode:
+            controls.toggleDarkMode()
+            return "Switching Dark Mode."
+        case .lockScreen:
+            lockWithMoment(); return "Locking."
+        case .voiceCommand:
+            voice.toggle()
+        case .editIsland:
+            editIsland()
+        case .openSettings:
+            showSettings()
+        }
+        return ""
+    }
+
+    /// The island's own HUD for whatever just changed.
+    private func showLevelHUD(for target: AdjustTarget) {
+        switch target {
+        case .none: break
+        case .volume: present(Transient(kind: .volume(VolumeService.volume, muted: VolumeService.isMuted), duration: 1.4))
+        case .brightness: present(Transient(kind: .brightness(BrightnessService.brightness), duration: 1.4))
+        case .keyboard:
+            present(Transient(kind: .alert(symbol: "light.max", title: "Keyboard",
+                                           detail: "\(Int(KeyboardBacklight.level * 100))%", tint: .neutral), duration: 1.4))
+        }
+    }
+
+    // MARK: voice commands
+
+    private func execute(_ command: VoiceCommand) -> String {
+        switch command {
+        case .action(let a):
+            return perform(a, on: activeIsland, source: "voice")
+        case .timer(let minutes):
+            activities.startTimer(minutes: minutes)
+            let m = Int(minutes)
+            return minutes < 1 ? "Timer set for \(Int(minutes * 60)) seconds." : "Timer set for \(m) minute\(m == 1 ? "" : "s")."
+        case .pomodoro(let start):
+            if start { activities.startPomodoro(); return "Focus for \(Int(prefs.pomodoroFocusMinutes)) minutes. Go." }
+            activities.stopPomodoro(); return "Pomodoro ended."
+        case .stopTimer:
+            activities.cancelTimer(); return "Timer stopped."
+        case .setLevel(let target, let value):
+            switch target {
+            case .none: return ""
+            case .volume: controls.setVolume(value); usage.recordLevel("volume", value, source: "voice")
+            case .brightness:
+                guard BrightnessService.isAvailable else { return "Brightness isn't controllable here." }
+                controls.setBrightness(value); usage.recordLevel("brightness", value, source: "voice")
+            case .keyboard:
+                guard KeyboardBacklight.isAvailable else { return "This keyboard has no adjustable backlight." }
+                controls.setKeyboard(value)
+            }
+            showLevelHUD(for: target)
+            return "\(target.title) \(Int(value * 100)) percent."
+        case .page(let n):
+            guard let state = activeIsland?.state, prefs.design.pages.indices.contains(n) else { return "There's no page \(n + 1)." }
+            withAnimation(.island) { state.page = n; state.mode = .expanded }
+            return "Page \(n + 1)."
+        case .setting(let key, let on):
+            return applySetting(key, on)
+        case .openApp(let name):
+            guard let url = VoiceCommands.appURL(named: name) else { return "I couldn't find an app called \(name)." }
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+            return "Opening \(url.deletingPathExtension().lastPathComponent)."
+        case .quitApp(let name):
+            let n = name.lowercased()
+            guard let app = NSWorkspace.shared.runningApplications.first(where: {
+                ($0.localizedName?.lowercased() ?? "").hasPrefix(n) && $0.bundleIdentifier != Bundle.main.bundleIdentifier
+            }) else { return "\(name.capitalized) isn't running." }
+            app.terminate()
+            return "Quitting \(app.localizedName ?? name)."
+        case .query(let what):
+            switch what {
+            case "time": return "It's \(time.now.formatted(date: .omitted, time: .shortened))."
+            case "date": return "It's \(time.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))."
+            case "battery":
+                return power.hasBattery ? "Battery is at \(power.percentage) percent\(power.isCharging ? " and charging" : "")." : "You're on power."
+            case "volume": return controls.muted ? "Sound is muted." : "Volume is \(Int(VolumeService.volume * 100)) percent."
+            case "playing":
+                return media.hasTrack ? "\(media.now.title)\(media.now.artist.isEmpty ? "" : " by \(media.now.artist)")." : "Nothing's playing."
+            default: return ""
+            }
+        case .feedback(let text):
+            feedback.submit(text, source: "voice")
+            return "Sent to Claude Code."
+        }
+    }
+
+    private func applySetting(_ key: String, _ on: Bool?) -> String {
+        let value = on ?? true
+        withAnimation(.island) {
+            switch key {
+            case "glass": prefs.background = .glass
+            case "clear": prefs.background = .clear
+            case "solid": prefs.background = .solid
+            case "tinted": prefs.background = .tinted
+            case "lightTheme": prefs.theme = .light
+            case "darkTheme": prefs.theme = .dark
+            case "systemTheme": prefs.theme = .system
+            case "bouncy": prefs.motion = .bouncy
+            case "snappy": prefs.motion = .snappy
+            case "smooth": prefs.motion = .smooth
+            case "reduceMotion": prefs.reduceMotion = value
+            case "haptics": prefs.hapticFeedback = value
+            case "hover": prefs.expandOnHover = value
+            case "visualizer": prefs.showVisualizer = value
+            case "seconds": prefs.showSeconds = value
+            case "analogClock": prefs.analogClock = value
+            case "batteryAlerts": prefs.batteryAlerts = value
+            case "bluetoothAlerts": prefs.bluetoothAlerts = value
+            case "focusAlerts": prefs.focusAlerts = value
+            case "spokenReplies": prefs.spokenReplies = value
+            case "learn": prefs.learnFromUsage = value
+            case "swipePages": prefs.swipeToChangePage = value
+            case "awake": if AwakeService.isOn != value { controls.toggleAwake() }
+            case "darkMode": if on == nil || DarkModeService.isOn != value { controls.toggleDarkMode() }
+            default: break
+            }
+        }
+        let names = ["glass": "Glass look", "clear": "Clear look", "solid": "Solid look", "tinted": "Tinted look",
+                     "lightTheme": "Light theme", "darkTheme": "Dark theme", "systemTheme": "System theme",
+                     "bouncy": "Bouncy motion", "snappy": "Snappy motion", "smooth": "Smooth motion"]
+        if let n = names[key] { return "\(n) on." }
+        return "\(key == "awake" ? "Keep Awake" : key == "darkMode" ? "Dark Mode" : key) \(on == false ? "off" : "on")."
+    }
+
+    private func statusSnapshot() -> [String: Any] {
+        [
+            "time": time.now.formatted(date: .complete, time: .shortened),
+            "timeZone": time.timeZone.identifier,
+            "battery": power.hasBattery ? "\(power.percentage)%\(power.isCharging ? " charging" : "")" : "AC power",
+            "volume": controls.muted ? "muted" : "\(Int(VolumeService.volume * 100))%",
+            "brightness": BrightnessService.isAvailable ? "\(Int(BrightnessService.brightness * 100))%" : "n/a",
+            "keyboardLight": KeyboardBacklight.isAvailable ? "\(Int(KeyboardBacklight.level * 100))%" : "n/a",
+            "darkMode": DarkModeService.isOn,
+            "keepAwake": AwakeService.isOn,
+            "nowPlaying": media.hasTrack ? "\(media.now.title) — \(media.now.artist) (\(media.isPlaying ? "playing" : "paused"))" : "nothing",
+            "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
+            "perchLook": "\(prefs.background.rawValue), \(prefs.theme.rawValue) theme, \(prefs.motion.rawValue) motion",
+            "nextEvent": calendar.events.first.map { "\($0.title) at \($0.start.formatted(date: .omitted, time: .shortened))" } ?? "none",
+        ]
+    }
+
+    /// The Perch window is oversized (full screen width, tall enough to animate into)
+    /// so its content can expand without ever resizing the window. Everywhere outside
+    /// the island's own shape has to be click-through, or it blocks every other app's
+    /// title bar and traffic-light buttons underneath it. AppKit's hit-testing only
+    /// decides which subview of *our own* window handles a click — it never lets a
+    /// click fall through to the window behind — so instead we track the cursor and
+    /// flip `ignoresMouseEvents` on the window itself as it crosses the island's shape.
+    private func installClickThroughMonitor() {
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+            self?.updateClickThrough()
+            return event
+        }
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+            self?.updateClickThrough()
+        }
+    }
+
+    // MARK: catching dragged files
+
+    private var dragMonitors: [Any] = []
+    private var dragChangeAtMouseDown = 0
+    private var fileDragActive = false
+
+    /// A file being dragged (from Finder, Mail, a browser…) produces no mouse-moved
+    /// events, so the click-through monitor never sees it coming and the island stays
+    /// click-through — it can't receive the drop. Watch drags directly: once the drag
+    /// pasteboard holds files and the pointer comes near an island, open that island
+    /// into a drop target and hold it open until the drag ends.
+    private func installFileDragMonitor() {
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
+            self?.dragChangeAtMouseDown = NSPasteboard(name: .drag).changeCount
+        }) { dragMonitors.append(m) }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged, handler: { [weak self] _ in
+            self?.fileDragMoved()
+        }) { dragMonitors.append(m) }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp, handler: { [weak self] _ in
+            self?.fileDragEnded()
+        }) { dragMonitors.append(m) }
+    }
+
+    private func fileDragMoved() {
+        guard prefs.dropAnywhere else { return }
+        if !fileDragActive {
+            let pb = NSPasteboard(name: .drag)
+            guard pb.changeCount != dragChangeAtMouseDown,
+                  pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+                    || HitTestHostingView<AnyView>.isPromise(pb) else { return }
+            fileDragActive = true
+        }
+        let point = NSEvent.mouseLocation
+        for island in islands {
+            let near = isNear(point, island)
+            if island.state.fileDragNear != near {
+                withAnimation(.island) { island.state.fileDragNear = near }
+            }
+            // Let the window take the drop; the hosting view's hit region still limits it to the island.
+            if near, island.window.ignoresMouseEvents { island.window.ignoresMouseEvents = false }
+        }
+    }
+
+    /// The catch zone: the island itself plus `dragCatchDistance` around it, from the top of the screen.
+    private func isNear(_ point: NSPoint, _ island: Island) -> Bool {
+        let frame = island.window.frame
+        guard frame.minX...frame.maxX ~= point.x else { return false }
+        let catchDistance = CGFloat(prefs.dragCatchDistance)
+        let half = max(island.host.interactiveFrame.width / 2, island.state.notchSize.width / 2 + 40)
+        let height = island.host.interactiveFrame.height
+        return abs(point.x - frame.midX) <= half + catchDistance
+            && point.y >= frame.maxY - height - catchDistance
+    }
+
+    private func fileDragEnded() {
+        guard fileDragActive else { return }
+        fileDragActive = false
+        // Give the drop handler a moment to run before folding the target away.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            for island in self.islands where island.state.fileDragNear {
+                withAnimation(.island) { island.state.fileDragNear = false }
+                if island.state.mode != .collapsed {
+                    island.state.scheduleCollapse(after: self.prefs.hoverGrace, prefs: self.prefs)
+                }
+            }
+            self.updateClickThrough()
+        }
+    }
+
+    private func updateClickThrough() {
+        let screenPoint = NSEvent.mouseLocation
+        for island in islands {
+            let inside = island.host.interactiveFrame.contains(island.window.convertPoint(fromScreen: screenPoint))
+            if island.window.ignoresMouseEvents == inside {
+                island.window.ignoresMouseEvents = !inside
+            }
+        }
+    }
+
+    // MARK: settings
+
+    /// The Settings content, optionally opened on a given pane.
+    private func makeSettingsView(pane: SettingsView.Pane?) -> AnyView {
+        let view = SettingsView(
+            initialPane: pane,
+            onRequestAccessibility: { MediaKeyTap.requestAccessibility() },
+            onRestartKeyTap: { [weak self] in
+                self?.keyTap.stop()
+                self?.keyTap.start()
+            },
+            onPreview: { [weak self] in
+                self?.present(Transient(kind: .alert(
+                    symbol: "sparkles", title: "Perch", detail: "Ready", tint: .green
+                )))
+            },
+            onEditIsland: { [weak self] in self?.editIsland() },
+            onEditControls: { [weak self] in self?.editIsland(page: IslandState.controlsPage) },
+            onEditHover: { [weak self] in self?.editIsland(page: IslandState.hoverPage) },
+            onPreviewHover: { [weak self] in self?.previewHover() },
+            onClearShelf: { [weak self] in
+                self?.shelf.clear()
+                self?.settingsIsland?.state.present(Transient(kind: .alert(
+                    symbol: "tray", title: "Shelf", detail: "Cleared", tint: .neutral)))
+            },
+            onTryDropZone: { [weak self] in
+                guard let state = (self?.settingsIsland ?? self?.islands.first)?.state else { return }
+                withAnimation(.island) { state.fileDragNear = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    withAnimation(.island) { state.fileDragNear = false }
+                }
+            },
+            onEditMoment: { [weak self] moment in self?.editIsland(page: moment.editPage) },
+            onPlayMoment: { [weak self] moment in self?.playMoment(moment) }
+        )
+        .environmentObject(prefs)
+        .environmentObject(time)
+        .environmentObject(feedback)
+        .environmentObject(controls)
+        .environmentObject(bus)
+        .environmentObject(usage)
+        .environmentObject(activities)
+        .environmentObject(DeviceBatteries.shared)
+        .environmentObject(voice)
+        .environmentObject(media)
+        .environmentObject(calendar)
+        .environmentObject(power)
+        return AnyView(view)
+    }
+
+    /// Renders one Settings pane at full length off-screen (no scrolling, nothing
+    /// cropped) to $TMPDIR/perch-diagnostics/settings-<pane>.png, for layout checks.
+    private func renderSettingsPane(_ pane: SettingsView.Pane, height: CGFloat = 1700) {
+        let window = NSWindow(contentRect: NSRect(x: -6000, y: 0, width: 820, height: height),
+                              styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: makeSettingsView(pane: pane))
+        window.orderFrontRegardless()
+        window.setFrameOrigin(NSPoint(x: -6000, y: 0))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics")
+            if let view = window.contentView {
+                Self.render(view, rect: view.bounds, to: dir.appendingPathComponent("settings-\(pane.rawValue).png"))
+            }
+            window.orderOut(nil)
+        }
+    }
+
+    func showSettings() {
+        if let settingsWindow {
+            settingsWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let view = makeSettingsView(pane: nil)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Perch Settings"
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
+        window.contentView = NSHostingView(rootView: view)
+        window.center()
+        window.isReleasedWhenClosed = false
+        settingsWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: accessibility
+
+    private var accessibilityTimer: Timer?
+
+    /// Until Accessibility is granted the volume/brightness keys can't be intercepted.
+    /// Check quietly every couple of seconds and switch the keys over the moment it is —
+    /// no relaunch, no button to press.
+    private func watchForAccessibility() {
+        guard !MediaKeyTap.hasAccessibility else { return }
+        accessibilityTimer?.invalidate()
+        accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+            guard let self, MediaKeyTap.hasAccessibility else { return }
+            timer.invalidate()
+            self.accessibilityTimer = nil
+            self.keyTap.stop()
+            self.keyTap.start()
+            self.present(Transient(kind: .alert(
+                symbol: "keyboard.fill", title: "Keys ready", detail: "Volume · Light", tint: .green
+            ), duration: 2.6))
+        }
+    }
+
+    // MARK: feedback
+
+    func handle(_ url: URL) {
+        if url.host == "command",
+           let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "text" })?.value {
+            voice.handle(text, source: "siri")
+            return
+        }
+        feedback.handle(url)
+    }
+
+    /// A small window to type (or dictate, with the Fn key) a note for Claude.
+    func showFeedbackComposer() {
+        if let feedbackWindow {
+            feedbackWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let view = FeedbackComposer { [weak self] text in
+            self?.feedback.submit(text, source: "menu")
+            self?.feedbackWindow?.close()
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200),
+                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "Feedback for Claude"
+        window.titlebarAppearsTransparent = true
+        window.contentView = NSHostingView(rootView: view)
+        window.center()
+        window.isReleasedWhenClosed = false
+        feedbackWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: lock & unlock moments
+
+    private var momentWork: DispatchWorkItem?
+
+    /// Plays a moment on every island for its set duration, then folds away.
+    func playMoment(_ moment: Moment, then completion: (() -> Void)? = nil) {
+        momentWork?.cancel()
+        let animation = Animation.styled(moment.style(prefs), speed: prefs.momentSpeed)
+        for island in islands where !island.state.editing {
+            withAnimation(animation) {
+                island.state.mode = .collapsed
+                island.state.moment = moment
+            }
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            completion?()
+            withAnimation(animation) { self.islands.forEach { if $0.state.moment == moment { $0.state.moment = nil } } }
+        }
+        momentWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + moment.duration(prefs), execute: work)
+    }
+
+    /// Locks from Perch (button, voice, gesture): the Lock moment plays first, since
+    /// once the lock screen is up nothing else can be seen.
+    func lockWithMoment() {
+        guard prefs.lockMoment else { LockScreen.now(); return }
+        playMoment(.lock) { LockScreen.now() }
+    }
+
+    /// Plays the hover once — in, a beat, out — on the island you're looking at.
+    func previewHover(on target: Island? = nil) {
+        guard let state = (target ?? settingsIsland ?? activeIsland ?? islands.first)?.state, !state.editing else { return }
+        hoverPreviewWork?.cancel()
+        let open = DispatchWorkItem {
+            withAnimation(.hover) { state.mode = .peek }
+        }
+        let close = DispatchWorkItem {
+            if state.mode == .peek { withAnimation(.hover) { state.mode = .collapsed } }
+        }
+        hoverPreviewWork = close
+        if state.mode == .peek {
+            // Already showing: fold and replay so the animation itself is visible.
+            withAnimation(.hover) { state.mode = .collapsed }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: open)
+        } else {
+            DispatchQueue.main.async(execute: open)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: close)
+    }
+    private var hoverPreviewWork: DispatchWorkItem?
+
+    /// Puts the island under the pointer (or the notch's) into edit mode.
+    func editIsland(page: Int? = nil) {
+        guard let island = activeIsland ?? islands.first else { return }
+        settingsWindow?.orderOut(nil)
+        withAnimation(.island) {
+            island.state.editPage = page
+            island.state.editing = true
+        }
+    }
+
+    /// Opens the island on one page of the layout, e.g. from the layout editor.
+    func showPage(_ index: Int) {
+        guard let state = activeIsland?.state else { return }
+        withAnimation(.island) {
+            state.page = min(max(index, 0), max(prefs.design.pages.count - 1, 0))
+            state.mode = .expanded
+        }
+    }
+
+    // MARK: diagnostics
+
+    /// Lets a script check the running app without Screen Recording permission: Perch
+    /// renders its own windows and writes them, plus its live state, to
+    /// $TMPDIR/perch-diagnostics/. Post `app.perch.diagnostics` with object
+    /// "snapshot", "open:<page>", "close" or "settings".
+    private func installDiagnostics() {
+        // Selector-based so delivery can be immediate: the block API holds notifications
+        // while Perch (a background accessory app) is inactive.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(handleDiagnostics(_:)),
+            name: .init("app.perch.diagnostics"), object: nil, suspensionBehavior: .deliverImmediately
+        )
+    }
+
+    @objc private func handleDiagnostics(_ note: Notification) {
+        guard let command = note.object as? String else { return }
+        if command.hasPrefix("open:"), let page = Int(command.dropFirst(5)) {
+            showPage(page)
+        } else if command == "close" {
+            withAnimation(.island) { islands.forEach { $0.state.mode = .collapsed } }
+        } else if command == "peek" {
+            withAnimation(.island) { islands.forEach { $0.state.mode = .peek } }
+        } else if command == "edit" {
+            editIsland()
+        } else if command == "edit:hovermusic" {
+            editIsland(page: IslandState.hoverMusicPage)
+        } else if command == "edit:hover" {
+            editIsland(page: IslandState.hoverPage)
+        } else if command == "edit:unlock" || command == "edit:lock" {
+            editIsland(page: command == "edit:unlock" ? IslandState.unlockPage : IslandState.lockPage)
+        } else if command == "moment:unlock" || command == "moment:lock" {
+            playMoment(command == "moment:unlock" ? .unlock : .lock)
+        } else if command.hasPrefix("dragpath:") {
+            // "dragpath:sx:sy:ex:ey" in top-left screen points: a real press-drag-release,
+            // pausing over the end, then the pointer goes back where it was.
+            let v = command.dropFirst(9).split(separator: ":").compactMap { Double($0) }
+            guard v.count == 4 else { return }
+            let start = CGPoint(x: v[0], y: v[1]), end = CGPoint(x: v[2], y: v[3])
+            let h = NSScreen.screens.first?.frame.height ?? 0
+            let original = CGPoint(x: NSEvent.mouseLocation.x, y: h - NSEvent.mouseLocation.y)
+            func post(_ t: CGEventType, _ p: CGPoint) {
+                CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            }
+            DispatchQueue.global().async {
+                post(.mouseMoved, start); usleep(150_000)
+                post(.leftMouseDown, start); usleep(150_000)
+                for i in 1...60 {
+                    let t = CGFloat(i) / 60
+                    post(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t))
+                    usleep(25_000)
+                }
+                for _ in 0..<20 { post(.leftMouseDragged, end); usleep(50_000) }
+                post(.leftMouseUp, end); usleep(500_000)
+                post(.mouseMoved, original)
+            }
+        } else if command.hasPrefix("alert:") {
+            // "alert:<title>|<detail>[|<symbol>]"
+            let parts = command.dropFirst(6).split(separator: "|").map(String.init)
+            let symbol = parts.count > 2 ? parts[2] : "checkmark.circle.fill"
+            islands.first?.state.present(Transient(kind: .alert(symbol: symbol, title: parts.first ?? "",
+                                                                 detail: parts.count > 1 ? parts[1] : nil, tint: parts.count > 2 ? .blue : .green), duration: 3))
+        } else if command == "hud:volume" || command == "hud:brightness" {
+            islands.first?.state.present(Transient(kind: command == "hud:volume" ? .volume(0.4, muted: false) : .brightness(0.6)))
+        } else if command == "shelf:removefirst" {
+            if let first = shelf.items.first { shelf.remove(first) }
+        } else if command.hasPrefix("swipe:") {
+            // "swipe:<dx>:<dy>:<x offset from the island centre>" — a real two-finger
+            // trackpad swipe (began / changed / ended), posted over the island.
+            let v = command.dropFirst(6).split(separator: ":").compactMap { Double($0) }
+            guard v.count == 3, let island = islands.first else { return }
+            let h = NSScreen.screens.first?.frame.height ?? 0
+            let at = CGPoint(x: island.window.frame.midX + v[2], y: h - island.window.frame.maxY + 14)
+            let original = CGPoint(x: NSEvent.mouseLocation.x, y: h - NSEvent.mouseLocation.y)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+            DispatchQueue.global().async {
+                usleep(200_000)
+                for (i, phase) in [1, 2, 2, 2, 2, 2, 4].enumerated() {   // began, changed…, ended
+                    let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                    wheel1: Int32(i == 0 || phase == 4 ? 0 : v[1] / 5), wheel2: Int32(i == 0 || phase == 4 ? 0 : v[0] / 5), wheel3: 0)
+                    e?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                    e?.setIntegerValueField(CGEventField(rawValue: 99)!, value: Int64(phase))
+                    e?.location = at
+                    e?.post(tap: .cghidEventTap)
+                    usleep(16_000)
+                }
+                usleep(1_500_000)
+                CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: original, mouseButton: .left)?.post(tap: .cghidEventTap)
+            }
+        } else if command == "hotkey:controls" {
+            // A real ⌃⌥C keystroke, as if typed in the front app.
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: down)
+                e?.flags = [.maskControl, .maskAlternate]
+                e?.post(tap: .cghidEventTap)
+            }
+        } else if command == "charging" {
+            let p = powerService.read()
+            islands.first?.state.present(Transient(kind: .charging(percent: p.percentage,
+                                                                   minutesToFull: p.timeToFullMinutes > 0 ? p.timeToFullMinutes : 84), duration: 3))
+        } else if command.hasPrefix("device:") {
+            // "device:AirPods Pro|airpodspro|L80,R76,C55" — the connect animation, for checking.
+            let parts = command.dropFirst(7).split(separator: "|").map(String.init)
+            guard parts.count == 3 else { return }
+            let batteries = parts[2].split(separator: ",").compactMap { b -> DeviceBattery? in
+                let label = String(b.prefix { !$0.isNumber })
+                return Int(b.drop { !$0.isNumber }).map { DeviceBattery(label: label, percent: $0) }
+            }
+            islands.first?.state.present(Transient(kind: .device(name: parts[0], symbol: parts[1], batteries: batteries), duration: 3.2))
+        } else if command.hasPrefix("click:") {
+            // "click:<x>:<y>" in top-left screen points — a real click, pointer put back after.
+            let v = command.dropFirst(6).split(separator: ":").compactMap { Double($0) }
+            guard v.count == 2 else { return }
+            let at = CGPoint(x: v[0], y: v[1])
+            let h = NSScreen.screens.first?.frame.height ?? 0
+            let original = CGPoint(x: NSEvent.mouseLocation.x, y: h - NSEvent.mouseLocation.y)
+            func post(_ t: CGEventType, _ p: CGPoint) {
+                CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            }
+            DispatchQueue.global().async {
+                post(.mouseMoved, at); usleep(250_000)
+                post(.leftMouseDown, at); usleep(60_000)
+                post(.leftMouseUp, at); usleep(400_000)
+                post(.mouseMoved, original)
+            }
+        } else if command == "media:next" {
+            media.next()
+        } else if command == "media:previous" {
+            media.previous()
+        } else if command == "playpause" {
+            media.playPause()
+        } else if command == "dragnear" || command == "dragend" {
+            withAnimation(.island) { islands.first?.state.fileDragNear = command == "dragnear" }
+        } else if command == "hoverpreview" {
+            previewHover(on: islands.first)
+        } else if command == "done" {
+            withAnimation(.island) { islands.forEach { $0.state.editing = false; $0.state.mode = .collapsed } }
+        } else if command.hasPrefix("place:") {
+            // "place:<item token>:<x>:<y>:<scale>" on the resting island — the same change a drag makes.
+            let parts = command.dropFirst(6).split(separator: ":").map(String.init)
+            guard parts.count >= 4, let x = Double(parts[parts.count - 3]), let y = Double(parts[parts.count - 2]),
+                  let scale = Double(parts[parts.count - 1]),
+                  let item = Item(token: parts.dropLast(3).joined(separator: ":")) else { return }
+            var canvas = prefs.design.resting
+            canvas.placements.removeAll { $0.item == item }
+            let edit = islands.first?.state.editSize ?? CGSize(width: 900, height: 300)
+            let placed = CanvasGeometry.settled(Placement(item: item, x: x, y: y, scale: scale), among: canvas.placements,
+                                                notch: islands.first?.state.notchSize ?? CanvasGeometry.defaultNotch,
+                                                customs: prefs.customWidgets,
+                                                bounds: CGRect(x: -edit.width / 2 + 4, y: 0, width: edit.width - 8,
+                                                               height: edit.height - IslandState.editToolbarHeight - 2))
+            canvas.placements.append(placed)
+            withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command.hasPrefix("pref:") {
+            // "pref:background=glass", "pref:theme=light", "pref:motion=bouncy"
+            let kv = command.dropFirst(5).split(separator: "=").map(String.init)
+            guard kv.count == 2 else { return }
+            withAnimation(.island) {
+                switch kv[0] {
+                case "background": if let v = IslandBackground(rawValue: kv[1]) { prefs.background = v }
+                case "theme": if let v = IslandTheme(rawValue: kv[1]) { prefs.theme = v }
+                case "motion": if let v = MotionStyle(rawValue: kv[1]) { prefs.motion = v }
+                case "analog": prefs.analogClock = kv[1] == "1"
+                case "liveVisualizer": prefs.liveVisualizer = kv[1] == "1"
+                case "openToLastPage": prefs.openToLastPage = kv[1] == "1"
+                case "showVisualizer": prefs.showVisualizer = kv[1] == "1"
+                case "hoverStyle": if let v = HoverStyle(rawValue: kv[1]) { prefs.hoverStyle = v }
+                case "glanceWidth": if let v = Double(kv[1]) { prefs.glanceWidth = v }
+                default: break
+                }
+            }
+        } else if command.hasPrefix("say:") {
+            voice.handle(String(command.dropFirst(4)), source: "test")
+        } else if command.hasPrefix("gesture:"), let g = GestureKind(rawValue: String(command.dropFirst(8))) {
+            gesture(g, on: activeIsland)
+        } else if command.hasPrefix("tilesize:") {
+            // "tilesize:<page>:<item>:<w>:<h>" — the same change dragging the corner makes.
+            let v = command.dropFirst(9).split(separator: ":").compactMap { Double($0) }
+            guard v.count == 4, prefs.design.pages.indices.contains(Int(v[0])),
+                  prefs.design.pages[Int(v[0])].placements.indices.contains(Int(v[1])) else { return }
+            withAnimation(.island) {
+                prefs.design.pages[Int(v[0])].placements[Int(v[1])].w = v[2]
+                prefs.design.pages[Int(v[0])].placements[Int(v[1])].h = v[3]
+            }
+        } else if command.hasPrefix("tidy:"), let i = Int(command.dropFirst(5)), prefs.design.pages.indices.contains(i) {
+            let width = (islands.first?.state.editSize.width ?? 900) - 40
+            withAnimation(.island) {
+                prefs.design.pages[i] = Magnet.tidy(prefs.design.pages[i], customs: prefs.customWidgets,
+                                                    maxWidth: width, bar: CanvasGeometry.bar(islands.first?.state.notchSize ?? CanvasGeometry.defaultNotch))
+            }
+        } else if command.hasPrefix("editpage:"), let i = Int(command.dropFirst(9)) {
+            editIsland(page: i)
+        } else if command.hasPrefix("addpage:") {
+            // "addpage:smartStack,rings" — a new open-island page with those widgets in a row.
+            let tiles = command.dropFirst(8).split(separator: ",").compactMap { Tile(token: String($0)) }
+            guard !tiles.isEmpty else { return }
+            withAnimation(.island) {
+                prefs.design.pages.append(CanvasGeometry.page(from: tiles, customs: prefs.customWidgets))
+                showPage(prefs.design.pages.count - 1)
+            }
+        } else if command.hasPrefix("hovertest:"), let i = Int(command.dropFirst(10)), islands.indices.contains(i) {
+            // Moves the real pointer onto an island (so the real hover path runs), records
+            // what happened, and puts the pointer back where it was.
+            let island = islands[i]
+            let original = NSEvent.mouseLocation
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+            func cg(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x, y: primaryHeight - p.y) }
+            let target = NSPoint(x: island.screen.frame.midX, y: island.screen.frame.maxY - 12)
+            CGWarpMouseCursorPosition(cg(NSPoint(x: target.x, y: target.y - 60)))
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: cg(NSPoint(x: target.x, y: target.y - 60)), mouseButton: .left)?.post(tap: .cghidEventTap)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                CGWarpMouseCursorPosition(cg(target))
+                CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: cg(target), mouseButton: .left)?.post(tap: .cghidEventTap)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                    self.writeDiagnostics()
+                    let log = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics/hovertest.txt")
+                    try? "\(island.screen.localizedName): \(island.state.mode) \(island.state.size(prefs: self.prefs, live: self.liveContext, isDropTarget: false))"
+                        .write(to: log, atomically: true, encoding: .utf8)
+                    CGWarpMouseCursorPosition(cg(original))
+                    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: cg(original), mouseButton: .left)?.post(tap: .cghidEventTap)
+                }
+            }
+        } else if command == "controls" {
+            withAnimation(.island) { activeIsland?.state.mode = .controls }
+        } else if command == "ax" {
+            // Adds Perch to System Settings › Accessibility and shows macOS's own prompt.
+            MediaKeyTap.requestAccessibility()
+            watchForAccessibility()
+        } else if command == "siri" {
+            feedback.installSiriShortcut { error in
+                let log = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics/siri.txt")
+                try? (error ?? "ok").write(to: log, atomically: true, encoding: .utf8)
+            }
+        } else if command.hasPrefix("feedback:") {
+            feedback.submit(String(command.dropFirst(9)), source: "test")
+        } else if command == "settings" {
+            showSettings()
+        } else if command.hasPrefix("settingspane:"), let pane = SettingsView.Pane(rawValue: String(command.dropFirst(13))) {
+            renderSettingsPane(pane)
+        } else if command == "snapshot" {
+            writeDiagnostics()
+        }
+    }
+
+    private func writeDiagnostics() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        for (index, island) in islands.enumerated() {
+            // Only the strip the island can occupy, centred on the notch.
+            let frame = island.window.frame
+            let width = min(1000, frame.width)
+            let rect = NSRect(x: (frame.width - width) / 2, y: 0, width: width, height: frame.height)
+            Self.render(island.host, rect: rect, to: dir.appendingPathComponent("island-\(index).png"))
+        }
+        // As the window server composites it (glass included), where macOS allows capturing
+        // our own windows. Looked up at runtime: the call is hidden from newer SDKs.
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") {
+            let create = unsafeBitCast(symbol, to: CreateImage.self)
+            for (index, island) in islands.enumerated() {
+                // kCGWindowListOptionIncludingWindow = 8, kCGWindowImageBoundsIgnoreFraming = 1
+                if let image = create(.null, 8, UInt32(island.window.windowNumber), 1)?.takeRetainedValue() {
+                    let rep = NSBitmapImageRep(cgImage: image)
+                    try? rep.representation(using: .png, properties: [:])?
+                        .write(to: dir.appendingPathComponent("composited-\(index).png"))
+                }
+            }
+        }
+        if let view = settingsWindow?.contentView, settingsWindow?.isVisible == true {
+            Self.render(view, rect: view.bounds, to: dir.appendingPathComponent("settings.png"))
+        }
+
+        let sync = time.sync
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = time.timeZone
+        let info: [String: Any] = [
+            "islands": islands.map { island -> [String: Any] in
+                [
+                    "screen": island.screen.localizedName,
+                    "physicalNotch": island.state.hasPhysicalNotch,
+                    "mode": "\(island.state.mode)",
+                    "page": island.state.page,
+                    "size": "\(island.state.size(prefs: prefs, live: liveContext, isDropTarget: false))",
+                    "editing": island.state.editing,
+                    "log": island.state.eventLog,
+                    "ignoresMouse": island.window.ignoresMouseEvents,
+                    "hitRegion": "\(island.host.interactiveFrame)",
+                    "windowFrame": "\(island.window.frame)",
+                ]
+            },
+            "design": ([prefs.design.resting] + prefs.design.pages).enumerated().map { index, canvas -> String in
+                let items = canvas.placements.map { p in
+                    "\(p.item.token)@(\(Int(p.x)),\(Int(p.y)))x\(String(format: "%.2f", p.scale))"
+                }
+                return (index == 0 ? "resting: " : "page \(index): ") + items.joined(separator: "  ")
+            },
+            "media": "\(media.now.app) · \(media.now.title) · playing=\(media.isPlaying)",
+            "visualizer": AudioLevels.shared.isLive ? "live audio" : (AudioSpectrum.shared.isRunning ? "tap running, silent" : (AudioSpectrum.shared.unavailable ? "unavailable" : (AudioLevels.shared.bands.isEmpty ? "off (not on screen)" : "stand-in"))),
+            "levels": AudioLevels.shared.bands.prefix(8).map { (($0 * 100).rounded()) / 100 },
+            "accessibilityTrusted": MediaKeyTap.hasAccessibility,
+            "voice": "\(voice.phase)",
+            "keyboardLight": KeyboardBacklight.isAvailable ? KeyboardBacklight.level : -1,
+            "insights": usage.insights.map(\.title),
+            "suggestion": usage.suggestion?.name ?? "",
+            "bundlePath": Bundle.main.bundlePath,
+            "pages": prefs.layout.pages.map { $0.tiles.map(\.token) },
+            "customWidgets": prefs.customWidgets.map { "\($0.name) [\($0.kind.rawValue), \($0.size.rawValue)]" },
+            "timeZone": time.timeZone.identifier,
+            "timeZoneAbbreviation": time.timeZone.abbreviation() ?? "",
+            "macClock": formatter.string(from: Date()),
+            "appleClock": formatter.string(from: time.now),
+            "ntpServer": sync?.server ?? time.server,
+            "ntpAddress": sync?.address ?? "",
+            "offsetMs": (sync?.offset ?? .nan) * 1000,
+            "roundTripMs": (sync?.roundTrip ?? .nan) * 1000,
+            "syncedAt": sync.map { formatter.string(from: $0.at) } ?? "",
+            "syncError": time.lastError ?? "",
+        ]
+        // JSON can't hold NaN or infinity; one bad number must not lose the whole file.
+        func clean(_ v: Any) -> Any {
+            if let d = v as? Double { return d.isFinite ? d : "\(d)" }
+            if let a = v as? [Any] { return a.map(clean) }
+            if let m = v as? [String: Any] { return m.mapValues(clean) }
+            return v
+        }
+        let safe = clean(info)
+        if let data = try? JSONSerialization.data(withJSONObject: safe, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent("state.json"))
+        } else {
+            try? "{\"error\": \"state not serialisable\"}".write(to: dir.appendingPathComponent("state.json"), atomically: true, encoding: .utf8)
+        }
+    }
+
+    private static func render(_ view: NSView, rect: NSRect, to url: URL) {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return }
+        view.cacheDisplay(in: rect, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    // MARK: menu bar commands
+
+    func toggleIsland() {
+        guard let state = activeIsland?.state else { return }
+        withAnimation(.island) {
+            state.mode = state.mode == .expanded ? .collapsed : .expanded
+        }
+    }
+}
+
+/// One island: its window on one display, and that window's own open/closed state.
+final class Island {
+    let screen: NSScreen
+    let state: IslandState
+    let window: NotchWindow
+    let host: HitTestHostingView<AnyView>
+
+    init(screen: NSScreen, state: IslandState, window: NotchWindow, host: HitTestHostingView<AnyView>) {
+        self.screen = screen
+        self.state = state
+        self.window = window
+        self.host = host
+    }
+
+    /// Keeps clicks passing through everywhere except the island itself.
+    func updateHitRegion(size: CGSize) {
+        let bounds = window.frame.size
+        let padding: CGFloat = 4
+        host.interactiveFrame = CGRect(
+            x: (bounds.width - size.width) / 2 - padding,
+            y: bounds.height - size.height - padding,
+            width: size.width + padding * 2,
+            height: size.height + padding * 2
+        )
+    }
+}
