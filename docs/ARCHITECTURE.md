@@ -149,5 +149,6 @@ must print nothing.
 | Today | Phase 1 target |
 |---|---|
 | `build.sh`: SwiftPM release build (universal; `--debug` for development), assemble bundle, compile helper, sign with local identity | `release.sh`: same, plus Developer ID + hardened runtime, notarize, staple, DMG, Sparkle appcast, git tag |
-| No tests | XCTest target for pure logic (`swift test`) |
-| No version control | git, branch per task |
+| `scripts/make-beta.sh`: tests, Release build, unsigned DMG for testers | Replaced by `release.sh` |
+| `Tests/PerchTests` (Swift Testing, pure logic, `swift test`) — done in P1-28 | Run by `release.sh` before every build |
+| git, branch per task, on GitHub (private) — done in P1-01 | Releases tagged |

@@ -41,6 +41,7 @@ Everything is configurable in Settings, and every gesture can be remapped.
 ./build.sh --run       # builds and launches it
 ./build.sh --install   # builds, copies to /Applications, launches
 ./build.sh --debug --install   # development build with the on-screen test channel
+swift test             # unit tests for the layout engine, parsers and classifiers
 ```
 
 `build.sh` compiles a universal binary with SwiftPM, builds the Now Playing helper, assembles the
@@ -79,6 +80,7 @@ Perch/
 │   ├── Services/         Media, activities, power, devices, calendar, voice, usage, shelf…
 │   └── Views/            SwiftUI: island, editor, widgets, Settings
 ├── Helpers/NowPlaying/   Small library run by system perl to read Now Playing for every app
+├── Tests/PerchTests/     Unit tests (Swift Testing)
 ├── Resources/            Info.plist, entitlements
 ├── docs/                 PRD, architecture, rules, product plans, presentations, audits
 ├── scripts/              App icon generator, beta disk image
