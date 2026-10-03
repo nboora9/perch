@@ -8,6 +8,13 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - Version control, repository structure, contributing guide and this changelog (P1-01).
 - Engineering documents: Phase 1 PRD, architecture, rules.
 - `./build.sh --debug` for development builds (P1-02).
+- App icon, drawn from the Settings mark (`scripts/make-icon.swift`).
+- `scripts/make-beta.sh`: a shareable disk image for friends-and-family testing, with
+  install steps for testers. Version set to 0.9.0 for these builds.
+
+### Fixed
+- `build.sh` shipped Apple-silicon-only builds with newer Swift toolchains, which moved the
+  universal build folder; it now asks SwiftPM for the path.
 
 ### Security
 - The diagnostics test channel, which could drive clicks and keystrokes through Perch's

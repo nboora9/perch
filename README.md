@@ -48,6 +48,10 @@ app bundle and signs it. It signs with a local identity called **Perch Local Sig
 keychain has one, which keeps macOS permissions across rebuilds; otherwise it signs ad hoc.
 Debug builds include a test channel that can drive the island; never distribute one.
 
+To share a build with testers, run `scripts/make-beta.sh`. It makes
+`dist/Perch-<version>-beta<build>.dmg` from a Release build, with install steps inside. Until
+the app is signed with a Developer ID (P1-05), testers approve it once in System Settings.
+
 ## Permissions
 
 Perch asks only for what a feature needs, when it's first used.
@@ -77,6 +81,7 @@ Perch/
 ├── Helpers/NowPlaying/   Small library run by system perl to read Now Playing for every app
 ├── Resources/            Info.plist, entitlements
 ├── docs/                 PRD, architecture, rules, product plans, presentations, audits
+├── scripts/              App icon generator, beta disk image
 ├── build.sh              Build, bundle and sign
 └── Package.swift         SwiftPM manifest
 ```
