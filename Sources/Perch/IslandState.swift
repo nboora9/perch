@@ -129,10 +129,11 @@ final class IslandState: ObservableObject {
     @Published var showsVoice = false
     /// Recent hover/gesture events, for diagnostics.
     var eventLog: [String] = []
-    func log(_ s: String) {
+    /// The message is an autoclosure so Release builds never even format it.
+    func log(_ s: @autoclosure () -> String) {
         // Hover and gesture traces, for the Debug test channel only.
         #if DEBUG
-        eventLog.append("\(Date().formatted(date: .omitted, time: .standard)) \(s)")
+        eventLog.append("\(Date().formatted(date: .omitted, time: .standard)) \(s())")
         if eventLog.count > 20 { eventLog.removeFirst() }
         #endif
     }

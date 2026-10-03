@@ -12,6 +12,11 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - `scripts/make-beta.sh`: a shareable disk image for friends-and-family testing, with
   install steps for testers. Version set to 0.9.0 for these builds.
 
+- Unit tests (`swift test`, Swift Testing): canvas geometry, Magnet snapping and tidy,
+  layout tokens and saved-design compatibility, widget size classes, music/video
+  classifier, voice grammar, download and timer helpers (P1-28). The beta script won't
+  package a build unless they pass.
+
 ### Fixed
 - `build.sh` shipped Apple-silicon-only builds with newer Swift toolchains, which moved the
   universal build folder; it now asks SwiftPM for the path.
@@ -19,7 +24,8 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 ### Security
 - The diagnostics test channel, which could drive clicks and keystrokes through Perch's
   Accessibility permission, now exists only in Debug builds (P1-02).
-- Hover and gesture trace logging compiled out of Release (P1-03).
+- Hover and gesture trace logging compiled out of Release, including building the
+  messages (P1-03).
 
 ### Existing before version control (3 October 2026)
 - Island on the notch and virtual islands on other displays; free-form layout editor with

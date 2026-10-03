@@ -38,6 +38,11 @@ Tell the person who sent you this. The most useful things to send:
 - your Mac model and macOS version (Apple menu > About This Mac)
 Anything that looks slightly off counts.
 
+If Perch quits unexpectedly, macOS shows a report window: click "Copy" or
+"Show Details" and send that text too. Older reports are in Finder: press
+Shift-Command-G, paste ~/Library/Logs/DiagnosticReports, and look for files
+starting with "Perch".
+
 
 GOOD TO KNOW
 - Needs macOS 14 Sonoma or later. Tested mainly on one MacBook so far.

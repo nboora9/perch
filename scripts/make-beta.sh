@@ -10,6 +10,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo "==> Running tests…"
+swift test -q || { echo "Refusing to package: tests failed."; exit 1; }
 ./build.sh                                  # Release
 if strings Perch.app/Contents/MacOS/Perch | grep -q "app.perch.diagnostics"; then
   echo "Refusing to package: this binary contains the Debug test channel."; exit 1

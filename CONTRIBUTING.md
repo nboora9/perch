@@ -14,7 +14,10 @@ Read [`docs/RULES.md`](docs/RULES.md) first. It's short, and every change is che
    ```bash
    ./build.sh --debug --install   # Debug: includes the test channel for on-screen checks
    ./build.sh --install           # Release: what users get; check it before merging
+   swift test                     # must stay green
    ```
+   Pure logic (geometry, parsing, classifying) gets a test in `Tests/PerchTests`, in the
+   file for its area.
 4. **Commit in small steps.** Message format:
    ```
    P1-07: Notarize release builds with notarytool
