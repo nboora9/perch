@@ -7,6 +7,7 @@
 | [PRD.md](PRD.md) | Phase 1 requirements, acceptance tests, decisions, risks, timeline |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the app is built today and what Phase 1 changes |
 | [RULES.md](RULES.md) | How we work and the definition of done |
+| [PHASE1-STATUS.md](PHASE1-STATUS.md) | Where each Phase 1 task stands, how it was checked, crash reports |
 
 When these disagree with anything below, these win.
 
