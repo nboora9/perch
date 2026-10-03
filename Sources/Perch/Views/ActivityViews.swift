@@ -206,11 +206,13 @@ struct TimerButtonPart: View {
 struct DeviceBatteriesPart: View {
     @EnvironmentObject var devices: DeviceBatteries
     @EnvironmentObject var power: PowerModel
+    @ObservedObject private var licence = LicenseStore.shared
 
     var body: some View {
         HStack(spacing: 8) {
             ring(symbol: "laptopcomputer", percent: power.percentage, charging: power.isCharging)
-            ForEach(devices.devices.prefix(3)) { d in
+            // Other devices' batteries are paid; the Mac's own stays free.
+            ForEach(licence.allows(.deviceBatteries) ? Array(devices.devices.prefix(3)) : []) { d in
                 ring(symbol: d.symbol, percent: d.batteries.map(\.percent).min() ?? 0, charging: false)
                     .help("\(d.name): " + d.batteries.map { ($0.label.isEmpty ? "" : $0.label + " ") + "\($0.percent)%" }.joined(separator: ", "))
             }

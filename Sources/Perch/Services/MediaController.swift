@@ -213,6 +213,9 @@ final class MediaController: ObservableObject {
 
     // MARK: system-wide Now Playing
 
+    /// Re-applies the licence and Settings to what's playing now (after either changes).
+    func refreshGating() { republish() }
+
     /// Turns the helper's raw report into what the island shows, applying Settings ›
     /// Media: music only (or everything), and nothing over a full-screen player.
     private func republish() {
@@ -226,7 +229,9 @@ final class MediaController: ObservableObject {
         let appName = Self.appName(t.bundleID)
         detectedSource = "\(appName) · \(kind == .music ? "music" : "video")"
         var reason: String?
-        if prefs.nowPlayingSources == .music && kind == .video {
+        if !Capability.freeNowPlayingApps.contains(t.bundleID), !LicenseStore.shared.allows(.universalNowPlaying) {
+            reason = "Now Playing from \(appName) is part of Perch"   // shown in Settings › Media
+        } else if prefs.nowPlayingSources == .music && kind == .video {
             reason = "\(appName) is playing a video"
         } else if prefs.hideNowPlayingInFullScreen && Self.isFullScreen(t.bundleID) {
             reason = "\(appName) is full screen"
