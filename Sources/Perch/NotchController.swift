@@ -49,6 +49,7 @@ final class NotchController: NSObject {
         installClickThroughMonitor()
         installFileDragMonitor()
         observeLockedCapabilities()
+        observeUpdates()
         #if DEBUG
         installDiagnostics()
         #endif
@@ -141,6 +142,15 @@ final class NotchController: NSObject {
     /// announces the device, just without them.
     private static func gated(_ batteries: [DeviceBattery]) -> [DeviceBattery] {
         LicenseStore.shared.allows(.deviceBatteries) ? batteries : []
+    }
+
+    /// A newer Perch was found: say so once, quietly. Installing is in the menu bar and Settings.
+    private func observeUpdates() {
+        NotificationCenter.default.addObserver(forName: .perchUpdateAvailable, object: nil, queue: .main) { [weak self] _ in
+            guard case .available(let r) = UpdateService.shared.phase else { return }
+            self?.present(Transient(kind: .alert(symbol: "arrow.down.circle.fill", title: "Perch update",
+                                                 detail: r.version, tint: .blue), duration: 4))
+        }
     }
 
     /// Something locked was tried: one quiet line on the island, then it goes (no modal).
@@ -1346,6 +1356,10 @@ final class NotchController: NSObject {
                                                                height: edit.height - IslandState.editToolbarHeight - 2))
             canvas.placements.append(placed)
             withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command == "update:check" {
+            UpdateService.shared.check()
+        } else if command == "update:install" {
+            UpdateService.shared.install()
         } else if command.hasPrefix("license:") {
             // "license:trial|free|licensed" forces a state and switches gating on;
             // "license:off" switches gating off; "license:clear" goes back to the real state;
@@ -1522,6 +1536,7 @@ final class NotchController: NSObject {
                 "shelfCount": shelf.items.count,
                 "mediaHiddenReason": media.hiddenReason ?? "",
                 "activities": activities.activities.map(\.id),
+                "update": "\(UpdateService.shared.phase)",
                 "voiceReply": "\(voice.phase)",
             ] as [String: Any],
             "voice": "\(voice.phase)",

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start Here · Perch</title>
+<style>
+:root { --bg:#fff; --ink:#15171b; --ink2:#555b66; --rule:#e2e4e9; --card:#f4f5f7; --blue:#2f6bff; --note:#eef3ff; color-scheme: light }
+@media (prefers-color-scheme: dark) { :root { --bg:#111214; --ink:#ececef; --ink2:#a9adb6; --rule:#2a2c32; --card:#1b1c20; --blue:#7da2ff; --note:#17213a; color-scheme: dark } }
+* { box-sizing: border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 -apple-system, "Helvetica Neue", sans-serif }
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 22px 60px }
+.island { background:#0c0c0e; color:#f2f2f4; border-radius:0 0 30px 30px; padding:20px 28px 26px; text-align:center; margin:0 auto 30px; max-width:640px }
+.island .pill { width:54px; height:14px; border-radius:99px; background:#fff; opacity:.9; margin:0 auto 10px }
+.island h1 { margin:0; font-size:38px; letter-spacing:-.02em } .island p { margin:4px 0 0; color:#a9abb3 }
+h2 { font-size:22px; margin:36px 0 12px }
+a { color:var(--blue) }
+.files { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px }
+.files div { background:var(--card); border:1px solid var(--rule); border-radius:12px; padding:14px }
+.files b { display:block; margin-bottom:4px } .files span { color:var(--ink2); font-size:14px }
+ol.steps { padding-left:22px } ol.steps li { margin-bottom:12px }
+.note { background:var(--note); border-radius:10px; padding:12px 14px; font-size:15px }
+img { max-width:100%; display:block; margin:12px auto; border-radius:8px }
+kbd { font:14px -apple-system; border:1px solid var(--rule); border-bottom-width:2px; border-radius:5px; padding:0 5px }
+table { border-collapse:collapse; width:100%; font-size:15px } td { border-bottom:1px solid var(--rule); padding:8px 6px; vertical-align:top } td:first-child { font-weight:600; width:42% }
+footer { margin-top:40px; color:var(--ink2); font-size:13px; border-top:1px solid var(--rule); padding-top:12px }
+</style></head><body><div class="wrap">
+<div class="island"><div class="pill"></div><h1>Perch</h1><p>Your notch, doing something useful · beta 0.9 (build 3)</p></div>
+
+<p>Thanks for trying Perch. It turns the notch on your Mac into a live island: what's playing, timers, quick controls, alerts and widgets you arrange yourself.</p>
+<img src="Help/images/glance.png" alt="The Perch island showing a song, its controls, the date, volume and time" style="max-width:560px">
+
+<h2>What's in this folder</h2>
+<div class="files">
+  <div><b>Install Perch.pkg</b><span>The installer. Start here.</span></div>
+  <div><b>Perch Tour.mp4</b><span>A 2-minute narrated tour of every feature.</span></div>
+  <div><b>Perch Guide.pptx</b><span>Slides: install, features, gestures, help.</span></div>
+  <div><b>Help</b><span>Open <a href="Help/index.html">Help/index.html</a>: 15 illustrated articles with search.</span></div>
+</div>
+
+<h2>Install in four steps</h2>
+<ol class="steps">
+  <li><b>Double-click <code>Install Perch.pkg</code>.</b> macOS says it can't check the installer. That's expected for this early build: click <b>Done</b>.</li>
+  <li><b>Open System Settings › Privacy &amp; Security</b>, scroll down, and click <b>Open Anyway</b> next to <i>Install Perch</i>. Enter your password. You only do this once.</li>
+  <li><b>Follow the installer.</b> It checks your Mac (macOS 14 or later, Apple silicon or Intel), explains each step, installs Perch and opens it.</li>
+  <li><b>Perch opens with Settings.</b> Turn on Accessibility if it asks, and switch on <b>Start Perch at login</b>.</li>
+</ol>
+<div class="note">On macOS 14 Sonoma you can instead right-click the installer, choose <b>Open</b>, then <b>Open</b> again.</div>
+
+<h2>Then try these</h2>
+<table>
+<tr><td>Rest the pointer on the notch</td><td>A glance: what's playing, date, volume, time</td></tr>
+<tr><td>Click the notch</td><td>Opens the island; swipe left and right with two fingers for more pages</td></tr>
+<tr><td>Pull down on the right side, or <kbd>⌃</kbd><kbd>⌥</kbd><kbd>C</kbd></td><td>Controls: brightness, volume, keyboard light</td></tr>
+<tr><td><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, then speak</td><td>"Set a timer for 10 minutes", "volume 40", "next song"</td></tr>
+<tr><td>Menu bar icon › Edit Island…</td><td>Drag anything anywhere, resize widgets</td></tr>
+</table>
+
+<h2>Updates</h2>
+<p>Perch updates itself. When there's a new version, a line appears on the island and the menu bar icon shows <b>Install Update…</b>. Updates are signed, and Perch opens only ones it can verify. No more approvals in System Settings.</p>
+
+<h2>Tell us what you think</h2>
+<p>Send your thoughts to whoever shared Perch with you. Most useful: what you expected, what happened instead, a screenshot or recording (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>5</kbd>), and your Mac model and macOS version. If Perch quits unexpectedly, click <b>Copy</b> in macOS's report and send that too.</p>
+
+<footer>Perch beta 0.9 (build 3) · October 2026 · Everything you do in Perch stays on your Mac. The only automatic connection is a daily check for updates, which you can turn off in Settings › General.</footer>
+</div></body></html>

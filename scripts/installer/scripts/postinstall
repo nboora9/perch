@@ -1,0 +1,11 @@
+#!/bin/bash
+# The early build isn't notarized: clear the download quarantine on the installed copy so
+# macOS doesn't stop it a second time, then open Perch for the person at the screen.
+APP="/Applications/Perch.app"
+/usr/bin/xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null
+USER_NAME=$(/usr/bin/stat -f %Su /dev/console)
+if [ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ]; then
+  /bin/launchctl asuser "$(/usr/bin/id -u "$USER_NAME")" /usr/bin/sudo -u "$USER_NAME" /usr/bin/open "$APP"
+fi
+exit 0

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Quit a running Perch so the new copy replaces it cleanly.
+pkill -x Perch 2>/dev/null
+sleep 1
+exit 0

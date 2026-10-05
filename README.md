@@ -49,9 +49,14 @@ app bundle and signs it. It signs with a local identity called **Perch Local Sig
 keychain has one, which keeps macOS permissions across rebuilds; otherwise it signs ad hoc.
 Debug builds include a test channel that can drive the island; never distribute one.
 
-To share a build with testers, run `scripts/make-beta.sh`. It makes
-`dist/Perch-<version>-beta<build>.dmg` from a Release build, with install steps inside. Until
-the app is signed with a Developer ID (P1-05), testers approve it once in System Settings.
+To share a build, run `scripts/make-installer.sh dist` for a one-click installer (the older
+`scripts/make-beta.sh` makes a drag-to-install disk image), and see `scripts/share-kit/` for
+the readme, slides, video and help pages. Until the app has a Developer ID (P1-05), people
+approve the installer once in System Settings.
+
+Shared copies update themselves: raise `CFBundleVersion`, run
+`scripts/publish-update.sh "what's new"`, and push `dist/updates/` to the public
+`perch-updates` repo. Every copy finds it within a day.
 
 ## Permissions
 
