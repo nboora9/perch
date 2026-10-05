@@ -63,6 +63,15 @@ No other crash or hang reports. Testers' crashes can't reach us yet: opt-in repo
 P1-23 (week 5). Until then, ask testers to send anything from
 `~/Library/Logs/DiagnosticReports` named `Perch-…`.
 
+## Added 5 October: share kit and built-in updates
+
+- One-click installer with requirement checks and self-explaining pages (`scripts/make-installer.sh`).
+- Built-in updater: signed feed, verified download, the same installer (interim for P1-09).
+  Tested live against a local server: update found and announced; download verified and opened
+  in Installer; a tampered download refused. *Not yet tested: a full install with an admin
+  password, and the public feed (the `perch-updates` repo doesn't exist yet).*
+- Share kit: 15-article help wiki, 17-slide deck, 2-minute narrated video, readme. Beta build 3.
+
 ## Fixed during week 2
 
 - `build.sh --install` didn't restart Perch, so installs kept running the old process. This

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @EnvironmentObject var deviceBatteries: DeviceBatteries
     @ObservedObject private var healthSync = HealthSync.shared
     @ObservedObject private var licence = LicenseStore.shared
+    @ObservedObject private var updates = UpdateService.shared
     @State private var phoneShortcutStatus: String?
 
     /// Opens on this pane instead of the default.
@@ -206,6 +207,27 @@ struct SettingsView: View {
         } header: {
             Text("Permissions")
         }
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: updateSymbol.0).font(.system(size: 20)).foregroundStyle(updateSymbol.1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(updateTitle).font(.headline)
+                    Text(updateDetail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if case .available = updates.phase {
+                    Button("Install Update") { updates.install() }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("Check Now") { updates.check() }
+                        .disabled(updates.phase == .checking || updates.phase == .downloading)
+                }
+            }
+            Toggle("Check for updates automatically", isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
+        } header: {
+            Text("Updates")
+        } footer: {
+            Footnote("Perch looks for a new version about once a day. Updates are signed; Perch installs only ones it can verify, using the same installer you used.")
+        }
         Section("Behaviour") {
             Toggle("Start Perch at login", isOn: $prefs.launchAtLogin)
             Toggle("Show an island on screens without a notch", isOn: $prefs.virtualIslandOnAllScreens)
@@ -217,6 +239,33 @@ struct SettingsView: View {
                 Spacer()
                 Button("Quit Perch", role: .destructive) { NSApp.terminate(nil) }
             }
+        }
+    }
+
+    private var updateTitle: String {
+        switch updates.phase {
+        case .available(let r): return "Perch \(r.version) (build \(r.build)) is available"
+        case .downloading: return "Downloading the update…"
+        case .checking: return "Checking for updates…"
+        case .failed: return "Couldn't check for updates"
+        default: return "Perch \(UpdateService.currentVersion) (build \(UpdateService.currentBuild))"
+        }
+    }
+    private var updateDetail: String {
+        switch updates.phase {
+        case .available(let r): return r.notes ?? "Install opens the Perch installer; Perch reopens when it's done."
+        case .failed(let message): return message
+        case .upToDate: return "You're up to date."
+        default:
+            if let t = updates.lastChecked { return "Last checked \(t.formatted(date: .omitted, time: .shortened))." }
+            return updates.automatic ? "Checks automatically about once a day." : "Automatic checks are off."
+        }
+    }
+    private var updateSymbol: (String, Color) {
+        switch updates.phase {
+        case .available: return ("arrow.down.circle.fill", .blue)
+        case .failed: return ("exclamationmark.triangle.fill", .orange)
+        default: return ("checkmark.circle.fill", .green)
         }
     }
 

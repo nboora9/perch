@@ -163,6 +163,17 @@ map and the store are decided: `LicensePolicy.enforced` is true only when Info.p
   `license:activate:<file>`, `license:deactivate`.
 - Not built yet: the licence pane (P1-13), the store and Buy link (P1-11), the agreed map (P1-30).
 
+## 12b. Updates (interim, before Sparkle)
+
+`Services/UpdateService.swift`. At launch (+20 s) and every 24 h (1 h tolerance) Perch fetches
+`latest.feed` from `https://raw.githubusercontent.com/nboora9/perch-updates/main/`. The feed is
+`<payload>.<signature>`: base64url JSON (`version`, `build`, `pkg`, `sha256`, `notes`, optional
+`feed` to move the feed) signed with Ed25519; the public key is in the app, the private key in
+`~/.perch-keys/update-signing.key`. A higher `build` is announced once on the island and in the
+menu; Install downloads the pkg to `~/Library/Caches/Perch/Updates`, checks the SHA-256 and opens
+it in Installer (no quarantine, so no Gatekeeper prompt). Off switch: Settings › General.
+Replaced by Sparkle once builds are Developer ID-signed (P1-09).
+
 ## 13. Build and release
 
 | Today | Phase 1 target |

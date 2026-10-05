@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = NotchController()
     private var statusItem: NSStatusItem?
+    private var updateItem: NSMenuItem?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // perch:// links — how the Siri shortcut hands over dictated feedback.
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller.start()
         buildStatusItem()
+        UpdateService.shared.start()
 
         // First run: point people at the permission they'll want.
         if !UserDefaults.standard.bool(forKey: "hasLaunchedBefore") {
@@ -50,11 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Send Feedback to Claude…", action: #selector(sendFeedback), keyEquivalent: "")
             .target = self
         menu.addItem(.separator())
+        let update = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkOrInstallUpdate), keyEquivalent: "")
+        update.target = self
+        updateItem = update
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
             .target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Perch", action: #selector(quit), keyEquivalent: "q")
             .target = self
+        menu.delegate = self
         item.menu = menu
         statusItem = item
     }
@@ -64,6 +70,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func sendFeedback() { controller.showFeedbackComposer() }
     @objc private func openSettings() { controller.showSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
+
+    /// The menu names what the update item will do right now.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if case .available(let r) = UpdateService.shared.phase {
+            updateItem?.title = "Install Update (\(r.version), build \(r.build))…"
+        } else if case .downloading = UpdateService.shared.phase {
+            updateItem?.title = "Downloading Update…"
+        } else {
+            updateItem?.title = "Check for Updates…"
+        }
+    }
+
+    @objc private func checkOrInstallUpdate() {
+        if case .available = UpdateService.shared.phase { UpdateService.shared.install() } else {
+            UpdateService.shared.check()
+            controller.showSettings()   // General shows the result
+        }
+    }
 }
 
 let app = NSApplication.shared

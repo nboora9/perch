@@ -24,6 +24,17 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - `scripts/licence-tool.swift` to make the signing key and issue licences.
 - Beta build 2.
 
+- **Built-in updates** (`UpdateService`): Perch checks a signed feed about once a day, says
+  so once on the island, and Install Update downloads the installer, checks its SHA-256
+  against the Ed25519-signed feed and opens it. Off switch in Settings › General. Tampered
+  feeds and downloads are refused. `scripts/publish-update.sh` and `scripts/update-tool.swift`
+  sign releases; the key stays in `~/.perch-keys`. Interim until Sparkle (P1-09).
+- **One-click installer** (`scripts/make-installer.sh`): checks macOS 14+, architecture and
+  the Now Playing component; quits an older Perch; installs to /Applications (never
+  relocated); clears quarantine; opens Perch. Its pages explain each step with real screenshots.
+- **Share kit** (`scripts/share-kit/`): help wiki, slides, narrated video and readme, built
+  from real captures. Beta build 3.
+
 ### Fixed
 - `build.sh --install` and `--run` now quit the running Perch first; before, `open` only
   re-activated the old process, so a fresh install kept running the previous build.

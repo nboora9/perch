@@ -129,3 +129,35 @@ struct LicensingTests {
         #expect(ShelfStore.admit(current: 10, incoming: 2, userLimit: 10, freeCap: nil) == (2, 2))   // oldest out
     }
 }
+
+@Suite("Update feed")
+struct UpdateFeedTests {
+    let key = Curve25519.Signing.PrivateKey()
+    var publicKey: String { key.publicKey.rawRepresentation.base64URL }
+
+    func feed(_ release: [String: Any], signedBy k: Curve25519.Signing.PrivateKey) -> String {
+        let payload = try! JSONSerialization.data(withJSONObject: release, options: [.sortedKeys])
+        return payload.base64URL + "." + (try! k.signature(for: payload)).base64URL
+    }
+    let release: [String: Any] = ["version": "0.9.0", "build": 4, "pkg": "https://example.com/p.pkg", "sha256": "ab", "notes": "Fixes"]
+
+    @Test func aSignedFeedIsRead() throws {
+        let r = try #require(UpdateService.verify(feed(release, signedBy: key), publicKey: publicKey))
+        #expect(r.build == 4 && r.version == "0.9.0" && r.notes == "Fixes")
+    }
+
+    @Test func aFeedSignedByAnyoneElseIsIgnored() {
+        #expect(UpdateService.verify(feed(release, signedBy: Curve25519.Signing.PrivateKey()), publicKey: publicKey) == nil)
+    }
+
+    @Test func anEditedFeedIsIgnored() {
+        let parts = feed(release, signedBy: key).split(separator: ".").map(String.init)
+        var other = release; other["pkg"] = "https://attacker.example/p.pkg"
+        let forged = (try! JSONSerialization.data(withJSONObject: other, options: [.sortedKeys])).base64URL + "." + parts[1]
+        #expect(UpdateService.verify(forged, publicKey: publicKey) == nil)
+    }
+
+    @Test func theShippedUpdateKeyIsValid() {
+        #expect((try? Curve25519.Signing.PublicKey(rawRepresentation: Data(base64URL: UpdateService.publicKey)!)) != nil)
+    }
+}

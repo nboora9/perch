@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Perch</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <readme file="readme.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <background file="images/icon.png" alignment="bottomleft" scaling="none"/>
+    <background-darkAqua file="images/icon.png" alignment="bottomleft" scaling="none"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
+    </volume-check>
+    <installation-check script="checkMac()"/>
+    <script><![CDATA[
+    function checkMac() {
+        // Now Playing for every app runs inside the system perl; without it Perch still
+        // works, showing Music and Spotify only. Warn, don't block.
+        if (!system.files.fileExistsAtPath('/usr/bin/perl')) {
+            my.result.type = 'Warning';
+            my.result.title = 'Some Now Playing sources won\'t be available';
+            my.result.message = 'This Mac is missing a system component Perch uses to show what every app is playing. Perch will still show Music and Spotify.';
+            return false;
+        }
+        return true;
+    }
+    ]]></script>
+    <choices-outline><line choice="perch"/></choices-outline>
+    <choice id="perch" title="Perch" visible="false"><pkg-ref id="com.nishant.perch"/></choice>
+    <pkg-ref id="com.nishant.perch" onConclusion="none">Perch-component.pkg</pkg-ref>
+</installer-gui-script>

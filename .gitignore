@@ -34,3 +34,6 @@ Icon?
 
 # Shareable builds (scripts/make-beta.sh)
 dist/
+
+# Office lock files
+~$*
