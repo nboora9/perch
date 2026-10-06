@@ -6,7 +6,7 @@ extension SettingsView.Pane {
         case .appearance: return "look theme dark light glass tint color colour corner radius shadow animation motion material"
         case .island: return "layout edit arrange widgets pages controls panel buttons custom widget"
         case .live: return "timer pomodoro download airdrop recording charging airpods iphone battery health activity"
-        case .hover: return "glance peek pointer hover delay width timing"
+        case .hover: return "glance peek pointer hover delay width timing area zone near reach sensitivity"
         case .moments: return "lock unlock animation moment"
         case .shelf: return "drop drag files screenshot shelf"
         case .gestures: return "trackpad swipe scroll pinch click gesture keyboard shortcut hotkey volume brightness"

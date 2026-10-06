@@ -36,6 +36,29 @@ enum MotionStyle: String, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+/// How close the pointer has to come for the island to count it as a hover. Near and Wide add
+/// a margin around the island: resting there opens the Glance, but clicks in it still go to
+/// whatever is underneath (the menu bar), so nothing beside the notch stops working.
+enum HoverReach: String, CaseIterable, Identifiable {
+    case island, near, wide
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .island: return "Island only"
+        case .near: return "Near"
+        case .wide: return "Wide"
+        }
+    }
+    /// Points added beside and below the island.
+    var margin: CGFloat {
+        switch self {
+        case .island: return 0
+        case .near: return 18
+        case .wide: return 40
+        }
+    }
+}
+
 /// How the Glance comes out of the notch when the pointer rests on it.
 enum HoverStyle: String, CaseIterable, Identifiable {
     case swell, drop, bounce, cascade, fade, instant

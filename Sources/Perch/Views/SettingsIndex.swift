@@ -44,6 +44,7 @@ extension SettingsView {
         (.hover, "Play the Hover"),
         (.hover, "Animation"),
         (.hover, "Glance width"),
+        (.hover, "Hover area"),
         (.hover, "Rest before showing"),
         (.hover, "Stay after leaving"),
         (.hover, "Arrange the Hover layout"),

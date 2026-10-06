@@ -567,6 +567,10 @@ struct SettingsView: View {
                     Text("\(Int(prefs.glanceWidth)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
                 }
             }
+            Picker("Hover area", selection: $prefs.hoverReach) {
+                ForEach(HoverReach.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
             LabeledContent("Rest before showing") {
                 HStack {
                     Slider(value: $prefs.hoverDelay, in: 0...0.8)
@@ -592,7 +596,7 @@ struct SettingsView: View {
         } header: {
             Text("Size & timing")
         } footer: {
-            Footnote("In the editor's Hover tab, drag anything onto the Glance area — time, battery, music buttons, widgets — move and resize it, or drag the bar on the Glance's right edge to change its width.")
+            Footnote("Hover area: when the island is just the notch, with nothing showing, Near and Wide also count resting just beside or below it; Island only needs the pointer on it. Clicks there still reach the menu bar. In the editor's Hover tab, drag anything onto the Glance area — time, battery, music buttons, widgets — move and resize it, or drag the bar on the Glance's right edge to change its width.")
         }
     }
 

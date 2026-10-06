@@ -118,9 +118,13 @@ final class NotchController: NSObject {
         let window = NotchWindow(screen: screen, content: host)
         let made = Island(screen: screen, state: state, window: window, host: host)
         island = made
-        state.pointerInside = { [weak made] in
+        state.pointerInside = { [weak made, weak self] in
             guard let made else { return false }
-            return made.host.interactiveFrame.contains(made.window.convertPoint(fromScreen: NSEvent.mouseLocation))
+            let p = made.window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            if made.host.interactiveFrame.contains(p) { return true }
+            // A Glance opened from near the island stays while the pointer is still near it.
+            guard let self, made.state.mode == .peek, made.nearOpened else { return false }
+            return made.nearZone(self.prefs.hoverReach.margin).contains(p)
         }
         state.screenWidth = screen.frame.width
         made.updateHitRegion(size: state.size(prefs: prefs, live: liveContext, isDropTarget: false))
@@ -1043,9 +1047,57 @@ final class NotchController: NSObject {
                 }
             }
             let hidden = state.steppedAside
-            let inside = !hidden && island.host.interactiveFrame.contains(island.window.convertPoint(fromScreen: screenPoint))
+            let local = island.window.convertPoint(fromScreen: screenPoint)
+            let inside = !hidden && island.host.interactiveFrame.contains(local)
+            trackNearHover(island, at: local, inside: inside)
             if island.window.ignoresMouseEvents == inside {
                 island.window.ignoresMouseEvents = !inside
+            }
+        }
+    }
+
+    /// Hover reach (Settings › Hover): resting the pointer near the bare island, not just on
+    /// it, opens the Glance after the usual rest. The window doesn't take the mouse there, so the
+    /// menu bar beside the notch keeps every click.
+    #if DEBUG
+    /// Test channel "bare:1": treat a wide island as bare, to check the hover area without
+    /// pausing whatever is playing.
+    static var testTreatsIslandAsBare = false
+    #endif
+
+    private func trackNearHover(_ island: Island, at point: CGPoint, inside: Bool) {
+        let state = island.state
+        // Only the bare island needs it: one showing music or a Glance is already wide enough
+        // to land on, and a margin around that would reach well into the menu bar.
+        let bare = CanvasGeometry.size(of: [], notch: state.notchSize, physical: state.hasPhysicalNotch,
+                                       customs: [], open: false).width
+        var isBare = island.host.interactiveFrame.width <= bare + 8 + 1
+        #if DEBUG
+        if Self.testTreatsIslandAsBare { isBare = true }
+        #endif
+        if state.mode == .collapsed { island.nearOpened = false }
+        let margin = isBare || island.nearOpened ? prefs.hoverReach.margin : 0
+        let inZone = margin > 0 && prefs.expandOnHover && !state.steppedAside && !state.editing
+            && island.nearZone(margin).contains(point)
+        defer { island.inNearZone = inZone }
+        if inZone, !inside, state.mode == .collapsed, island.nearWork == nil {
+            let work = DispatchWorkItem { [weak self, weak island] in
+                guard let self, let island else { return }
+                island.nearWork = nil
+                let p = island.window.convertPoint(fromScreen: NSEvent.mouseLocation)
+                guard island.state.mode == .collapsed, island.nearZone(self.prefs.hoverReach.margin).contains(p) else { return }
+                island.state.log("near hover")
+                island.nearOpened = true
+                self.gesture(.hover, on: island)
+            }
+            island.nearWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + prefs.hoverDelay, execute: work)
+        } else if !inZone {
+            island.nearWork?.cancel()
+            island.nearWork = nil
+            // Left the near zone without ever touching the island: fold the Glance away.
+            if island.inNearZone, island.nearOpened, !inside, state.mode == .peek {
+                state.scheduleCollapse(after: prefs.hoverGrace, prefs: prefs)
             }
         }
     }
@@ -1500,6 +1552,8 @@ final class NotchController: NSObject {
             guard let island = islands.first else { return }
             let f = island.screen.frame
             updateClickThrough(at: command == "reach" ? NSPoint(x: f.midX, y: f.maxY - 1) : NSPoint(x: f.midX, y: f.midY))
+        } else if command == "bare:1" || command == "bare:0" {
+            Self.testTreatsIslandAsBare = command == "bare:1"
         } else if command.hasPrefix("quiet:") {
             switch command.dropFirst(6) {
             case "sharing": QuietWatch.forced = .some(.sharing)
@@ -1543,6 +1597,7 @@ final class NotchController: NSObject {
                 case "motion": if let v = MotionStyle(rawValue: kv[1]) { prefs.motion = v }
                 case "analog": prefs.analogClock = kv[1] == "1"
                 case "reduceMotion": prefs.reduceMotion = kv[1] == "1"
+                case "hoverReach": if let v = HoverReach(rawValue: kv[1]) { prefs.hoverReach = v }
                 case "skinMoments": prefs.skinMoments = kv[1] == "1"
                 case "liveVisualizer": prefs.liveVisualizer = kv[1] == "1"
                 case "openToLastPage": prefs.openToLastPage = kv[1] == "1"
@@ -1581,14 +1636,18 @@ final class NotchController: NSObject {
                 prefs.design.pages.append(CanvasGeometry.page(from: tiles, customs: prefs.customWidgets))
                 showPage(prefs.design.pages.count - 1)
             }
-        } else if command.hasPrefix("hovertest:"), let i = Int(command.dropFirst(10)), islands.indices.contains(i) {
+        } else if command.hasPrefix("hovertest:"),
+                  case let parts = command.dropFirst(10).split(separator: ":"),
+                  let i = Int(parts[0]), islands.indices.contains(i) {
             // Moves the real pointer onto an island (so the real hover path runs), records
-            // what happened, and puts the pointer back where it was.
+            // what happened, and puts the pointer back where it was. "hovertest:0:110" rests
+            // it 110 pt right of the middle instead, to check the hover area beside the island.
             let island = islands[i]
+            let dx = parts.count > 1 ? CGFloat(Double(parts[1]) ?? 0) : 0
             let original = NSEvent.mouseLocation
             let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
             func cg(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x, y: primaryHeight - p.y) }
-            let target = NSPoint(x: island.screen.frame.midX, y: island.screen.frame.maxY - 12)
+            let target = NSPoint(x: island.screen.frame.midX + dx, y: island.screen.frame.maxY - 12)
             CGWarpMouseCursorPosition(cg(NSPoint(x: target.x, y: target.y - 60)))
             CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: cg(NSPoint(x: target.x, y: target.y - 60)), mouseButton: .left)?.post(tap: .cghidEventTap)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -1767,6 +1826,18 @@ final class Island {
         self.state = state
         self.window = window
         self.host = host
+    }
+
+    /// Pending hover from resting near the island, and whether the pointer was near it last move.
+    var nearWork: DispatchWorkItem?
+    var inNearZone = false
+    /// The Glance showing now was opened from near the island, so nearness keeps it open.
+    var nearOpened = false
+
+    /// The island's hit area grown by `margin` beside and below it (the top is the screen edge).
+    func nearZone(_ margin: CGFloat) -> CGRect {
+        let f = host.interactiveFrame
+        return CGRect(x: f.minX - margin, y: f.minY - margin, width: f.width + margin * 2, height: f.height + margin)
     }
 
     /// Keeps clicks passing through everywhere except the island itself.

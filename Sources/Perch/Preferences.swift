@@ -79,6 +79,8 @@ final class Preferences: ObservableObject {
     @Published var swipeToChangePage: Bool { didSet { d.set(swipeToChangePage, forKey: "swipeToChangePage") } }
     /// Seconds the pointer rests on the island before it swells.
     @Published var hoverDelay: Double { didSet { d.set(hoverDelay, forKey: "hoverDelay") } }
+    /// How near the pointer must come to count as a hover (see HoverReach).
+    @Published var hoverReach: HoverReach { didSet { d.set(hoverReach.rawValue, forKey: "hoverReach") } }
 
     /// How the Glance arrives and leaves.
     @Published var hoverStyle: HoverStyle { didSet { d.set(hoverStyle.rawValue, forKey: "hoverStyle") } }
@@ -230,6 +232,7 @@ final class Preferences: ObservableObject {
         scrollToOpen = d.object(forKey: "scrollToOpen") == nil ? true : d.bool(forKey: "scrollToOpen")
         swipeToChangePage = d.object(forKey: "swipeToChangePage") == nil ? true : d.bool(forKey: "swipeToChangePage")
         hoverDelay = d.object(forKey: "hoverDelay") == nil ? 0.08 : d.double(forKey: "hoverDelay")
+        hoverReach = HoverReach(rawValue: d.string(forKey: "hoverReach") ?? "") ?? .near
         hoverStyle = HoverStyle(rawValue: d.string(forKey: "hoverStyle") ?? "") ?? .swell
         hoverSpeed = d.object(forKey: "hoverSpeed") == nil ? 1 : d.double(forKey: "hoverSpeed")
         hoverGrace = d.object(forKey: "hoverGrace") == nil ? 0.3 : d.double(forKey: "hoverGrace")
