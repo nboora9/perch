@@ -157,12 +157,15 @@ struct LevelBar: View {
 
     var body: some View {
         GeometryReader { geo in
+            // The fill is a plain bar clipped by the track, so 0 is truly empty and every
+            // other level still has rounded ends (as in Control Center).
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.20))
-                Capsule()
+                Rectangle()
                     .fill(Color.primary)
-                    .frame(width: max(3, geo.size.width * CGFloat(min(max(value, 0), 1))))
+                    .frame(width: geo.size.width * CGFloat(min(max(value, 0), 1)))
             }
+            .clipShape(Capsule())
         }
         .frame(width: max(width, 20), height: 5)
         .animation(.islandFast, value: value)

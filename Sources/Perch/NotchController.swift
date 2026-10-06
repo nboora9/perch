@@ -1348,8 +1348,11 @@ final class NotchController: NSObject {
             let symbol = parts.count > 2 ? parts[2] : "checkmark.circle.fill"
             islands.first?.state.present(Transient(kind: .alert(symbol: symbol, title: parts.first ?? "",
                                                                  detail: parts.count > 1 ? parts[1] : nil, tint: parts.count > 2 ? .blue : .green), duration: 3))
-        } else if command == "hud:volume" || command == "hud:brightness" {
-            islands.first?.state.present(Transient(kind: command == "hud:volume" ? .volume(0.4, muted: false) : .brightness(0.6)))
+        } else if command.hasPrefix("hud:volume") || command.hasPrefix("hud:brightness") {
+            // "hud:volume" or "hud:volume:0.0" — shows the HUD at a level, changing nothing.
+            let parts = command.split(separator: ":")
+            let level = parts.count > 2 ? Double(parts[2]) : nil
+            islands.first?.state.present(Transient(kind: parts[1] == "volume" ? .volume(level ?? 0.4, muted: false) : .brightness(level ?? 0.6)))
         } else if command == "shelf:removefirst" {
             if let first = shelf.items.first { shelf.remove(first) }
         } else if command.hasPrefix("swipe:") {

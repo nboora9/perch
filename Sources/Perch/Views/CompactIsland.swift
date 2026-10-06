@@ -341,14 +341,17 @@ struct ControlSlider: View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack(alignment: .leading) {
+                // A plain bar clipped by the track: empty at 0, rounded at every other level.
                 Capsule().fill(Color.primary.opacity(0.14))
-                Capsule()
+                Rectangle()
                     .fill(Color.primary.opacity(0.92))
-                    .frame(width: max(h, w * CGFloat(min(max(value, 0), 1))))
+                    .frame(width: w * CGFloat(min(max(value, 0), 1)))
                     .animation(dragging ? nil : .islandFast, value: value)
+                    .clipShape(Capsule().size(width: w, height: h))
                 Image(systemName: symbol)
                     .font(.system(size: h * 0.48, weight: .semibold))
-                    .foregroundStyle(value > 0.08 ? AnyShapeStyle(.background) : AnyShapeStyle(Color.primary.opacity(0.8)))
+                    // Dark on the fill once the fill reaches past the symbol, light on the track before.
+                    .foregroundStyle(w * value >= h * 0.7 ? AnyShapeStyle(.background) : AnyShapeStyle(Color.primary.opacity(0.8)))
                     .frame(width: h, height: h)
                     .contentTransition(.symbolEffectIfAvailable)
                     .onTapGesture { onTapSymbol?() }
