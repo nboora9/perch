@@ -108,6 +108,8 @@ final class MediaController: ObservableObject {
 
     /// System-wide Now Playing (every app); AppleScript is the fallback.
     private let bridge = NowPlayingBridge()
+    /// Whether the every-app Now Playing helper is reporting (Feature Health).
+    var nowPlayingLive: Bool { bridge.isLive }
     /// The latest report from the helper, before Perch's music/full-screen filter.
     private var raw: BridgeTrack?
     private var rawArtwork: NSImage?

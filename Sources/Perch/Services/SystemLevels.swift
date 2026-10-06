@@ -119,7 +119,7 @@ enum BrightnessService {
         return unsafeBitCast(sym, to: SetFn.self)
     }()
 
-    static var isAvailable: Bool { getFn != nil && setFn != nil }
+    static var isAvailable: Bool { getFn != nil && setFn != nil && !FeatureHealth.simulated("brightness") }
 
     private static var mainDisplay: CGDirectDisplayID { CGMainDisplayID() }
 

@@ -20,7 +20,7 @@ enum KeyboardBacklight {
         return first.uint64Value
     }
 
-    static var isAvailable: Bool { keyboardID != nil }
+    static var isAvailable: Bool { keyboardID != nil && !FeatureHealth.simulated("keyboard") }
 
     static var level: Double {
         guard let client, let id = keyboardID else { return 0 }
@@ -79,11 +79,17 @@ enum DarkModeService {
 }
 
 enum LockScreen {
+    private typealias Lock = @convention(c) () -> Void
+    private static let lock: Lock? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
+              let sym = dlsym(handle, "SACLockScreenImmediate") else { return nil }
+        return unsafeBitCast(sym, to: Lock.self)
+    }()
+    static var isAvailable: Bool { lock != nil && !FeatureHealth.simulated("lock") }
+
     static func now() {
-        typealias Lock = @convention(c) () -> Void
-        if let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
-           let sym = dlsym(handle, "SACLockScreenImmediate") {
-            unsafeBitCast(sym, to: Lock.self)()
+        if isAvailable, let lock {
+            lock()
             return
         }
         let p = Process()

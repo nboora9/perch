@@ -12,6 +12,7 @@ extension SettingsView {
         (.general, "\(Brand.name) quit unexpectedly"),
         (.general, "Send Report"),
         (.general, "Crash report"),
+        (.general, "Feature Health"),
         (.general, "Behaviour"),
         (.general, "Start \(Brand.name) at login"),
         (.general, "Show an island on screens without a notch"),

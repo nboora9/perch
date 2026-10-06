@@ -301,6 +301,25 @@ struct SettingsView: View {
                 Text("Crash report")
             }
         }
+        Section {
+            ForEach(FeatureHealth.items(nowPlayingLive: mediaModel.nowPlayingLive)) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: item.status == .ok ? "checkmark.circle.fill" : "arrow.uturn.down.circle.fill")
+                        .foregroundStyle(item.status == .ok ? .green : .orange)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name)
+                        if case .fallback(let why) = item.status {
+                            Text(why).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Feature Health")
+        } footer: {
+            Footnote("\(Brand.name) uses a few parts of macOS that Apple doesn't officially offer. If an update removes one, that feature falls back as shown here instead of breaking.")
+        }
         Section("Behaviour") {
             Toggle("Start \(Brand.name) at login", isOn: $prefs.launchAtLogin)
             Toggle("Show an island on screens without a notch", isOn: $prefs.virtualIslandOnAllScreens)
