@@ -636,6 +636,8 @@ final class NotchController: NSObject {
             guard abs(dx) > threshold else { return true }
             let fingersLeft = inverted ? dx < 0 : dx > 0
             gesture = fingersLeft ? .swipeLeft : .swipeRight
+            // The new page follows the fingers: it comes in from the side they moved away from.
+            island.state.swipeEdge = fingersLeft ? .trailing : .leading
             let pages = [.nextPage, .previousPage].contains(prefs.action(for: gesture!))
             if !prefs.swipeToChangePage, pages { return false }
             // Continuous: the same swipe keeps turning pages, one per stretch of travel, each
@@ -646,18 +648,22 @@ final class NotchController: NSObject {
                 scrollAccum.height = 0
                 scrollPaging = true
                 self.gesture(gesture!, on: island)
+                island.state.swipeEdge = nil
                 return true
             }
         } else if abs(dy) > abs(dx) * 1.2, abs(dy) > threshold * 0.7 {
             guard prefs.scrollToOpen else { return false }
             let fingersDown = inverted ? dy > 0 : dy < 0
-            // Pulling down on the right of the camera is Control Center, as on iPhone.
-            let onRight = NSEvent.mouseLocation.x > island.window.frame.midX + 6
+            // Pulling down on the island's right end is Control Center, as on iPhone.
+            let local = island.window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let frame = island.host.interactiveFrame.insetBy(dx: 4, dy: 0)
+            let onRight = CanvasGeometry.pullsControls(atX: local.x - frame.minX, islandWidth: frame.width)
             gesture = fingersDown ? (onRight ? .swipeDownRight : .swipeDown) : .swipeUp
         }
         guard let gesture else { return true }
         scrollSpent = true
         self.gesture(gesture, on: island)
+        island.state.swipeEdge = nil
         return true
     }
 
@@ -793,7 +799,7 @@ final class NotchController: NSObject {
             prefs.controlsTipShown = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                 state.present(Transient(kind: .alert(symbol: "switch.2", title: "Controls",
-                                                     detail: "Pull down on the right", tint: .blue), duration: 2.6))
+                                                     detail: "Pull down on the right end", tint: .blue), duration: 2.6))
             }
         }
     }
@@ -1670,6 +1676,7 @@ final class NotchController: NSObject {
                 case "reduceMotion": prefs.reduceMotion = kv[1] == "1"
                 case "hoverReach": if let v = HoverReach(rawValue: kv[1]) { prefs.hoverReach = v }
                 case "continuousSwipe": prefs.continuousSwipe = kv[1] == "1"
+                case "pageEffect": if let v = PageEffect(rawValue: kv[1]) { prefs.pageEffect = v }
                 case "skinMoments": prefs.skinMoments = kv[1] == "1"
                 case "liveVisualizer": prefs.liveVisualizer = kv[1] == "1"
                 case "openToLastPage": prefs.openToLastPage = kv[1] == "1"

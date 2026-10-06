@@ -27,7 +27,7 @@ struct ExpandedView: View {
             } else {
                 CanvasView(placements: placements)
                     .id(state.page)
-                    .transition(.opacity)
+                    .transition(prefs.pageEffect.transition(from: state.pageEdge))
             }
             // Inset by the bottom corner's radius, so the dots and buttons sit inside the
             // curve rather than drifting into it.
@@ -46,7 +46,7 @@ struct ExpandedView: View {
                 HStack(spacing: 0) {
                     ForEach(0..<count, id: \.self) { index in
                         Button {
-                            withAnimation(.island) { state.page = index }
+                            state.show(page: index)
                         } label: {
                             Capsule()
                                 .fill(Color.primary.opacity(state.page == index ? 0.85 : 0.28))

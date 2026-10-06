@@ -97,7 +97,7 @@ art("gestures", A_TITLES["gestures"],
 <h2 id="trackpad">Trackpad (two fingers)</h2>
 <table class="wikitable"><tr><th>Do this on the notch</th><th>What happens</th></tr>
 <tr><td>Pull down, left or middle</td><td>Open the island</td></tr><tr><td>Pull down on the right side</td><td>Controls</td></tr>
-<tr><td>Swipe left</td><td>Next page</td></tr><tr><td>Swipe right</td><td>Previous page</td></tr>
+<tr><td>Swipe right</td><td>Next page</td></tr><tr><td>Swipe left</td><td>Previous page</td></tr>
 <tr><td>Swipe up</td><td>Close the island</td></tr><tr><td>Pinch open</td><td>Controls</td></tr><tr><td>Pinch closed</td><td>Close the island</td></tr>
 <tr><td>⌥ + scroll over the island</td><td>Volume (or brightness: Settings › Gestures)</td></tr></table>
 <h2 id="keys">Keyboard</h2>

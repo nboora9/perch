@@ -382,11 +382,26 @@ final class IslandState: ObservableObject {
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
+    /// The side the page now showing came in from: it follows your fingers on a swipe, and
+    /// otherwise comes from the side of the page you went to (a dot to the right: from the right).
+    @Published var pageEdge: Edge = .trailing
+    /// Set by a swipe just before it turns the page: the side the fingers came from.
+    var swipeEdge: Edge?
+
     func cyclePage(forward: Bool, prefs: Preferences = .shared) {
         let count = prefs.design.pages.count
         guard count > 1 else { return }
         let next = forward ? (page + 1) % count : (page - 1 + count) % count
+        pageEdge = swipeEdge ?? (forward ? .trailing : .leading)
+        swipeEdge = nil
         withAnimation(.island) { page = next }
+    }
+
+    /// Straight to a page (its dot): it comes in from the side it's on.
+    func show(page index: Int) {
+        guard index != page else { return }
+        pageEdge = index > page ? .trailing : .leading
+        withAnimation(.island) { page = index }
     }
 
     /// Keeps the shown page legal after the layout changes.

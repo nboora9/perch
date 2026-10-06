@@ -126,8 +126,9 @@ enum GestureKind: String, CaseIterable, Codable, Identifiable {
         case .click: return .toggleIsland
         case .doubleClick: return .none
         case .longPress: return .voiceCommand
-        case .swipeLeft: return .nextPage
-        case .swipeRight: return .previousPage
+        // Swipe right for the next page, left to go back (your call, 7 Oct).
+        case .swipeLeft: return .previousPage
+        case .swipeRight: return .nextPage
         case .swipeUp: return .closeIsland
         case .swipeDown: return .openIsland
         // Like iPhone: pull down from the right for Control Center.

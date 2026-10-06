@@ -168,6 +168,16 @@ enum CanvasGeometry {
 
     static func bar(_ notch: CGSize) -> CGFloat { max(notch.height, barHeight) }
 
+    /// How much of the island, from its right end, pulls down into Controls: the notch's right
+    /// "ear", as Control Center is on iPhone. Anywhere else, pulling down opens the island.
+    static let controlsShare: CGFloat = 0.3
+
+    /// Whether a pull down starting at `x` (in the island's own width, 0 at its left end) is
+    /// a pull for Controls.
+    static func pullsControls(atX x: CGFloat, islandWidth: CGFloat) -> Bool {
+        x >= islandWidth * (1 - controlsShare)
+    }
+
     /// The camera housing, which nothing may cover.
     static func camera(_ notch: CGSize, physical: Bool) -> CGRect? {
         guard physical else { return nil }

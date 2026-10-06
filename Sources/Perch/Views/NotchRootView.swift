@@ -181,11 +181,13 @@ struct NotchRootView: View {
                     // A click-drag is the mouse's swipe: pull down, push up, fling sideways.
                     let needed = 110 - 90 * prefs.swipeSensitivity
                     if abs(dy) > abs(dx), abs(dy) > needed * 0.5 {
-                        // Pulling down from the right of the camera: Controls, as on iPhone.
-                        let onRight = value.startLocation.x > size.width / 2 + 6
+                        // Pulling down from the island's right end: Controls, as on iPhone.
+                        let onRight = CanvasGeometry.pullsControls(atX: value.startLocation.x, islandWidth: size.width)
                         onGesture(dy > 0 ? (onRight ? .swipeDownRight : .swipeDown) : .swipeUp)
                     } else if abs(dx) > needed {
+                        state.swipeEdge = dx < 0 ? .trailing : .leading
                         onGesture(dx < 0 ? .swipeLeft : .swipeRight)
+                        state.swipeEdge = nil
                     }
                 },
             including: state.editing ? .subviews : .all

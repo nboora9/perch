@@ -910,6 +910,15 @@ struct SettingsView: View {
                 }
             }
             Toggle("Swipes can change page", isOn: $prefs.swipeToChangePage)
+            Picker(selection: $prefs.pageEffect) {
+                ForEach(PageEffect.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("Page effect")
+                if prefs.reduceMotion {
+                    Text("Fade while Reduce motion is on (Appearance › Motion).")
+                }
+            }
+            .disabled(!prefs.swipeToChangePage)
             Toggle(isOn: $prefs.continuousSwipe) {
                 Text("Continuous swipe")
                 Text("Keep swiping across the open island to run through every page, with a tick for each.")
@@ -919,7 +928,7 @@ struct SettingsView: View {
         } header: {
             Text("Trackpad")
         } footer: {
-            Footnote("One swipe is one action, however long it is. Pull down on the right of the camera for Controls, anywhere else to open the island — like Control Center and notifications on iPhone. Hold ⌥ and scroll over the island to turn it into a dial.")
+            Footnote("One swipe is one action, however long it is. Pull down on the island's right end (its last third) for Controls, anywhere else to open the island — like Control Center and notifications on iPhone. Hold ⌥ and scroll over the island to turn it into a dial.")
         }
 
         Section {

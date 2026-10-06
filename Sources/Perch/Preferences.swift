@@ -84,6 +84,8 @@ final class Preferences: ObservableObject {
     @Published var showOnLockScreen: Bool { didSet { d.set(showOnLockScreen, forKey: "showOnLockScreen") } }
     /// One long two-finger swipe across the open island keeps turning pages, a tick each.
     @Published var continuousSwipe: Bool { didSet { d.set(continuousSwipe, forKey: "continuousSwipe") } }
+    /// How pages give way to one another on the open island.
+    @Published var pageEffect: PageEffect { didSet { d.set(pageEffect.rawValue, forKey: "pageEffect") } }
     @Published var hoverReach: HoverReach { didSet { d.set(hoverReach.rawValue, forKey: "hoverReach") } }
 
     /// How the Glance arrives and leaves.
@@ -237,6 +239,7 @@ final class Preferences: ObservableObject {
         swipeToChangePage = d.object(forKey: "swipeToChangePage") == nil ? true : d.bool(forKey: "swipeToChangePage")
         hoverDelay = d.object(forKey: "hoverDelay") == nil ? 0.08 : d.double(forKey: "hoverDelay")
         hoverReach = HoverReach(rawValue: d.string(forKey: "hoverReach") ?? "") ?? .near
+        pageEffect = PageEffect(rawValue: d.string(forKey: "pageEffect") ?? "") ?? .slide
         showOnLockScreen = d.object(forKey: "showOnLockScreen") == nil ? true : d.bool(forKey: "showOnLockScreen")
         continuousSwipe = d.bool(forKey: "continuousSwipe")   // off: one page per swipe, as it always was
         hoverStyle = HoverStyle(rawValue: d.string(forKey: "hoverStyle") ?? "") ?? .swell

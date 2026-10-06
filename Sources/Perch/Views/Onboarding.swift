@@ -202,10 +202,10 @@ struct OnboardingCard: View {
             instruction("cursorarrow.click", "Now click it",
                         "Or pull down on it with two fingers. The island opens into pages.")
         case .pages:
-            instruction("hand.draw", "Swipe left with two fingers",
+            instruction("hand.draw", "Swipe right with two fingers",
                         "On the open island, to go to the next page. The dots show where you are.")
         case .controls:
-            instruction("switch.2", "Pull down on the right side of the notch",
+            instruction("switch.2", "Pull down on the right end of the notch",
                         "That's Controls: brightness, volume and keyboard light. Or press ⌃⌥C anywhere.")
         case .layout:
             VStack(alignment: .leading, spacing: 10) {

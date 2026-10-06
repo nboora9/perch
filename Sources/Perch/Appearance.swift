@@ -59,6 +59,66 @@ enum HoverReach: String, CaseIterable, Identifiable {
     }
 }
 
+/// How one page gives way to the next on the open island (Settings › Gestures › Page effect).
+/// Pages move with your fingers: swipe right and the next page comes in from the left.
+enum PageEffect: String, CaseIterable, Identifiable {
+    case slide, push, flip, zoom, blur, fade
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .slide: return "Slide"
+        case .push: return "Push"
+        case .flip: return "Flip"
+        case .zoom: return "Zoom"
+        case .blur: return "Blur"
+        case .fade: return "Fade"
+        }
+    }
+
+    /// The transition for a page that comes in from `edge` (the old one leaves the other way).
+    func transition(from edge: Edge) -> AnyTransition {
+        if Preferences.shared.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return .opacity }
+        let away: Edge = edge == .leading ? .trailing : .leading
+        let sign: Double = edge == .leading ? -1 : 1
+        switch self {
+        case .slide:
+            return .asymmetric(insertion: .move(edge: edge).combined(with: .opacity),
+                               removal: .move(edge: away).combined(with: .opacity))
+        case .push:
+            return .asymmetric(insertion: .move(edge: edge),
+                               removal: .scale(scale: 0.88).combined(with: .opacity))
+        case .flip:
+            return .asymmetric(insertion: .modifier(active: PageTurn(angle: 75 * sign), identity: PageTurn(angle: 0)),
+                               removal: .modifier(active: PageTurn(angle: -75 * sign), identity: PageTurn(angle: 0)))
+        case .zoom:
+            return .asymmetric(insertion: .scale(scale: 0.8).combined(with: .opacity),
+                               removal: .scale(scale: 1.15).combined(with: .opacity))
+        case .blur:
+            return .modifier(active: PageBlur(amount: 1), identity: PageBlur(amount: 0))
+        case .fade:
+            return .opacity
+        }
+    }
+}
+
+/// A page turning on its vertical axis, as a cube face would.
+struct PageTurn: ViewModifier {
+    let angle: Double
+    func body(content: Content) -> some View {
+        content
+            .rotation3DEffect(.degrees(angle), axis: (0, 1, 0), anchor: angle > 0 ? .leading : .trailing, perspective: 0.5)
+            .opacity(1 - min(abs(angle) / 90, 1))
+    }
+}
+
+/// A page dissolving through a blur.
+struct PageBlur: ViewModifier {
+    let amount: Double
+    func body(content: Content) -> some View {
+        content.blur(radius: 10 * amount).opacity(1 - amount).scaleEffect(1 - 0.04 * amount)
+    }
+}
+
 /// How the Glance comes out of the notch when the pointer rests on it.
 enum HoverStyle: String, CaseIterable, Identifiable {
     case swell, drop, bounce, cascade, fade, instant

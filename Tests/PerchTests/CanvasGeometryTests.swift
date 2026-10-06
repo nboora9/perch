@@ -75,6 +75,15 @@ struct CanvasGeometryTests {
         #expect(!r[2].frame(customs: []).intersects(r[1].frame(customs: [])))
     }
 
+    /// Controls is the island's right end, not its whole right half (you asked, 7 Oct).
+    @Test func onlyTheRightEndPullsControls() {
+        let w: CGFloat = 200
+        #expect(CanvasGeometry.pullsControls(atX: 190, islandWidth: w))
+        #expect(CanvasGeometry.pullsControls(atX: 141, islandWidth: w))
+        #expect(!CanvasGeometry.pullsControls(atX: 120, islandWidth: w))   // right of centre, but not the end
+        #expect(!CanvasGeometry.pullsControls(atX: 30, islandWidth: w))
+    }
+
     @Test func emptyIslandSizes() {
         #expect(CanvasGeometry.size(of: [], notch: notch, physical: true, customs: [], open: false) == notch)
         let open = CanvasGeometry.size(of: [], notch: notch, physical: true, customs: [], open: true)
