@@ -5,12 +5,16 @@ import SwiftUI
 // figure is live; nothing is decorative.
 
 private enum WidgetTint {
-    static let blue = Color(red: 0.24, green: 0.56, blue: 1.0)
-    static let teal = Color(red: 0.25, green: 0.78, blue: 0.86)
+    // Decorative: these follow the skin's palette when one is on.
+    static var blue: Color { Skin.current?.dataPalette[0] ?? Color(red: 0.24, green: 0.56, blue: 1.0) }
+    static var teal: Color { Skin.current?.dataPalette[1] ?? Color(red: 0.25, green: 0.78, blue: 0.86) }
+    static var indigo: Color { Skin.current?.dataPalette[0] ?? Color(red: 0.42, green: 0.45, blue: 1.0) }
+    static var pink: Color { Skin.current?.dataPalette[2] ?? Color(red: 1.0, green: 0.22, blue: 0.40) }
+    /// Upload and other secondary figures.
+    static var secondary: Color { Skin.current?.dataPalette[2] ?? Color(red: 1.0, green: 0.62, blue: 0.20) }
+    // Status: fixed, so normal, warning and critical always mean the same thing.
     static let green = Color(red: 0.30, green: 0.85, blue: 0.39)
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.20)
-    static let indigo = Color(red: 0.42, green: 0.45, blue: 1.0)
-    static let pink = Color(red: 1.0, green: 0.22, blue: 0.40)
     static let yellow = Color(red: 1.0, green: 0.80, blue: 0.0)
     static let red = Color(red: 1.0, green: 0.27, blue: 0.23)
 }
@@ -25,10 +29,10 @@ private struct WidgetTitle: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).font(.system(size: 10, weight: .bold))
-            Text(title).font(.system(size: 11, weight: .bold, design: .rounded))
+            Text(title).font(.system(size: 11, weight: .bold))
             Spacer(minLength: 4)
             if let trailing {
-                Text(trailing).font(.system(size: 9, weight: .semibold, design: .rounded))
+                Text(trailing).font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.primary.opacity(0.45))
             }
         }
@@ -53,11 +57,11 @@ private struct Gauge: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.6), value: value)
                 Text("\(Int((value * 100).rounded()))")
-                    .font(.system(size: size * 0.3, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .font(.system(size: size * 0.3, weight: .semibold)).monospacedDigit()
                     .contentTransition(.numericText())
             }
             .frame(width: size, height: size)
-            Text(label).font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(.primary.opacity(0.55))
+            Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.primary.opacity(0.55))
         }
     }
 }
@@ -175,11 +179,11 @@ struct SystemTile: View {
 
     private func row(_ label: String, _ value: String, sub: String? = nil, tint: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label.uppercased()).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.4)
+            Text(label.uppercased()).font(.system(size: 8, weight: .bold)).tracking(0.4)
                 .foregroundStyle(.primary.opacity(0.45))
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(tint)
-                if let sub { Text(sub).font(.system(size: 9, weight: .medium, design: .rounded)).foregroundStyle(.primary.opacity(0.45)) }
+                Text(value).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(tint)
+                if let sub { Text(sub).font(.system(size: 9, weight: .medium)).foregroundStyle(.primary.opacity(0.45)) }
             }
             .lineLimit(1)
         }
@@ -201,7 +205,7 @@ struct NetworkTile: View {
         VStack(alignment: .leading, spacing: 4) {
             WidgetTitle(symbol: m.wifi == nil ? "network" : "wifi", title: "Network", tint: WidgetTint.teal)
             figure("arrow.down", SystemMonitor.rate(m.download), WidgetTint.teal, size: 20)
-            figure("arrow.up", SystemMonitor.rate(m.upload), WidgetTint.orange, size: 14)
+            figure("arrow.up", SystemMonitor.rate(m.upload), WidgetTint.secondary, size: 14)
             Sparkline(values: m.downloadHistory, tint: WidgetTint.teal).frame(maxHeight: .infinity)
         }
         .padding(.top, 4)
@@ -213,19 +217,19 @@ struct NetworkTile: View {
             WidgetTitle(symbol: m.wifi == nil ? "network" : "wifi", title: "Network", tint: WidgetTint.teal, trailing: linkLine)
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 figure("arrow.down", SystemMonitor.rate(m.download), WidgetTint.teal)
-                figure("arrow.up", SystemMonitor.rate(m.upload), WidgetTint.orange)
+                figure("arrow.up", SystemMonitor.rate(m.upload), WidgetTint.secondary)
                 Spacer(minLength: 0)
             }
             ZStack {
                 Sparkline(values: m.downloadHistory, tint: WidgetTint.teal)
-                Sparkline(values: m.uploadHistory, tint: WidgetTint.orange, filled: false).opacity(0.85)
+                Sparkline(values: m.uploadHistory, tint: WidgetTint.secondary, filled: false).opacity(0.85)
             }
             .frame(height: fit.value == .large ? max(fit.height - 92, 40) : 40)
             if let w = m.wifi {
                 HStack(spacing: 6) {
                     SignalBars(bars: w.bars)
                     Text("\(w.band) · \(Int(w.rate)) Mb/s link · \(w.rssi) dBm")
-                        .font(.system(size: 9, weight: .medium, design: .rounded)).foregroundStyle(.primary.opacity(0.55))
+                        .font(.system(size: 9, weight: .medium)).foregroundStyle(.primary.opacity(0.55))
                         .lineLimit(1)
                 }
             }
@@ -239,9 +243,9 @@ struct NetworkTile: View {
     private func figure(_ symbol: String, _ r: (value: String, unit: String), _ tint: Color, size: CGFloat = 24) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(tint)
-            Text(r.value).font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
+            Text(r.value).font(.system(size: size, weight: .semibold)).monospacedDigit()
                 .contentTransition(.numericText())
-            Text(r.unit).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.primary.opacity(0.5))
+            Text(r.unit).font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary.opacity(0.5))
         }
         .animation(.easeOut(duration: 0.3), value: r.value)
     }
@@ -276,27 +280,27 @@ struct SpeedTestTile: View {
             } else if let r = test.last {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(mbps(r.download)).font(.system(size: fit.value == .small ? 26 : (fit.value == .large ? 44 : 34),
-                                                         weight: .semibold, design: .rounded)).monospacedDigit()
-                    Text("Mb/s down").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.primary.opacity(0.5))
+                                                         weight: .semibold)).monospacedDigit()
+                    Text("Mb/s down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary.opacity(0.5))
                 }
                 if fit.value != .small { HStack(spacing: 12) {
-                    detail("arrow.up", mbps(r.upload) + " Mb/s", WidgetTint.orange)
+                    detail("arrow.up", mbps(r.upload) + " Mb/s", WidgetTint.secondary)
                     if let rpm = r.rpm { detail("arrow.triangle.2.circlepath", responsiveness(rpm), WidgetTint.green) }
                     else if let ms = r.latency { detail("timer", "\(Int(ms)) ms", WidgetTint.green) }
                 } } else {
-                    detail("arrow.up", mbps(r.upload) + " up", WidgetTint.orange)
+                    detail("arrow.up", mbps(r.upload) + " up", WidgetTint.secondary)
                 }
             } else {
-                Text(fit.value == .small ? "How fast?" : "How fast is it, really?").font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text(fit.value == .small ? "How fast?" : "How fast is it, really?").font(.system(size: 14, weight: .semibold))
                 if fit.value != .small {
                     Text(test.error ?? "Apple's own test — down, up and responsiveness.")
-                        .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.primary.opacity(0.5))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.5))
                 }
             }
             Spacer(minLength: 0)
             Button(action: test.run) {
                 Label(test.running ? "Testing" : (test.last == nil ? "Run Test" : "Test Again"), systemImage: "play.fill")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 10).frame(height: 22)
                     .background(Capsule().fill(WidgetTint.green.opacity(0.2)))
                     .foregroundStyle(WidgetTint.green)
@@ -320,7 +324,7 @@ struct SpeedTestTile: View {
 
     private func detail(_ symbol: String, _ text: String, _ tint: Color) -> some View {
         Label(text, systemImage: symbol)
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(tint)
             .lineLimit(1)
     }
@@ -357,9 +361,9 @@ struct BatteryHealthTile: View {
             if let b = m.battery {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(b.health.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
-                        .font(.system(size: 32, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .font(.system(size: 32, weight: .semibold)).monospacedDigit()
                     Text(fit.value == .small ? "health" : "maximum capacity")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.primary.opacity(0.5))
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary.opacity(0.5))
                 }
                 if fit.value == .small {
                     stat("Cycles", b.cycles.map(String.init) ?? "—")
@@ -371,7 +375,7 @@ struct BatteryHealthTile: View {
                             : (b.powerDraw.map { String(format: "%.1f W", max($0, 0)) } ?? "—"))
                 } }
             } else {
-                Text("No battery").font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text("No battery").font(.system(size: 14, weight: .semibold))
             }
         }
         .padding(.top, 4)
@@ -380,8 +384,8 @@ struct BatteryHealthTile: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label.uppercased()).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.4).foregroundStyle(.primary.opacity(0.45))
-            Text(value).font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
+            Text(label.uppercased()).font(.system(size: 8, weight: .bold)).tracking(0.4).foregroundStyle(.primary.opacity(0.45))
+            Text(value).font(.system(size: 13, weight: .semibold)).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -409,9 +413,9 @@ struct StorageTile: View {
                 }
                 .frame(width: fit.value == .small ? 40 : 58, height: fit.value == .small ? 40 : 58)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.gb(m.diskFree)).font(.system(size: fit.value == .small ? 18 : 24, weight: .semibold, design: .rounded))
+                    Text(Self.gb(m.diskFree)).font(.system(size: fit.value == .small ? 18 : 24, weight: .semibold))
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                    Text("free of \(Self.gb(m.diskTotal))").font(.system(size: 10, weight: .semibold, design: .rounded))
+                    Text("free of \(Self.gb(m.diskTotal))").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.primary.opacity(0.5))
                 }
             }
@@ -452,12 +456,12 @@ struct HealthTile: View {
                     if let s = t.steps { Label("\(s.formatted()) steps", systemImage: "figure.walk") }
                     if let h = t.heart { Label("\(h) bpm", systemImage: "heart.fill").foregroundStyle(WidgetTint.pink) }
                 }
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.primary.opacity(0.7))
             } else {
-                Text(fit.value == .small ? "From iPhone" : "Your rings, from iPhone").font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text(fit.value == .small ? "From iPhone" : "Your rings, from iPhone").font(.system(size: 14, weight: .semibold))
                 Text(fit.value == .small ? "Set up in Settings." : "Set it up once in Settings › Live Activities › Health from iPhone.")
-                    .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.primary.opacity(0.5))
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.5))
             }
         }
         .padding(.top, 4)
@@ -468,10 +472,10 @@ struct HealthTile: View {
 
     private func line(_ label: String, _ value: String?, _ goal: String, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.4).foregroundStyle(tint)
+            Text(label).font(.system(size: 8, weight: .bold)).tracking(0.4).foregroundStyle(tint)
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(value ?? "—").font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(tint)
-                Text(goal).font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(tint.opacity(0.75))
+                Text(value ?? "—").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(tint)
+                Text(goal).font(.system(size: 9, weight: .semibold)).foregroundStyle(tint.opacity(0.75))
             }
         }
     }

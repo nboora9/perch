@@ -801,7 +801,7 @@ struct EditIslandView: View {
                 HStack(spacing: 6) {
                     ForEach(paletteGroups.filter { paletteFilter == nil || $0.title == paletteFilter }, id: \.title) { group in
                         Text(group.title.uppercased())
-                            .font(.system(size: 9, weight: .bold, design: .rounded)).tracking(0.6)
+                            .font(.system(size: 9, weight: .bold)).tracking(0.6)
                             .foregroundStyle(.primary.opacity(0.4))
                             .padding(.leading, 6)
                             .fixedSize()

@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @MainActor
     private func applySkinIcon(_ id: String) {
         let skin = Skin.find(id)
-        NSApp.applicationIconImage = skin.flatMap { SkinIcon(skin: $0).image(pixels: 512) }   // nil: the app's own icon
+        NSApp.applicationIconImage = skin.flatMap { SkinArtIcon(skin: $0).image(pixels: 512) }   // nil: the app's own icon
         let symbol = skin?.symbol ?? "rectangle.topthird.inset.filled"
         statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: Brand.name)
         statusItem?.button?.image?.isTemplate = true

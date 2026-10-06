@@ -133,7 +133,7 @@ struct MediaWidget: View {
                     .accessibilityAction { media.openPlayer() }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        MarqueeText(text: media.now.title, font: .system(size: 13, weight: .semibold, design: .rounded))
+                        MarqueeText(text: media.now.title, font: .system(size: 13, weight: .semibold))
                             .frame(height: 16)
                         Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
                             .islandLabel(.medium, size: 11)

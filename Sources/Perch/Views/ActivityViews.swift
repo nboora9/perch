@@ -100,7 +100,7 @@ struct ActivityDetailView: View {
                 }
                 Spacer(minLength: 6)
                 Text(activity.value)
-                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 26, weight: .semibold).monospacedDigit())
                     .foregroundStyle(activity.tint.color)
                     .contentTransition(.numericText())
             }
@@ -298,15 +298,15 @@ struct TrackInfoPart: View {
             Group {
                 if interactive {
                     MarqueeText(text: media.now.title.isEmpty ? "Not playing" : media.now.title,
-                                font: .system(size: 12, weight: .semibold, design: .rounded), alignment: .center)
+                                font: .system(size: 12, weight: .semibold), alignment: .center)
                         .frame(height: 15)
                 } else {
                     Text(media.now.title.isEmpty ? "Song title" : media.now.title)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 }
             }
             Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
-                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.primary.opacity(0.55))
                 .lineLimit(1)
         }

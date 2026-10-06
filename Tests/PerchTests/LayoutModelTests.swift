@@ -1,4 +1,6 @@
+import AppKit
 import CoreGraphics
+import SwiftUI
 import Foundation
 import Testing
 @testable import Perch
@@ -96,6 +98,45 @@ struct SkinTests {
         for skin in Skin.all {
             let name = skin.name.lowercased()
             #expect(!banned.contains { name.contains($0) }, "\(skin.name)")
+        }
+    }
+}
+
+/// UI UX Pro Max `color-accessible-pairs`: text on every skin keeps 4.5:1, in both appearances.
+@Suite("Skin contrast")
+struct SkinContrastTests {
+    func luminance(_ c: Color) -> Double {
+        let n = NSColor(c).usingColorSpace(.sRGB)!
+        func ch(_ v: CGFloat) -> Double { let v = Double(v); return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch(n.redComponent) + 0.7152 * ch(n.greenComponent) + 0.0722 * ch(n.blueComponent)
+    }
+    func ratio(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+
+    @Test(arguments: Skin.all.map(\.id))
+    func whiteTextOnDarkBody(_ id: String) {
+        let skin = Skin.find(id)!
+        for tone in [skin.top, skin.deep] { #expect(ratio(1, luminance(tone)) >= 4.5, "\(id)") }
+    }
+
+    @Test(arguments: Skin.all.map(\.id))
+    func blackTextOnLightBody(_ id: String) {
+        let skin = Skin.find(id)!
+        for tone in [skin.deep.mixed(with: .white, 0.9), skin.deep.mixed(with: .white, 0.8)] { #expect(ratio(0, luminance(tone)) >= 4.5, "\(id)") }
+    }
+}
+
+/// Widget figures in each skin's palette: bright on the dark body, deep on the pale one.
+@Suite("Skin palette contrast")
+struct SkinPaletteContrastTests {
+    let base = SkinContrastTests()
+
+    @Test(arguments: Skin.all.map(\.id))
+    func paletteReadsOnBothBodies(_ id: String) {
+        let skin = Skin.find(id)!
+        for colour in skin.palette {
+            #expect(base.ratio(base.luminance(colour), base.luminance(skin.deep)) >= 4.5, "\(id) dark")
+            let deepVersion = colour.mixed(with: .black, 0.7)
+            #expect(base.ratio(base.luminance(deepVersion), base.luminance(skin.deep.mixed(with: .white, 0.9))) >= 4.5, "\(id) light")
         }
     }
 }

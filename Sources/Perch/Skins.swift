@@ -1,13 +1,27 @@
 import SwiftUI
 
-/// Island skins: a colour story, a rim glow, an accent and a quiet pattern, drawn by Perch
-/// itself (no images). Inspired by heroes, wizards and great houses, but every name, colour
-/// pairing and motif here is our own: no franchise names, logos, emblems or sigils, which
-/// belong to their owners and can't ship without a licence.
+/// Island skins. Apple's Dynamic Island is black because it has to merge with the camera, so a
+/// skin is a black island *wearing* its world: near-black where it meets the notch, deepening to
+/// the skin's tone below, a rim in the skin's metal, a signature hairline that shows even on the
+/// 32 pt resting island, and, once the island opens, its motif and a faint emblem.
+///
+/// Inspired by heroes, wizarding houses and great houses, but every name, emblem and motif is our
+/// own drawing: no franchise names, logos, emblems or sigils (a test guards the names).
 struct Skin: Identifiable, Equatable {
     enum Collection: String, CaseIterable, Identifiable {
         case heroes = "Heroes", wizarding = "Wizarding", houses = "Great Houses"
         var id: String { rawValue }
+    }
+
+    /// The world's signature, drawn along the island's lower edge when it opens.
+    enum Motif: Equatable {
+        case scarf(Color, Color)   // the two-colour school scarf
+        case engraved              // an engraved metal border, as on armour or a hall's lintel
+        case web                   // threads radiating from a corner
+        case noirCity              // rain, a gothic skyline, a searchlight
+        case cape                  // a red cape sweeping down one side, a sunrise
+        case armour                // panel seams and a reactor glow
+        case storm                 // cloud and lightning
     }
 
     enum Pattern { case web, gothic, rays, hexes, lightning, sparkles, frost, embers, waves, petals, scales, crowns, feathers, plain }
@@ -15,69 +29,149 @@ struct Skin: Identifiable, Equatable {
     let id: String
     let name: String
     let collection: Collection
-    let top: Color
-    let bottom: Color
-    /// The rim, the pattern's ink and the glow when the island is open.
-    let rim: Color
+    /// The body's tone at its lower edge; deep enough that white text keeps 4.5:1.
+    let deep: Color
+    /// The rim and engraving metal, light to dark.
+    let metal: [Color]
     /// Toggles and highlights on the island.
     let accent: Color
-    let pattern: Pattern
-    /// For the gallery.
-    let symbol: String
+    let motif: Motif
+    /// A fine texture in the motif band (.plain for none).
+    let texture: Pattern
+    let emblem: Emblem?
+
+    var rim: Color { metal[min(1, metal.count - 1)] }
+    var top: Color { Color(hex: "#060607").mixed(with: deep, 0.25) }
+    var bottom: Color { deep }
+    var pattern: Pattern { texture }
+    /// A fallback glyph for places that need a symbol (the menu bar).
+    var symbol: String {
+        switch emblem {
+        case .lion: return "crown.fill"
+        case .wolf, .badger: return "pawprint.fill"
+        case .serpent: return "drop.fill"
+        case .eagle, .falcon: return "bird.fill"
+        case .dragon: return "flame.fill"
+        case .stag: return "leaf.fill"
+        case .kraken, .trout: return "water.waves"
+        case .rose: return "camera.macro"
+        case .sunSpear: return "sun.max.fill"
+        case .searchlight: return "light.beacon.max.fill"
+        case nil:
+            switch motif {
+            case .web: return "network"
+            case .cape: return "sun.horizon.fill"
+            case .armour: return "circle.circle.fill"
+            case .storm: return "bolt.fill"
+            default: return "sparkles"
+            }
+        }
+    }
 
     static func find(_ id: String) -> Skin? { all.first { $0.id == id } }
 
-    /// The body's gradient. Light appearance gets a pale version of the same colours, so the
-    /// island's dark text stays readable; Dark gets the full colours under light text.
+    /// The skin that's on, if any.
+    static var current: Skin? { find(Preferences.shared.skinID) }
+
+    /// Three data colours for widgets (rings, charts, figures): bright on the skin's dark body
+    /// and drawn from its world. Status colours (normal, warning, critical) never come from here.
+    var palette: [Color] {
+        func c(_ h: String) -> Color { Color(hex: h) }
+        switch id {
+        case "web-slinger": return [c("#FF4655"), c("#4C7DFF"), c("#F2F2F2")]
+        case "night-guardian": return [c("#F5C518"), c("#9AA3B2"), c("#E8E8E8")]
+        case "sky-hero": return [c("#FF7378"), c("#FFD43B"), c("#8AB8FF")]
+        case "iron-core": return [c("#63E6FF"), c("#F2B533"), c("#FF5A5F")]
+        case "thunder-god": return [c("#9FD3FF"), c("#D0D8E4"), c("#FF5C4D")]
+        case "lions-courage": return [c("#F2C14E"), c("#FF5A5F"), c("#FFE9C2")]
+        case "serpents-cunning": return [c("#3DDC97"), c("#C9D1D9"), c("#8BE0B8")]
+        case "eagles-wit": return [c("#5B8CFF"), c("#D29A5A"), c("#A9C1FF")]
+        case "badgers-loyalty": return [c("#F0C419"), c("#FFE38A"), c("#C9C9C9")]
+        case "frost-wolf": return [c("#B8D4E8"), c("#E8F1F7"), c("#7FA6C4")]
+        case "golden-lion": return [c("#F3C14B"), c("#FF5A5F"), c("#FFE9A8")]
+        case "dragonfire": return [c("#FF5A36"), c("#FFC53D"), c("#C9C9C9")]
+        case "storm-stag": return [c("#F4D03F"), c("#FFF1A8"), c("#B7B7B7")]
+        case "kraken-tide": return [c("#D4AF37"), c("#3FB8B0"), c("#9FE3D9")]
+        case "rose-garden": return [c("#E6C35C"), c("#5FCB7A"), c("#FF7A9C")]
+        case "desert-sun": return [c("#FFB03B"), c("#FF6A3D"), c("#FFE0A0")]
+        case "river-trout": return [c("#FF8A94"), c("#8FB2FF"), c("#C9D1D9")]
+        case "sky-falcon": return [c("#9CC3F0"), c("#EAF2FB"), c("#6FA4DE")]
+        default: return [accent, metal[0], rim]
+        }
+    }
+
+    /// Whether the island is drawn light right now (Appearance › Light, or System in light mode).
+    static var islandIsLight: Bool {
+        switch Preferences.shared.theme {
+        case .light: return true
+        case .dark: return false
+        case .system: return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+        }
+    }
+
+    /// The palette for the island as it's drawn: on a light island, deep versions of the same
+    /// hues, so figures keep 4.5:1 against the pale body (UI UX Pro Max `color-dark-mode`).
+    var dataPalette: [Color] { Skin.islandIsLight ? palette.map { $0.mixed(with: .black, 0.7) } : palette }
+
+    /// Lettering in the world's voice: a serif for the houses' heraldry, a wide, heavy face for
+    /// the heroes.
+    var fontDesign: Font.Design { collection == .heroes ? .default : .serif }
+    var fontWidth: Font.Width { collection == .heroes ? .expanded : .standard }
+
+    /// The body's gradient: near-black at the notch, the skin's tone below. Light appearance gets a
+    /// pale version so the island's dark text stays readable.
     func gradient(_ scheme: ColorScheme) -> LinearGradient {
-        let colors = scheme == .dark ? [top, bottom] : [top.mixed(with: .white, 0.82), bottom.mixed(with: .white, 0.74)]
+        let colors = scheme == .dark ? [top, deep] : [deep.mixed(with: .white, 0.9), deep.mixed(with: .white, 0.8)]
         return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
     }
 
     private static func c(_ hex: String) -> Color { Color(hex: hex) }
+    static let goldMetal = [c("#FFE9A8"), c("#E2B04A"), c("#9A6A1C")]
+    static let silverMetal = [c("#FFFFFF"), c("#C9D1D9"), c("#7D8894")]
+    static let bronzeMetal = [c("#F6D2A8"), c("#C08A4E"), c("#6E4524")]
 
     static let all: [Skin] = [
         // Heroes
-        Skin(id: "web-slinger", name: "Web Slinger", collection: .heroes, top: c("#B3121F"), bottom: c("#1B2F8F"),
-             rim: c("#FF4655"), accent: c("#FF3B48"), pattern: .web, symbol: "network"),
-        Skin(id: "night-guardian", name: "Night Guardian", collection: .heroes, top: c("#24262B"), bottom: c("#07080A"),
-             rim: c("#F5C518"), accent: c("#F5C518"), pattern: .gothic, symbol: "moon.stars.fill"),
-        Skin(id: "sky-hero", name: "Sky Hero", collection: .heroes, top: c("#1E4FD8"), bottom: c("#0B2266"),
-             rim: c("#FFD43B"), accent: c("#E8262E"), pattern: .rays, symbol: "sun.max.fill"),
-        Skin(id: "iron-core", name: "Iron Core", collection: .heroes, top: c("#9E1B1B"), bottom: c("#3A0A0A"),
-             rim: c("#F2B533"), accent: c("#63E6FF"), pattern: .hexes, symbol: "circle.circle.fill"),
-        Skin(id: "thunder-god", name: "Thunder God", collection: .heroes, top: c("#2E3D57"), bottom: c("#121A28"),
-             rim: c("#9FD3FF"), accent: c("#C0392B"), pattern: .lightning, symbol: "bolt.fill"),
+        Skin(id: "web-slinger", name: "Web Slinger", collection: .heroes, deep: c("#3A0A12"),
+             metal: [c("#FF8A92"), c("#E0303E"), c("#7A0A12")], accent: c("#FF3B48"), motif: .web, texture: .plain, emblem: nil),
+        Skin(id: "night-guardian", name: "Night Guardian", collection: .heroes, deep: c("#14161B"),
+             metal: [c("#FFE9A0"), c("#D9A91A"), c("#7A5A08")], accent: c("#F5C518"), motif: .noirCity, texture: .plain, emblem: nil),
+        Skin(id: "sky-hero", name: "Sky Hero", collection: .heroes, deep: c("#0C1E57"),
+             metal: [c("#FFF1A8"), c("#F2C230"), c("#9C7408")], accent: c("#E8262E"), motif: .cape, texture: .plain, emblem: nil),
+        Skin(id: "iron-core", name: "Iron Core", collection: .heroes, deep: c("#320709"),
+             metal: goldMetal, accent: c("#63E6FF"), motif: .armour, texture: .plain, emblem: nil),
+        Skin(id: "thunder-god", name: "Thunder God", collection: .heroes, deep: c("#161D2B"),
+             metal: silverMetal, accent: c("#9FD3FF"), motif: .storm, texture: .plain, emblem: nil),
 
-        // Wizarding (the four houses' colours, by their animals)
-        Skin(id: "lions-courage", name: "Lion's Courage", collection: .wizarding, top: c("#7A0E16"), bottom: c("#3B0509"),
-             rim: c("#E8B34B"), accent: c("#E8B34B"), pattern: .sparkles, symbol: "shield.lefthalf.filled"),
-        Skin(id: "serpents-cunning", name: "Serpent's Cunning", collection: .wizarding, top: c("#0F4D33"), bottom: c("#052216"),
-             rim: c("#C9D1D6"), accent: c("#9FB8AD"), pattern: .scales, symbol: "drop.fill"),
-        Skin(id: "eagles-wit", name: "Eagle's Wit", collection: .wizarding, top: c("#1A2D63"), bottom: c("#0B1430"),
-             rim: c("#C08A4E"), accent: c("#C08A4E"), pattern: .sparkles, symbol: "sparkles"),
-        Skin(id: "badgers-loyalty", name: "Badger's Loyalty", collection: .wizarding, top: c("#3A3218"), bottom: c("#121007"),
-             rim: c("#F0C419"), accent: c("#F0C419"), pattern: .sparkles, symbol: "leaf.fill"),
+        // Wizarding: the four houses' colours and animals
+        Skin(id: "lions-courage", name: "Lion's Courage", collection: .wizarding, deep: c("#3E070C"),
+             metal: goldMetal, accent: c("#E8B34B"), motif: .scarf(c("#8A0E18"), c("#E2B04A")), texture: .plain, emblem: .lion),
+        Skin(id: "serpents-cunning", name: "Serpent's Cunning", collection: .wizarding, deep: c("#082D1E"),
+             metal: silverMetal, accent: c("#9FD4BC"), motif: .scarf(c("#0F5A3A"), c("#C3CBD2")), texture: .plain, emblem: .serpent),
+        Skin(id: "eagles-wit", name: "Eagle's Wit", collection: .wizarding, deep: c("#0E1B42"),
+             metal: bronzeMetal, accent: c("#D29A5A"), motif: .scarf(c("#1E3576"), c("#B07A47")), texture: .plain, emblem: .eagle),
+        Skin(id: "badgers-loyalty", name: "Badger's Loyalty", collection: .wizarding, deep: c("#2A2209"),
+             metal: goldMetal, accent: c("#F0C419"), motif: .scarf(c("#111111"), c("#F0C419")), texture: .plain, emblem: .badger),
 
-        // Great Houses (colours and creatures; no sigils)
-        Skin(id: "frost-wolf", name: "Frost Wolf", collection: .houses, top: c("#4A5560"), bottom: c("#1A2027"),
-             rim: c("#DDE8F0"), accent: c("#B8D4E8"), pattern: .frost, symbol: "snowflake"),
-        Skin(id: "golden-lion", name: "Golden Lion", collection: .houses, top: c("#8E1218"), bottom: c("#40070A"),
-             rim: c("#F3C14B"), accent: c("#F3C14B"), pattern: .crowns, symbol: "crown.fill"),
-        Skin(id: "dragonfire", name: "Dragonfire", collection: .houses, top: c("#1C0F0F"), bottom: c("#050303"),
-             rim: c("#E2331C"), accent: c("#FF5A36"), pattern: .embers, symbol: "flame.fill"),
-        Skin(id: "storm-stag", name: "Storm Stag", collection: .houses, top: c("#3E3410"), bottom: c("#100D05"),
-             rim: c("#F4D03F"), accent: c("#F4D03F"), pattern: .lightning, symbol: "cloud.bolt.fill"),
-        Skin(id: "kraken-tide", name: "Kraken Tide", collection: .houses, top: c("#14373C"), bottom: c("#061517"),
-             rim: c("#C9A227"), accent: c("#C9A227"), pattern: .waves, symbol: "water.waves"),
-        Skin(id: "rose-garden", name: "Rose Garden", collection: .houses, top: c("#1F5130"), bottom: c("#0B2112"),
-             rim: c("#E6C35C"), accent: c("#E6C35C"), pattern: .petals, symbol: "camera.macro"),
-        Skin(id: "desert-sun", name: "Desert Sun", collection: .houses, top: c("#B9461C"), bottom: c("#5A1C0A"),
-             rim: c("#FFB03B"), accent: c("#FFB03B"), pattern: .rays, symbol: "sun.horizon.fill"),
-        Skin(id: "river-trout", name: "River Trout", collection: .houses, top: c("#1D3F7A"), bottom: c("#4A1018"),
-             rim: c("#B8C7E0"), accent: c("#D23A47"), pattern: .waves, symbol: "fish.fill"),
-        Skin(id: "sky-falcon", name: "Sky Falcon", collection: .houses, top: c("#2F5D9E"), bottom: c("#13294F"),
-             rim: c("#E9F1FA"), accent: c("#9CC3F0"), pattern: .feathers, symbol: "bird.fill"),
+        // Great Houses: colours and creatures, our own crests
+        Skin(id: "frost-wolf", name: "Frost Wolf", collection: .houses, deep: c("#1D242C"),
+             metal: silverMetal, accent: c("#B8D4E8"), motif: .engraved, texture: .frost, emblem: .wolf),
+        Skin(id: "golden-lion", name: "Golden Lion", collection: .houses, deep: c("#3A080C"),
+             metal: goldMetal, accent: c("#F3C14B"), motif: .engraved, texture: .plain, emblem: .lion),
+        Skin(id: "dragonfire", name: "Dragonfire", collection: .houses, deep: c("#1C0706"),
+             metal: [c("#FFB07A"), c("#D2391E"), c("#5A0F08")], accent: c("#FF5A36"), motif: .engraved, texture: .embers, emblem: .dragon),
+        Skin(id: "storm-stag", name: "Storm Stag", collection: .houses, deep: c("#272007"),
+             metal: goldMetal, accent: c("#F4D03F"), motif: .engraved, texture: .plain, emblem: .stag),
+        Skin(id: "kraken-tide", name: "Kraken Tide", collection: .houses, deep: c("#0A2224"),
+             metal: [c("#F0D888"), c("#B8962E"), c("#5A4612")], accent: c("#D4AF37"), motif: .engraved, texture: .waves, emblem: .kraken),
+        Skin(id: "rose-garden", name: "Rose Garden", collection: .houses, deep: c("#0E2A16"),
+             metal: goldMetal, accent: c("#E6C35C"), motif: .engraved, texture: .petals, emblem: .rose),
+        Skin(id: "desert-sun", name: "Desert Sun", collection: .houses, deep: c("#3A1407"),
+             metal: [c("#FFE0A0"), c("#E8862E"), c("#7A3410")], accent: c("#FFB03B"), motif: .engraved, texture: .plain, emblem: .sunSpear),
+        Skin(id: "river-trout", name: "River Trout", collection: .houses, deep: c("#13244A"),
+             metal: silverMetal, accent: c("#E05563"), motif: .engraved, texture: .waves, emblem: .trout),
+        Skin(id: "sky-falcon", name: "Sky Falcon", collection: .houses, deep: c("#152C4F"),
+             metal: silverMetal, accent: c("#9CC3F0"), motif: .engraved, texture: .feathers, emblem: .falcon),
     ]
 }
 
@@ -238,7 +332,7 @@ extension EnvironmentValues {
 struct SkinPicker: View {
     @EnvironmentObject var prefs: Preferences
     @Environment(\.colorScheme) private var scheme
-    private let columns = [GridItem(.adaptive(minimum: 104), spacing: 10)]
+    private let columns = [GridItem(.adaptive(minimum: 92), spacing: 8)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -263,25 +357,18 @@ struct SkinPicker: View {
             withAnimation(.island) { prefs.skinID = skin?.id ?? "" }
         } label: {
             VStack(spacing: 6) {
-                ZStack {
-                    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    if let skin {
-                        shape.fill(skin.gradient(scheme))
-                        SkinPatternView(pattern: skin.pattern, ink: scheme == .dark ? skin.rim : skin.bottom).clipShape(shape)
-                        shape.strokeBorder(skin.rim.opacity(0.7), lineWidth: 1)
-                        Image(systemName: skin.symbol).font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(scheme == .dark ? skin.rim : skin.bottom)
-                    } else {
-                        shape.fill(Color.primary.opacity(0.06))
-                        shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
-                        Image(systemName: "nosign").foregroundStyle(.secondary)
-                    }
+                if let skin {
+                    SkinArtIcon(skin: skin, size: 64)
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06))
+                        .overlay(Image(systemName: "nosign").foregroundStyle(.secondary))
+                        .frame(width: 52, height: 52).frame(width: 64, height: 64)
                 }
-                .frame(height: 46)
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2).padding(-3))
                 Text(skin?.name ?? "None").font(.caption).lineLimit(1).foregroundStyle(selected ? .primary : .secondary)
             }
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? Color.accentColor.opacity(0.15) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(skin.map { "\($0.name) skin" } ?? "No skin")
@@ -289,47 +376,200 @@ struct SkinPicker: View {
     }
 }
 
-/// A skin's icon: Perch's mark (a squircle with the notch pill) in the skin's colours, pattern
-/// and rim, with its motif below the pill. Drawn on Apple's icon grid at any size.
-struct SkinIcon: View {
+/// A skin on the island (see `Skin`). Layers, quietest first: the body (unless the material
+/// draws its own), the motif along the lower edge and a faint emblem once the island is open,
+/// then the metal rim and the signature hairline that show at every size.
+struct SkinSurface<S: Shape>: View {
     let skin: Skin
-    var size: CGFloat = 64
+    let shape: S
+    /// False when the material (Liquid Glass) already paints the body.
+    var drawBody = true
+    /// Clear: only the rim and hairline.
+    var minimal = false
+    var raised = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let body = size * 824 / 1024
-        let radius = body * 185 / 824
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        ZStack {
-            shape.fill(LinearGradient(colors: [skin.top.mixed(with: .white, 0.08), skin.bottom], startPoint: .top, endPoint: .bottom))
-            SkinPatternView(pattern: skin.pattern, ink: skin.rim)
-                .frame(width: body * 1.6, height: body * 1.6)   // drawn larger, so marks stay fine at icon size
-                .scaleEffect(1 / 1.6)
-                .frame(width: body, height: body)
-                .clipShape(shape)
-            shape.strokeBorder(LinearGradient(colors: [skin.rim.opacity(0.9), skin.rim.opacity(0.2)], startPoint: .top, endPoint: .bottom),
-                               lineWidth: max(1, body * 0.012))
-            VStack(spacing: body * 0.1) {
-                Capsule().fill(Color.white.opacity(0.92))
-                    .frame(width: body * 0.48, height: body * 0.148)
-                    .shadow(color: skin.rim.opacity(0.6), radius: body * 0.03)
-                Image(systemName: skin.symbol)
-                    .font(.system(size: body * 0.3, weight: .semibold))
-                    .foregroundStyle(skin.rim)
-                    .shadow(color: skin.rim.opacity(0.5), radius: body * 0.04)
+        GeometryReader { geo in
+            let size = geo.size
+            let open = size.height >= 60 && !minimal
+            ZStack {
+                if drawBody { shape.fill(skin.gradient(scheme)) }
+                if open {
+                    motif(size).clipShape(shape)
+                    if size.height >= 120, let emblem = skin.emblem { watermark(emblem, size).clipShape(shape) }
+                }
+                hairline(size).clipShape(shape)
             }
-            .offset(y: -body * 0.02)
+            .overlay(rim)
         }
-        .frame(width: body, height: body)
-        .shadow(color: .black.opacity(0.3), radius: size * 0.012, y: size * 0.012)
-        .frame(width: size, height: size)
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    /// The icon as an image, for the app icon and for export.
-    @MainActor
-    func image(pixels: CGFloat) -> NSImage? {
-        let renderer = ImageRenderer(content: SkinIcon(skin: skin, size: pixels))
-        renderer.scale = 1
-        return renderer.nsImage
+    private var ink: Color { scheme == .dark ? skin.metal[1] : skin.deep }
+
+    /// The rim: the skin's metal along the sides and bottom, fading out toward the camera so the
+    /// island still merges with the notch.
+    private var rim: some View {
+        shape.stroke(LinearGradient(stops: [.init(color: skin.metal[1].opacity(0), location: 0),
+                                            .init(color: skin.metal[1].opacity(raised ? 0.75 : 0.55), location: 0.45),
+                                            .init(color: skin.metal[0].opacity(raised ? 0.9 : 0.7), location: 1)],
+                                    startPoint: .top, endPoint: .bottom),
+                     lineWidth: raised ? 1.2 : 1)
+    }
+
+    /// The signature along the very bottom edge: scarf colours, the house metal, or the hero's accent.
+    private func hairline(_ size: CGSize) -> some View {
+        Canvas { ctx, size in
+            let y = size.height - 2.2, h: CGFloat = 1.6
+            let rect = CGRect(x: 0, y: y, width: size.width, height: h)
+            switch skin.motif {
+            case .scarf(let a, let b):
+                var x: CGFloat = 0, i = 0
+                while x < size.width {
+                    ctx.fill(Path(CGRect(x: x, y: y, width: 7, height: h)), with: .color(i % 2 == 0 ? a : b))
+                    x += 7; i += 1
+                }
+            case .engraved:
+                ctx.fill(Path(rect), with: .linearGradient(Gradient(colors: skin.metal), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            default:
+                ctx.fill(Path(rect), with: .color(skin.accent.opacity(0.9)))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    /// The emblem, large and faint, cropped by the leading edge, away from the footer controls.
+    private func watermark(_ emblem: Emblem, _ size: CGSize) -> some View {
+        let side = size.height * 0.95
+        return emblem.path(in: CGRect(x: -side * 0.22, y: size.height - side * 0.92, width: side, height: side))
+            .fill(LinearGradient(colors: scheme == .dark ? skin.metal : [skin.deep, skin.deep], startPoint: .top, endPoint: .bottom))
+            .opacity(scheme == .dark ? 0.10 : 0.08)
+    }
+
+    /// The world's motif, along the lower edge.
+    private func motif(_ size: CGSize) -> some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            let band = min(44, h * 0.24)
+            switch skin.motif {
+            case .scarf(let a, let b):
+                // A scarf's hem: horizontal bands, wide in the house colour, thin in its metal.
+                let bands: [(CGFloat, Color)] = [(2, b), (5, a), (2, b), (2, a), (2, b)]
+                var y = h - 15
+                for (height, colour) in bands {
+                    ctx.fill(Path(CGRect(x: 0, y: y, width: w, height: height)), with: .color(colour.opacity(scheme == .dark ? 0.85 : 0.6)))
+                    y += height
+                }
+            case .engraved:
+                // A double engraved line with lozenges between, inset from the bottom edge.
+                let y1 = h - 13, y2 = h - 7
+                for y in [y1, y2] { ctx.fill(Path(CGRect(x: 0, y: y, width: w, height: 0.8)), with: .color(ink.opacity(0.45))) }
+                var x: CGFloat = 10
+                while x < w {
+                    var d = Path()
+                    let my = (y1 + y2) / 2
+                    d.move(to: CGPoint(x: x, y: my - 2.4)); d.addLine(to: CGPoint(x: x + 2.4, y: my))
+                    d.addLine(to: CGPoint(x: x, y: my + 2.4)); d.addLine(to: CGPoint(x: x - 2.4, y: my)); d.closeSubpath()
+                    ctx.fill(d, with: .color(ink.opacity(0.5)))
+                    x += 18
+                }
+                // Brushed grain over the whole body, barely there.
+                for i in 0..<90 {
+                    let y = SkinPatternView.noise(i, 41) * h
+                    ctx.fill(Path(CGRect(x: 0, y: y, width: w, height: 0.5)), with: .color(.white.opacity(scheme == .dark ? 0.018 : 0.03)))
+                }
+            case .web:
+                // Threads from the lower trailing corner, fading toward the middle.
+                let o = CGPoint(x: w + 6, y: h + 6)
+                var web = Path()
+                for i in 0...9 {
+                    let a = Double.pi + Double.pi / 2 * Double(i) / 9
+                    web.move(to: o); web.addLine(to: CGPoint(x: o.x + cos(a) * w * 0.34, y: o.y + sin(a) * w * 0.34))
+                }
+                for r in stride(from: 22.0, through: Double(w) * 0.30, by: 20) {
+                    for i in 0..<9 {
+                        let a0 = Double.pi + Double.pi / 2 * Double(i) / 9, a1 = Double.pi + Double.pi / 2 * Double(i + 1) / 9
+                        let p0 = CGPoint(x: o.x + cos(a0) * r, y: o.y + sin(a0) * r), p1 = CGPoint(x: o.x + cos(a1) * r, y: o.y + sin(a1) * r)
+                        let mid = CGPoint(x: (p0.x + p1.x) / 2 + (o.x - (p0.x + p1.x) / 2) * 0.08, y: (p0.y + p1.y) / 2 + (o.y - (p0.y + p1.y) / 2) * 0.08)
+                        web.move(to: p0); web.addQuadCurve(to: p1, control: mid)
+                    }
+                }
+                ctx.stroke(web, with: .radialGradient(Gradient(colors: [skin.accent.opacity(0.38), skin.accent.opacity(0)]),
+                                                       center: o, startRadius: 0, endRadius: w * 0.32), lineWidth: 0.7)
+            case .noirCity:
+                // Rain, a searchlight from the trailing side, a gothic skyline along the bottom.
+                for i in 0..<60 {
+                    let x = SkinPatternView.noise(i, 51) * w, y = SkinPatternView.noise(i, 52) * h
+                    var l = Path(); l.move(to: CGPoint(x: x, y: y)); l.addLine(to: CGPoint(x: x - 3, y: y + 9))
+                    ctx.stroke(l, with: .color(.white.opacity(0.06)), lineWidth: 0.7)
+                }
+                var beam = Path()
+                beam.move(to: CGPoint(x: w - 60, y: h)); beam.addLine(to: CGPoint(x: w - 48, y: h))
+                beam.addLine(to: CGPoint(x: w - 140, y: 0)); beam.addLine(to: CGPoint(x: w - 230, y: 0)); beam.closeSubpath()
+                ctx.fill(beam, with: .linearGradient(Gradient(colors: [skin.accent.opacity(0.0), skin.accent.opacity(0.10)]),
+                                                     startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: h)))
+                var city = Path()
+                var x: CGFloat = 0, i = 0
+                while x < w {
+                    let tw = 16 + SkinPatternView.noise(i, 53) * 22, th = 8 + SkinPatternView.noise(i, 54) * 16
+                    city.move(to: CGPoint(x: x, y: h)); city.addLine(to: CGPoint(x: x, y: h - th))
+                    city.addLine(to: CGPoint(x: x + tw / 2, y: h - th - 6)); city.addLine(to: CGPoint(x: x + tw, y: h - th))
+                    city.addLine(to: CGPoint(x: x + tw, y: h)); city.closeSubpath()
+                    x += tw + 2; i += 1
+                }
+                ctx.fill(city, with: .color(.black.opacity(0.75)))
+            case .cape:
+                // A red cape sweeping down the trailing side; a sunrise glow low in the middle.
+                ctx.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)),
+                         with: .radialGradient(Gradient(colors: [Color(hex: "#FFD43B").opacity(0.22), .clear]),
+                                               center: CGPoint(x: w / 2, y: h), startRadius: 0, endRadius: w * 0.3))
+                var cape = Path()
+                cape.move(to: CGPoint(x: w - 10, y: 0))
+                cape.addQuadCurve(to: CGPoint(x: w - 34, y: h), control: CGPoint(x: w - 6, y: h * 0.6))
+                cape.addLine(to: CGPoint(x: w, y: h)); cape.addLine(to: CGPoint(x: w, y: 0)); cape.closeSubpath()
+                ctx.fill(cape, with: .linearGradient(Gradient(colors: [Color(hex: "#C8161F").opacity(0.1), Color(hex: "#C8161F").opacity(0.75)]),
+                                                     startPoint: CGPoint(x: w, y: 0), endPoint: CGPoint(x: w, y: h)))
+            case .armour:
+                // Panel seams in gold along the bottom band; a small reactor in the top-leading
+                // corner, which the camera row keeps free on every page.
+                var seams = Path()
+                let y0 = h - 14
+                seams.move(to: CGPoint(x: 0, y: y0 + 4)); seams.addLine(to: CGPoint(x: w * 0.3, y: y0))
+                seams.addLine(to: CGPoint(x: w * 0.7, y: y0)); seams.addLine(to: CGPoint(x: w, y: y0 + 4))
+                seams.move(to: CGPoint(x: w * 0.3, y: y0)); seams.addLine(to: CGPoint(x: w * 0.27, y: h))
+                seams.move(to: CGPoint(x: w * 0.7, y: y0)); seams.addLine(to: CGPoint(x: w * 0.73, y: h))
+                ctx.stroke(seams, with: .color(skin.metal[1].opacity(0.45)), lineWidth: 0.9)
+                let c = CGPoint(x: 22, y: 20)
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 18, y: c.y - 18, width: 36, height: 36)),
+                         with: .radialGradient(Gradient(colors: [skin.accent.opacity(0.4), .clear]), center: c, startRadius: 0, endRadius: 18))
+                for r in [4.0, 7.5] { ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(skin.accent.opacity(0.85)), lineWidth: 1) }
+            case .storm:
+                for i in 0..<10 {
+                    let x = i < 5 ? SkinPatternView.noise(i, 61) * w * 0.3 : w - SkinPatternView.noise(i, 62) * w * 0.3
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - 40, y: -18 + SkinPatternView.noise(i, 63) * 14, width: 80, height: 36)),
+                             with: .color(.white.opacity(0.05)))
+                }
+                var bolt = Path()
+                let pts: [(CGFloat, CGFloat)] = [(30, 4), (20, 18), (27, 19), (16, 36)]
+                bolt.move(to: CGPoint(x: pts[0].0, y: pts[0].1)); pts.dropFirst().forEach { bolt.addLine(to: CGPoint(x: $0.0, y: $0.1)) }
+                ctx.stroke(bolt, with: .color(skin.accent.opacity(0.25)), lineWidth: 4)
+                ctx.stroke(bolt, with: .color(skin.accent.opacity(0.85)), lineWidth: 1.1)
+                var crackle = Path()
+                var x: CGFloat = 0
+                crackle.move(to: CGPoint(x: 0, y: h - 7))
+                while x < w { x += 9; crackle.addLine(to: CGPoint(x: x, y: h - 7 + (SkinPatternView.noise(Int(x), 64) - 0.5) * 6)) }
+                ctx.stroke(crackle, with: .color(skin.accent.opacity(0.35)), lineWidth: 0.8)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if skin.texture != .plain {
+                SkinPatternView(pattern: skin.texture, ink: ink)
+                    .frame(height: min(44, size.height * 0.24))
+                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 }

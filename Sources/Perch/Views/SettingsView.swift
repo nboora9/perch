@@ -220,7 +220,7 @@ struct SettingsView: View {
         Section {
             HStack(spacing: 14) {
                 if let skin = Skin.find(prefs.skinID) {
-                    SkinIcon(skin: skin, size: 66).frame(width: 54, height: 54)
+                    SkinArtIcon(skin: skin, size: 66).frame(width: 54, height: 54)
                 } else {
                     ZStack {
                         RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black).frame(width: 54, height: 54)
@@ -1346,6 +1346,8 @@ private struct AppearancePreview: View {
             .frame(width: 300, height: 44)
             .islandTheme(prefs.theme)
             .environment(\.islandAccent, Skin.find(prefs.skinID)?.accent ?? .blue)
+            .fontDesign(Skin.find(prefs.skinID)?.fontDesign ?? .rounded)
+            .fontWidth(Skin.find(prefs.skinID)?.fontWidth ?? .standard)
         }
         .clipped()
         .animation(.island, value: prefs.background)

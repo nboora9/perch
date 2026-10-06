@@ -53,12 +53,12 @@ struct PartView: View {
         case .title:
             let title = media.now.title.isEmpty ? "Not playing" : media.now.title
             if interactive {
-                MarqueeText(text: title, font: .system(size: 11, weight: .semibold, design: .rounded))
+                MarqueeText(text: title, font: .system(size: 11, weight: .semibold))
                     .frame(height: 14)
             } else {
                 // Editor previews stay still: a drag handle shouldn't be scrolling.
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: PartPlugin.info(for: part, customs: prefs.customWidgets).width, alignment: .leading)
@@ -79,7 +79,7 @@ struct PartView: View {
         case .clock:
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Text(time.now, format: Date.FormatStyle(date: .omitted, time: .shortened, timeZone: time.timeZone))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .lineLimit(1)
@@ -93,13 +93,13 @@ struct PartView: View {
                     Text(time.now, format: Date.FormatStyle(timeZone: time.timeZone).day().month(.abbreviated))
                         .foregroundStyle(.primary.opacity(0.85))
                 }
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
             }
         case .battery:
             HStack(spacing: 4) {
                 Text(power.hasBattery ? "\(power.percentage)%" : "AC")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 BatteryGlyph(level: Double(power.percentage) / 100, charging: power.isCharging, width: 22)

@@ -48,7 +48,7 @@ struct NotchShape: Shape {
 /// Shared look for everything drawn inside the island.
 extension View {
     func islandLabel(_ weight: Font.Weight = .medium, size: CGFloat = 12) -> some View {
-        self.font(.system(size: size, weight: weight, design: .rounded))
+        self.font(.system(size: size, weight: weight))
     }
 }
 

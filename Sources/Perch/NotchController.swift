@@ -1435,9 +1435,33 @@ final class NotchController: NSObject {
             let dir = URL(fileURLWithPath: String(command.dropFirst(13)))
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             for skin in Skin.all {
-                if let image = MainActor.assumeIsolated({ SkinIcon(skin: skin).image(pixels: 1024) }), let tiff = image.tiffRepresentation,
+                if let image = MainActor.assumeIsolated({ SkinArtIcon(skin: skin).image(pixels: 1024) }), let tiff = image.tiffRepresentation,
                    let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
                     try? png.write(to: dir.appendingPathComponent("\(skin.id).png"))
+                }
+            }
+        } else if command.hasPrefix("emblems:") {
+            // Every emblem, gold on black, for judging the set side by side.
+            let dir = URL(fileURLWithPath: String(command.dropFirst(8)))
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for e in Emblem.allCases {
+                let image = MainActor.assumeIsolated { () -> NSImage? in
+                    let v = EmblemView(emblem: e, metal: gold, cut: .black).padding(24).frame(width: 300, height: 300).background(Color(white: 0.08))
+                    let r = ImageRenderer(content: v); r.scale = 1; return r.nsImage
+                }
+                if let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: dir.appendingPathComponent("\(e.rawValue).png"))
+                }
+            }
+        } else if command.hasPrefix("artproof:") {
+            let dir = URL(fileURLWithPath: String(command.dropFirst(9)))
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for id in ["lions-courage", "frost-wolf", "night-guardian"] {
+                let image = MainActor.assumeIsolated { () -> NSImage? in
+                    guard let skin = Skin.find(id) else { return nil }; let r = ImageRenderer(content: SkinArtIcon(skin: skin, size: 1024)); r.scale = 1; return r.nsImage
+                }
+                if let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: dir.appendingPathComponent("\(id).png"))
                 }
             }
         } else if command.hasPrefix("skin:") {

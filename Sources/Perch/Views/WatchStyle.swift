@@ -3,9 +3,10 @@ import SwiftUI
 /// Apple Watch's visual language, brought to the notch: Activity-style rings, circular
 /// complications, and a Smart Stack that floats whatever matters right now to the top.
 enum WatchColors {
-    static let move = Color(red: 0.98, green: 0.07, blue: 0.31)      // Activity red
-    static let exercise = Color(red: 0.65, green: 1.0, blue: 0.0)    // Activity green
-    static let stand = Color(red: 0.0, green: 0.94, blue: 1.0)       // Activity cyan
+    // Activity's red, green and cyan; a skin's own three colours when one is on.
+    static var move: Color { Skin.current?.dataPalette[0] ?? Color(red: 0.98, green: 0.07, blue: 0.31) }
+    static var exercise: Color { Skin.current?.dataPalette[1] ?? Color(red: 0.65, green: 1.0, blue: 0.0) }
+    static var stand: Color { Skin.current?.dataPalette[2] ?? Color(red: 0.0, green: 0.94, blue: 1.0) }
 }
 
 /// The three numbers behind Mac Rings.
@@ -105,7 +106,7 @@ struct CircularComplication: View {
                     .foregroundStyle(tint)
                     .offset(y: -d * 0.04)
                 Text(label)
-                    .font(.system(size: d * 0.2, weight: .bold, design: .rounded))
+                    .font(.system(size: d * 0.2, weight: .bold))
                     .monospacedDigit()
                     .minimumScaleFactor(0.5)
                     .offset(y: d * 0.4)
@@ -148,10 +149,10 @@ struct RingsTile: View {
 
     private func stat(_ title: String, _ value: String, _ unit: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 8, weight: .bold, design: .rounded)).tracking(0.5).foregroundStyle(color)
+            Text(title).font(.system(size: 8, weight: .bold)).tracking(0.5).foregroundStyle(color)
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(value).font(.system(size: 16, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(color)
-                Text(unit).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(color.opacity(0.8))
+                Text(value).font(.system(size: 16, weight: .semibold)).monospacedDigit().foregroundStyle(color)
+                Text(unit).font(.system(size: 10, weight: .semibold)).foregroundStyle(color.opacity(0.8))
             }
         }
     }
@@ -271,8 +272,8 @@ struct SmartStackTile: View {
                 HStack(spacing: 8) {
                     TrackArtwork(size: 40, radius: 8)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(media.now.title).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
-                        Text(media.now.artist).font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
+                        Text(media.now.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(media.now.artist).font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
                     }
                 }
                 HStack(spacing: 18) {
@@ -288,8 +289,8 @@ struct SmartStackTile: View {
             if let e = calendar.events.first {
                 VStack(alignment: .leading, spacing: 4) {
                     header("calendar", "UP NEXT", IslandColors.red)
-                    Text(e.title).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(2)
-                    Text(e.start, style: .relative).font(.system(size: 11, weight: .medium, design: .rounded))
+                    Text(e.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                    Text(e.start, style: .relative).font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color(hex: e.colorHex))
                 }
             }
@@ -301,8 +302,8 @@ struct SmartStackTile: View {
                         HStack(spacing: 8) {
                             Image(nsImage: s.icon).resizable().frame(width: 34, height: 34)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(s.name).font(.system(size: 13, weight: .semibold, design: .rounded))
-                                Text("You usually open it around now").font(.system(size: 9, weight: .medium, design: .rounded))
+                                Text(s.name).font(.system(size: 13, weight: .semibold))
+                                Text("You usually open it around now").font(.system(size: 9, weight: .medium))
                                     .foregroundStyle(.primary.opacity(0.55))
                             }
                         }
@@ -317,8 +318,8 @@ struct SmartStackTile: View {
                     .frame(width: 58, height: 58)
                 VStack(alignment: .leading, spacing: 2) {
                     header("circle.circle", "MAC RINGS", WatchColors.move)
-                    Text(RingsTile.hm(v.screen * prefs.screenTimeGoal * 3600) + " screen").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(WatchColors.move)
-                    Text("\(Int(v.day * 100))% of the day").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(WatchColors.exercise)
+                    Text(RingsTile.hm(v.screen * prefs.screenTimeGoal * 3600) + " screen").font(.system(size: 11, weight: .semibold)).foregroundStyle(WatchColors.move)
+                    Text("\(Int(v.day * 100))% of the day").font(.system(size: 11, weight: .semibold)).foregroundStyle(WatchColors.exercise)
                 }
             }
         case .battery:
@@ -326,8 +327,8 @@ struct SmartStackTile: View {
                 BatteryRing(level: Double(power.percentage) / 100, charging: power.isCharging, diameter: 50)
                 VStack(alignment: .leading, spacing: 2) {
                     header("battery.75", "BATTERY", IslandColors.green)
-                    Text("\(power.percentage)%").font(.system(size: 20, weight: .semibold, design: .rounded))
-                    Text(power.isCharging ? "Charging" : "Low").font(.system(size: 10, weight: .semibold, design: .rounded))
+                    Text("\(power.percentage)%").font(.system(size: 20, weight: .semibold))
+                    Text(power.isCharging ? "Charging" : "Low").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(power.isCharging ? IslandColors.green : IslandColors.red)
                 }
             }
@@ -336,11 +337,11 @@ struct SmartStackTile: View {
                 VStack(alignment: .leading, spacing: 2) {
                     header("clock", time.timeZone.identifier.split(separator: "/").last.map(String.init)?.uppercased() ?? "TIME", .orange)
                     Text(time.now, format: Date.FormatStyle(date: .omitted, time: .shortened, timeZone: time.timeZone))
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .font(.system(size: 30, weight: .semibold))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                     Text(time.now, format: Date.FormatStyle(timeZone: time.timeZone).weekday(.wide).day().month())
-                        .font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(IslandColors.red)
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(IslandColors.red)
                 }
             }
         }
@@ -348,7 +349,7 @@ struct SmartStackTile: View {
 
     private func header(_ symbol: String, _ title: String, _ tint: Color) -> some View {
         Label(title, systemImage: symbol)
-            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .font(.system(size: 9, weight: .bold))
             .foregroundStyle(tint)
             .labelStyle(.titleAndIcon)
     }

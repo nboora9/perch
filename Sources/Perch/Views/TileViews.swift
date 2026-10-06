@@ -119,12 +119,12 @@ struct ClockTile: View {
                         .frame(width: 80, height: 80)
                         .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(cityName).font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+                        Text(cityName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Text(now, format: Date.FormatStyle(timeZone: time.timeZone).weekday(.abbreviated))
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(IslandColors.red)
                         Text(now, format: Date.FormatStyle(timeZone: time.timeZone).day().month(.abbreviated))
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: .semibold))
                         Text(TimeZone.gmtOffsetString(time.timeZone.secondsFromGMT(for: now)))
                             .islandLabel(.medium, size: 9).foregroundStyle(.primary.opacity(0.45))
                         Spacer(minLength: 0)
@@ -139,14 +139,14 @@ struct ClockTile: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         Text(cityName.uppercased())
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .font(.system(size: 9, weight: .bold))
                             .tracking(0.6)
                             .foregroundStyle(.primary.opacity(0.5))
                         Spacer(minLength: 0)
                     }
                     weekdayLine(now)
                     Text(now, format: Date.FormatStyle(date: .omitted, time: prefs.showSeconds ? .standard : .shortened, timeZone: time.timeZone))
-                        .font(.system(size: prefs.showSeconds ? 30 : 38, weight: .semibold, design: .rounded))
+                        .font(.system(size: prefs.showSeconds ? 30 : 38, weight: .semibold))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .lineLimit(1)
@@ -176,7 +176,7 @@ struct ClockTile: View {
             Text(now, format: Date.FormatStyle(timeZone: time.timeZone).day().month(.wide))
                 .foregroundStyle(.primary.opacity(0.8))
         }
-        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .font(.system(size: 12, weight: .semibold))
         .lineLimit(1)
     }
 
@@ -240,11 +240,11 @@ struct BatteryTile: View {
             BatteryRing(level: Double(power.percentage) / 100, charging: power.isCharging,
                         diameter: min(max((tileSize?.height ?? 132) - 70, 40), 120))
             Text(power.hasBattery ? "\(power.percentage)%" : "AC")
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .font(.system(size: 20, weight: .semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
             Text(power.isCharging ? "Charging" : (power.hasBattery ? "On Battery" : "Power Adapter"))
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(power.isCharging ? IslandColors.green : .primary.opacity(0.5))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -293,7 +293,7 @@ private struct WorldClockBody: View {
             let now = time.now
             VStack(alignment: .leading, spacing: 3) {
                 Text(now, format: Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                    .font(.system(size: 24, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                 Text(now, format: Date.FormatStyle(timeZone: zone).weekday(.abbreviated).day().month(.abbreviated))
@@ -324,7 +324,7 @@ private struct CountdownBody: View {
             let remaining = target.timeIntervalSince(time.now)
             VStack(alignment: .leading, spacing: 3) {
                 Text(remaining > 0 ? Self.format(remaining) : "Done")
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                    .font(.system(size: 22, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -492,7 +492,7 @@ struct StandByFace: View {
             Text(minute).foregroundStyle(LinearGradient(colors: [Color(red: 0.45, green: 0.78, blue: 1), Color(red: 0.62, green: 0.45, blue: 1)],
                                                         startPoint: .top, endPoint: .bottom))
         }
-        .font(.system(size: 64, weight: .black, design: .rounded))
+        .font(.system(size: 64, weight: .black))
         .monospacedDigit()
         .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
         .contentTransition(.numericText())
@@ -550,7 +550,7 @@ struct StandByFace: View {
                 Text(date, format: Date.FormatStyle(timeZone: timeZone).day().month(.abbreviated))
                     .foregroundStyle(tint.opacity(night ? 0.8 : 0.7))
             }
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .font(.system(size: 12, weight: .semibold))
             Text("\(hour):\(minute)")
                 .font(.system(size: 64, weight: .ultraLight))
                 .monospacedDigit()

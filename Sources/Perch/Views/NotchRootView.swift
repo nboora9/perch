@@ -95,6 +95,11 @@ struct NotchRootView: View {
         .frame(width: size.width, height: size.height)
         .islandTheme(prefs.theme)
         .environment(\.islandAccent, Skin.find(prefs.skinID)?.accent ?? .blue)
+        // A skin's lettering for everything on the island; SF Rounded without one.
+        .fontDesign(Skin.find(prefs.skinID)?.fontDesign ?? .rounded)
+        .fontWidth(Skin.find(prefs.skinID)?.fontWidth ?? .standard)
+        // Widgets read the skin's palette when they draw; a new skin redraws them all.
+        .id(prefs.skinID)
         .contentShape(Rectangle())
         .onHover { inside in
             state.log("hover \(inside) mode=\(state.mode)")
@@ -358,9 +363,9 @@ struct GlanceStrip: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { media.openPlayer() }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(media.now.title).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
+                        Text(media.now.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
                     }
                     Spacer(minLength: 6)
@@ -380,26 +385,26 @@ struct GlanceStrip: View {
                 HStack(spacing: 8) {
                     Capsule().fill(Color(hex: next.colorHex)).frame(width: 4, height: 26)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(next.title).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
-                        Text(next.start, style: .relative).font(.system(size: 10, weight: .medium, design: .rounded))
+                        Text(next.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(next.start, style: .relative).font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.primary.opacity(0.55))
                     }
                     Spacer()
-                    Text(next.start, style: .time).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(next.start, style: .time).font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 }
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     HStack(spacing: 10) {
                         CalendarIcon(date: time.now, timeZone: time.timeZone, size: 26)
                         Text(time.now, format: Date.FormatStyle(timeZone: time.timeZone).weekday(.wide).day().month(.wide))
-                            .font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
+                            .font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Spacer()
                         HStack(spacing: 4) {
-                            Text(power.hasBattery ? "\(power.percentage)%" : "AC").font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
+                            Text(power.hasBattery ? "\(power.percentage)%" : "AC").font(.system(size: 11, weight: .semibold)).monospacedDigit()
                             BatteryGlyph(level: Double(power.percentage) / 100, charging: power.isCharging, width: 22)
                         }
                         Text(time.now, format: Date.FormatStyle(date: .omitted, time: .shortened, timeZone: time.timeZone))
-                            .font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .font(.system(size: 13, weight: .semibold)).monospacedDigit()
                     }
                 }
             }

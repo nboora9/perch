@@ -15,7 +15,7 @@ struct VoiceView: View {
                     VoiceOrb(level: voice.level, active: voice.isListening, thinking: isThinking)
                         .frame(width: 22, height: 22)
                     Text(statusTitle)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.primary.opacity(0.9))
                         .lineLimit(1)
                 }
@@ -73,7 +73,7 @@ struct VoiceView: View {
         case .confirm(let summary, let detail):
             VStack(spacing: 6) {
                 Text(summary)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(detail)
@@ -94,7 +94,7 @@ struct VoiceView: View {
 
     private func line(_ text: String, dim: Bool) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .medium, design: .rounded))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.primary.opacity(dim ? 0.5 : 0.92))
             .lineLimit(1)
             .truncationMode(.head)
@@ -137,7 +137,7 @@ struct PillButtonStyle: ButtonStyle {
     let prominent: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(prominent ? AnyShapeStyle(.background) : AnyShapeStyle(Color.primary))
             .padding(.horizontal, 12).frame(height: 22)
             .background(Capsule().fill(prominent ? Color.primary : Color.primary.opacity(0.14)))

@@ -242,7 +242,7 @@ struct MiniBatteryRing: View {
                 Circle().stroke(tint.opacity(0.25), lineWidth: 2.4)
                 Circle().trim(from: 0, to: shown).stroke(tint, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Text(battery.label).font(.system(size: 7, weight: .bold, design: .rounded)).foregroundStyle(.primary.opacity(0.8))
+                Text(battery.label).font(.system(size: 7, weight: .bold)).foregroundStyle(.primary.opacity(0.8))
             }
             .frame(width: 18, height: 18)
             Text("\(battery.percent)").islandLabel(.semibold, size: 10).foregroundStyle(.primary).monospacedDigit()
