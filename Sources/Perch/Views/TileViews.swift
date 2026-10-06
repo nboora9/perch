@@ -401,7 +401,7 @@ private struct ScriptBody: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onAppear { runner.start(command: command, every: refresh) }
             .onDisappear { runner.stop() }
-            .onChange(of: command) { _ in runner.start(command: command, every: refresh) }
+            .onChange(of: command) { runner.start(command: command, every: refresh) }
     }
 }
 

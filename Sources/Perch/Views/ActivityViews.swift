@@ -206,13 +206,10 @@ struct TimerButtonPart: View {
 struct DeviceBatteriesPart: View {
     @EnvironmentObject var devices: DeviceBatteries
     @EnvironmentObject var power: PowerModel
-    @ObservedObject private var licence = LicenseStore.shared
-
     var body: some View {
         HStack(spacing: 8) {
             ring(symbol: "laptopcomputer", percent: power.percentage, charging: power.isCharging)
-            // Other devices' batteries are paid; the Mac's own stays free.
-            ForEach(licence.allows(.deviceBatteries) ? Array(devices.devices.prefix(3)) : []) { d in
+            ForEach(devices.devices.prefix(3)) { d in
                 ring(symbol: d.symbol, percent: d.batteries.map(\.percent).min() ?? 0, charging: false)
                     .help("\(d.name): " + d.batteries.map { ($0.label.isEmpty ? "" : $0.label + " ") + "\($0.percent)%" }.joined(separator: ", "))
             }
@@ -255,13 +252,13 @@ struct TrackArtwork: View {
         }
         .frame(width: size, height: size)
         .onAppear { shown = media.artwork; key = media.artworkKey }
-        .onChange(of: media.artworkKey) { newKey in
+        .onChange(of: media.artworkKey) { _, newKey in
             withAnimation(.spring(response: 0.62, dampingFraction: 0.52)) {
                 shown = media.artwork
                 key = newKey
             }
         }
-        .onChange(of: media.artwork) { image in
+        .onChange(of: media.artwork) { _, image in
             // A sharper copy of the same cover: swap it in quietly.
             if media.artworkKey == key, image != nil { shown = image }
         }

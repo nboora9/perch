@@ -54,7 +54,7 @@ struct VoiceView: View {
         case .idle: return ""
         case .listening: return "Listening"
         case .thinking: return "Thinking"
-        case .reply(_, let ok): return ok ? "Perch" : "Hmm"
+        case .reply(_, let ok): return ok ? "\(Brand.name)" : "Hmm"
         case .confirm: return "Allow this?"
         }
     }

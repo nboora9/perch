@@ -114,7 +114,7 @@ struct SettingsView: View {
             Form { detail }
                 .formStyle(.grouped)
                 .labelStyle(SettingsLabelStyle())
-                .navigationTitle(pane?.title ?? "Perch")
+                .navigationTitle(pane?.title ?? "\(Brand.name)")
         }
         .frame(minWidth: 720, minHeight: 560)
         .onAppear {
@@ -168,7 +168,7 @@ struct SettingsView: View {
                     Capsule().fill(Color.white.opacity(0.9)).frame(width: 26, height: 8).offset(y: -8)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Perch").font(.title2.bold())
+                    Text("\(Brand.name)").font(.title2.bold())
                     Text("Your notch, doing something useful.").foregroundStyle(.secondary)
                 }
             }
@@ -183,8 +183,8 @@ struct SettingsView: View {
                     Text(accessibilityGranted ? "Volume & brightness keys are on" : "Volume & brightness keys need Accessibility")
                         .font(.headline)
                     Text(accessibilityGranted
-                         ? "Perch draws its own HUD in the island when you press them."
-                         : "Turn Perch on in Privacy & Security › Accessibility. Perch notices the moment you do — no relaunch needed.")
+                         ? "\(Brand.name) draws its own HUD in the island when you press them."
+                         : "Turn \(Brand.name) on in Privacy & Security › Accessibility. \(Brand.name) notices the moment you do — no relaunch needed.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -199,7 +199,7 @@ struct SettingsView: View {
                     Label("Open Accessibility Settings", systemImage: "lock.open.fill")
                 }
                 .buttonStyle(.borderedProminent)
-                Text("If Perch is already listed and switched on but this still says off, it's a leftover from an older build: select it, click −, then come back and press the button again.")
+                Text("If \(Brand.name) is already listed and switched on but this still says off, it's a leftover from an older build: select it, click −, then come back and press the button again.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -226,10 +226,10 @@ struct SettingsView: View {
         } header: {
             Text("Updates")
         } footer: {
-            Footnote("Perch looks for a new version about once a day. Updates are signed; Perch installs only ones it can verify, using the same installer you used.")
+            Footnote("\(Brand.name) looks for a new version about once a day. Updates are signed; \(Brand.name) installs only ones it can verify, using the same installer you used.")
         }
         Section("Behaviour") {
-            Toggle("Start Perch at login", isOn: $prefs.launchAtLogin)
+            Toggle("Start \(Brand.name) at login", isOn: $prefs.launchAtLogin)
             Toggle("Show an island on screens without a notch", isOn: $prefs.virtualIslandOnAllScreens)
             Toggle("Haptic feedback", isOn: $prefs.hapticFeedback)
         }
@@ -237,23 +237,23 @@ struct SettingsView: View {
             HStack {
                 Button("Preview the Island", action: onPreview)
                 Spacer()
-                Button("Quit Perch", role: .destructive) { NSApp.terminate(nil) }
+                Button("Quit \(Brand.name)", role: .destructive) { NSApp.terminate(nil) }
             }
         }
     }
 
     private var updateTitle: String {
         switch updates.phase {
-        case .available(let r): return "Perch \(r.version) (build \(r.build)) is available"
+        case .available(let r): return "\(Brand.name) \(r.version) (build \(r.build)) is available"
         case .downloading: return "Downloading the update…"
         case .checking: return "Checking for updates…"
         case .failed: return "Couldn't check for updates"
-        default: return "Perch \(UpdateService.currentVersion) (build \(UpdateService.currentBuild))"
+        default: return "\(Brand.name) \(UpdateService.currentVersion) (build \(UpdateService.currentBuild))"
         }
     }
     private var updateDetail: String {
         switch updates.phase {
-        case .available(let r): return r.notes ?? "Install opens the Perch installer; Perch reopens when it's done."
+        case .available(let r): return r.notes ?? "Install opens the \(Brand.name) installer; \(Brand.name) reopens when it's done."
         case .failed(let message): return message
         case .upToDate: return "You're up to date."
         default:
@@ -338,14 +338,12 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            LockedLine(.layoutEditing)
             Button {
                 onEditIsland()
             } label: {
                 Label("Edit Island", systemImage: "slider.horizontal.3")
                     .frame(maxWidth: .infinity)
             }
-            .disabled(!licence.allows(.layoutEditing))
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
             Button {
@@ -355,7 +353,6 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
-            .disabled(!licence.allows(.layoutEditing))
         }
         Section {
             Picker("When the island opens", selection: $prefs.openToLastPage) {
@@ -476,7 +473,6 @@ struct SettingsView: View {
                     Text(String(format: "%.2fs", prefs.hoverGrace)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
                 }
             }
-            LockedLine(.layoutEditing)
             Button {
                 onEditHover()
             } label: {
@@ -485,7 +481,6 @@ struct SettingsView: View {
             }
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
-            .disabled(!licence.allows(.layoutEditing))
         } header: {
             Text("Size & timing")
         } footer: {
@@ -528,12 +523,10 @@ struct SettingsView: View {
                 }
             }
             Toggle("Play a sound when a timer ends", isOn: $prefs.activitySounds)
-            LockedLine(.timers)
             HStack {
                 Button("5-minute Timer", systemImage: "timer") { activityCenter.startTimer(minutes: 5) }
                 Button("Start Pomodoro", systemImage: "brain.head.profile") { activityCenter.startPomodoro() }
             }
-            .disabled(!licence.allows(.timers))
         } header: {
             Text("Timers & Pomodoro")
         } footer: {
@@ -543,7 +536,6 @@ struct SettingsView: View {
         Section {
             Toggle("Charging animation", isOn: $prefs.chargingAnimation)
             Toggle("AirPods and accessories connecting, with their batteries", isOn: $prefs.deviceAnimation)
-            LockedLine(.deviceBatteries)
             // Phones have their own section below.
             let accessories = deviceBatteries.devices.filter { $0.symbol != "iphone" && $0.symbol != "ipad" }
             if !accessories.isEmpty {
@@ -572,7 +564,7 @@ struct SettingsView: View {
                 }
             }
             HStack {
-                Button("Add the Perch Battery Shortcut", systemImage: "plus.circle") {
+                Button("Add the \(Brand.name) Battery Shortcut", systemImage: "plus.circle") {
                     phoneShortcutStatus = "Preparing…"
                     deviceBatteries.installShortcut { error in
                         phoneShortcutStatus = error ?? "Added — now set up the automation on your iPhone (below)."
@@ -588,7 +580,7 @@ struct SettingsView: View {
         } header: {
             Text("iPhone battery")
         } footer: {
-            Footnote("Apple doesn't share the iPhone's battery with Mac apps, so a small shortcut does it: it saves your iPhone's level to iCloud Drive, and Perch shows it here and on the island. 1) Click Add — it syncs to your iPhone. 2) On the iPhone: Shortcuts › Automation › New › Battery Level (or Charger) › Run “Perch Battery” › Run Immediately. Apple Watch battery isn't available to shortcuts.")
+            Footnote("Apple doesn't share the iPhone's battery with Mac apps, so a small shortcut does it: it saves your iPhone's level to iCloud Drive, and \(Brand.name) shows it here and on the island. 1) Click Add — it syncs to your iPhone. 2) On the iPhone: Shortcuts › Automation › New › Battery Level (or Charger) › Run “Perch Battery” › Run Immediately. Apple Watch battery isn't available to shortcuts.")
         }
 
         Section {
@@ -615,7 +607,7 @@ struct SettingsView: View {
         } header: {
             Text("Health from iPhone")
         } footer: {
-            Footnote("Health data stays on your iPhone unless you send it, so the Activity widget gets it from a shortcut you make once. On the iPhone, in Shortcuts: 1) Find Health Samples for Steps, Active Energy, Exercise Minutes and Stand Hours, today. 2) Put the totals in a Text action, one per line: steps=, move=, exercise=, stand= (goals and heart= are optional). 3) Save File to Shortcuts › Perch › health.txt, replacing it. 4) Add an automation that runs it every hour. Perch reads only that file, and only today's numbers.")
+            Footnote("Health data stays on your iPhone unless you send it, so the Activity widget gets it from a shortcut you make once. On the iPhone, in Shortcuts: 1) Find Health Samples for Steps, Active Energy, Exercise Minutes and Stand Hours, today. 2) Put the totals in a Text action, one per line: steps=, move=, exercise=, stand= (goals and heart= are optional). 3) Save File to Shortcuts › Perch › health.txt, replacing it. 4) Add an automation that runs it every hour. \(Brand.name) reads only that file, and only today's numbers.")
         }
     }
 
@@ -626,7 +618,7 @@ struct SettingsView: View {
         momentSection(.unlock, enabled: $prefs.idlePresence, style: $prefs.unlockStyle, duration: $prefs.unlockDuration,
                       footer: "Plays the moment you unlock: by default the padlock springs open, then the time and battery cascade in beside the camera.")
         momentSection(.lock, enabled: $prefs.lockMoment, style: $prefs.lockStyle, duration: $prefs.lockDuration,
-                      footer: "Plays when you lock from Perch — the Lock button, a gesture or “lock the Mac” — and the Mac locks once it finishes. Locking from the keyboard or the Apple menu can't show it yet: the lock screen covers the island first.")
+                      footer: "Plays when you lock from \(Brand.name) — the Lock button, a gesture or “lock the Mac” — and the Mac locks once it finishes. Locking from the keyboard or the Apple menu can't show it yet: the lock screen covers the island first.")
         Section {
             LabeledContent("Animation speed") {
                 Slider(value: Binding(get: { 2.3 - prefs.momentSpeed }, set: { prefs.momentSpeed = 2.3 - $0 }), in: 0.3...2) {
@@ -659,11 +651,9 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary).frame(width: 44)
                     }
                 }
-                if moment == .unlock { LockedLine(.layoutEditing) }   // once per pane
                 HStack {
                     Button("Arrange the \(moment.title) layout", systemImage: "slider.horizontal.3") { onEditMoment(moment) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!licence.allows(.layoutEditing))
                     Spacer()
                     Button("Play", systemImage: "play.fill") { onPlayMoment(moment) }
                 }
@@ -697,14 +687,12 @@ struct SettingsView: View {
             }
             .disabled(!prefs.dropAnywhere)
             Toggle("Show the Shelf after dropping", isOn: $prefs.openShelfAfterDrop)
-            LockedLine(.unlimitedShelf)
             LabeledContent("Shelf holds up to") {
                 HStack(spacing: 6) {
                     Text("\(prefs.shelfLimit) items").monospacedDigit().foregroundStyle(.secondary)
                     Stepper("", value: $prefs.shelfLimit, in: 3...40).labelsHidden()
                 }
             }
-            .disabled(!licence.allows(.unlimitedShelf))
             HStack {
                 Button("Show the Drop Target", systemImage: "tray.and.arrow.down", action: onTryDropZone)
                 Spacer()
@@ -713,7 +701,7 @@ struct SettingsView: View {
         } header: {
             Text("Dropping")
         } footer: {
-            Footnote("The island stays open for as long as you're dragging, and the Shelf never closes while a mouse button is held — so dragging files out of it works too. Files from Finder stay where they are — the Shelf just remembers them. Screenshots and images dropped from apps are kept by Perch until you remove them.")
+            Footnote("The island stays open for as long as you're dragging, and the Shelf never closes while a mouse button is held — so dragging files out of it works too. Files from Finder stay where they are — the Shelf just remembers them. Screenshots and images dropped from apps are kept by \(Brand.name) until you remove them.")
         }
 
         Section {
@@ -827,8 +815,8 @@ struct SettingsView: View {
             HStack(alignment: .top, spacing: 14) {
                 VoiceOrb(level: 0.3, active: false, thinking: true).frame(width: 34, height: 34)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Talk to Perch").font(.headline)
-                    Text("Press and hold the island or press ⌃⌥Space, then speak: “volume 40”, “turn on glass”, “next song”, “open Safari”, “what's my battery”, “keep the Mac awake”, “show controls”. Perch understands these instantly, offline.")
+                    Text("Talk to \(Brand.name)").font(.headline)
+                    Text("Press and hold the island or press ⌃⌥Space, then speak: “volume 40”, “turn on glass”, “next song”, “open Safari”, “what's my battery”, “keep the Mac awake”, “show controls”. \(Brand.name) understands these instantly, offline.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -852,7 +840,7 @@ struct SettingsView: View {
         }
 
         Section {
-            Toggle("Use Claude for anything Perch doesn't understand", isOn: $prefs.claudeEnabled)
+            Toggle("Use Claude for anything \(Brand.name) doesn't understand", isOn: $prefs.claudeEnabled)
             LabeledContent("Claude API key") {
                 HStack(spacing: 8) {
                 SecureField("", text: $apiKeyDraft,
@@ -869,8 +857,9 @@ struct SettingsView: View {
                 }
             }
             Picker("Model", selection: $prefs.claudeModel) {
-                Text("Claude Opus 5").tag("claude-opus-5")
-                Text("Claude Sonnet 5").tag("claude-sonnet-5")
+                Text("Claude Opus 5.5").tag("claude-opus-5-5")
+                Text("Claude Sonnet 5.5").tag("claude-sonnet-5-5")
+                Text("Claude Fable 5.1").tag("claude-fable-5-1")
                 Text("Claude Haiku 4.5").tag("claude-haiku-4-5")
             }
             Picker("Effort", selection: $prefs.claudeEffort) {
@@ -888,7 +877,7 @@ struct SettingsView: View {
         } header: {
             Text("Claude")
         } footer: {
-            Footnote("Requests Perch can't handle itself are sent to Anthropic's API with your key, together with what Perch can do. Your key is stored in the macOS keychain. Claude can change Perch's settings, adjust volume and brightness, open apps and links, and read the island's status.")
+            Footnote("Requests \(Brand.name) can't handle itself are sent to Anthropic's API with your key, together with what \(Brand.name) can do. Your key is stored in the macOS keychain. Claude can change \(Brand.name)'s settings, adjust volume and brightness, open apps and links, and read the island's status.")
         }
     }
 
@@ -904,7 +893,7 @@ struct SettingsView: View {
         Section {
             HStack(spacing: 12) {
                 statTile("Screen time today", RingsTile.hm(today * 60), "chart.bar.fill")
-                statTile("Perch actions this week", "\(usage.actionCounts(days: 7).reduce(0) { $0 + $1.count })", "hand.tap.fill")
+                statTile("\(Brand.name) actions this week", "\(usage.actionCounts(days: 7).reduce(0) { $0 + $1.count })", "hand.tap.fill")
                 statTile("Patterns found", "\(usage.insights.count)", "sparkles")
             }
             .padding(.vertical, 2)
@@ -912,7 +901,7 @@ struct SettingsView: View {
 
         Section("Learned patterns") {
             if usage.insights.isEmpty {
-                Text("Perch is still learning. Patterns appear after a few days of normal use.").foregroundStyle(.secondary)
+                Text("\(Brand.name) is still learning. Patterns appear after a few days of normal use.").foregroundStyle(.secondary)
             }
             ForEach(usage.insights) { insight in
                 HStack(alignment: .top, spacing: 10) {
@@ -970,7 +959,7 @@ struct SettingsView: View {
                 .frame(height: 130)
         }
 
-        Section("Perch actions · last 7 days") {
+        Section("\(Brand.name) actions · last 7 days") {
             if actions.isEmpty {
                 Text("Nothing yet.").foregroundStyle(.secondary)
             }
@@ -1071,7 +1060,6 @@ struct SettingsView: View {
             }
         }
         Section {
-            LockedLine(.universalNowPlaying)
             Picker("Show what's playing from", selection: $prefs.nowPlayingSources) {
                 ForEach(NowPlayingSources.allCases) { Text($0.title).tag($0) }
             }

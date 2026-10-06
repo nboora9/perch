@@ -56,7 +56,7 @@ struct CustomWidgetEditor: View {
         }
         .padding(20)
         .frame(width: 440, height: 520)
-        .onChange(of: widget.kind) { kind in
+        .onChange(of: widget.kind) { _, kind in
             // Keep the symbol and the type-specific field sensible when the type changes.
             if CustomWidget.Kind.allCases.contains(where: { $0.defaultSymbol == widget.symbol }) {
                 widget.symbol = kind.defaultSymbol

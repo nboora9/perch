@@ -45,7 +45,6 @@ struct NotchRootView: View {
     }
 
     private func startEditing(page: Int?) {
-        guard LicenseStore.shared.check(.layoutEditing) else { return }
         withAnimation(.island) {
             state.editPage = page
             state.editing = true
@@ -161,7 +160,7 @@ struct NotchRootView: View {
         .onDrop(of: [UTType.fileURL, UTType.image, UTType.pdf, UTType.movie], isTargeted: dropTargetBinding) { providers in
             handleDrop(providers)
         }
-        .onChange(of: size) { onSizeChange($0) }
+        .onChange(of: size) { _, new in onSizeChange(new) }
         .onAppear { onSizeChange(size) }
         .animation(state.mode == .peek || state.previousMode == .peek ? .hover : .island, value: state.mode)
         .animation(.island, value: state.transient)
@@ -261,14 +260,7 @@ struct NotchRootView: View {
     }
 
     /// Anything dropped anywhere on the island goes onto the Shelf.
-    private func handleDrop(_ dropped: [NSItemProvider]) -> Bool {
-        // Perch Free's Shelf is full: refuse the drop itself, so nothing is copied and a
-        // screenshot thumbnail stays where it was. Only as many as fit are taken.
-        var providers = dropped
-        if let room = shelf.freeRoom {
-            guard room > 0 else { _ = LicenseStore.shared.check(.unlimitedShelf); return false }
-            if providers.count > room { _ = LicenseStore.shared.check(.unlimitedShelf); providers = Array(providers.prefix(room)) }
-        }
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         let collector = URLCollector()
         let group = DispatchGroup()
         let owned = URLCollector()

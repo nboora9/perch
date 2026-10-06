@@ -63,7 +63,7 @@ struct ExpandedView: View {
             HStack(spacing: 2) {
                 Spacer()
                 FooterButton(symbol: "slider.horizontal.3", help: "Arrange this page", action: onEdit)
-                FooterButton(symbol: "gearshape.fill", help: "Perch settings", action: onOpenSettings)
+                FooterButton(symbol: "gearshape.fill", help: "\(Brand.name) settings", action: onOpenSettings)
             }
         }
         .frame(height: 26)
@@ -244,7 +244,7 @@ struct MarqueeText: View {
                 .background(
                     GeometryReader { inner in
                         Color.clear.onAppear { textWidth = inner.size.width }
-                            .onChange(of: text) { _ in textWidth = inner.size.width; offset = 0 }
+                            .onChange(of: text) { textWidth = inner.size.width; offset = 0 }
                     }
                 )
                 .offset(x: offset)
@@ -261,7 +261,7 @@ struct MarqueeText: View {
                     startPoint: .leading, endPoint: .trailing)
                 )
                 .onAppear { animate(in: geo.size.width) }
-                .onChange(of: textWidth) { _ in animate(in: geo.size.width) }
+                .onChange(of: textWidth) { animate(in: geo.size.width) }
         }
     }
 

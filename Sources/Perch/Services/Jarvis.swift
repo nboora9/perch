@@ -144,19 +144,19 @@ final class Jarvis {
                               "additionalProperties": false]]
         }
         var list: [[String: Any]] = [
-            tool("perch_action", "Run one of Perch's built-in actions: media control, volume/brightness/keyboard-light steps, open/close the island or its pages, show controls, keep awake, toggle macOS Dark Mode, lock the screen, open Perch settings or edit mode.",
+            tool("perch_action", "Run one of Perch's built-in actions: media control, volume/brightness/keyboard-light steps, open/close the island or its pages, show controls, keep awake, toggle macOS Dark Mode, lock the screen, open \(Brand.name) settings or edit mode.",
                  ["action": ["type": "string", "enum": actions]]),
             tool("set_level", "Set system volume, display brightness or keyboard backlight to an exact percentage.",
                  ["target": ["type": "string", "enum": ["volume", "brightness", "keyboard"]],
                   "percent": ["type": "integer", "description": "0 to 100"]]),
-            tool("change_setting", "Change a Perch setting. Style choices (glass, clear, solid, tinted, light/dark/system theme, bouncy/snappy/smooth motion) are applied as-is and ignore `on`; the rest are switched on or off. 'awake' keeps the Mac awake; 'darkMode' is macOS Dark Mode.",
+            tool("change_setting", "Change a \(Brand.name) setting. Style choices (glass, clear, solid, tinted, light/dark/system theme, bouncy/snappy/smooth motion) are applied as-is and ignore `on`; the rest are switched on or off. 'awake' keeps the Mac awake; 'darkMode' is macOS Dark Mode.",
                  ["setting": ["type": "string", "enum": settings], "on": ["type": "boolean"]]),
             tool("open_app", "Open (or bring forward) an installed Mac app by name.", ["name": ["type": "string"]]),
             tool("quit_app", "Quit a running Mac app by name.", ["name": ["type": "string"]]),
             tool("open_url", "Open a web address or URL scheme in the default handler.", ["url": ["type": "string"]]),
-            tool("get_status", "Current time, battery, volume, brightness, keyboard light, Dark Mode, what's playing, the front app and Perch's appearance settings.", [:]),
-            tool("get_usage_insights", "Patterns Perch has learned from how this Mac is used: suggested app for this hour, habits, most-used apps.", [:]),
-            tool("note_for_developer", "Pass feedback about Perch itself to the developer (Claude Code), e.g. a feature request or a bug.",
+            tool("get_status", "Current time, battery, volume, brightness, keyboard light, Dark Mode, what's playing, the front app and \(Brand.name)'s appearance settings.", [:]),
+            tool("get_usage_insights", "Patterns \(Brand.name) has learned from how this Mac is used: suggested app for this hour, habits, most-used apps.", [:]),
+            tool("note_for_developer", "Pass feedback about \(Brand.name) itself to the developer (Claude Code), e.g. a feature request or a bug.",
                  ["text": ["type": "string"]]),
         ]
         if prefs.claudeAllowScripts {

@@ -20,11 +20,11 @@ struct LockedLine: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button("Buy Perch") {
+                Button("Buy \(Brand.name)") {
                     if let url = LicensePolicy.buyURL { NSWorkspace.shared.open(url) }
                 }
                 .disabled(LicensePolicy.buyURL == nil)
-                .help(LicensePolicy.buyURL == nil ? "Purchasing opens with Perch 1.0." : "Opens the Perch store")
+                .help(LicensePolicy.buyURL == nil ? "Purchasing opens with \(Brand.name) 1.0." : "Opens the \(Brand.name) store")
             }
             .accessibilityElement(children: .combine)
         }

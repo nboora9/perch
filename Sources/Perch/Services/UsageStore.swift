@@ -77,19 +77,24 @@ final class UsageStore: ObservableObject {
 
     // MARK: recording
 
+    /// Debug test commands drive the island like a person would; nothing they cause until
+    /// this moment counts as use, so Insights reflect only the real person.
+    static var ignoreUntil = Date.distantPast
+    private var recording: Bool { prefs.learnFromUsage && Date() >= Self.ignoreUntil }
+
     func record(_ action: PerchAction, source: String) {
-        guard prefs.learnFromUsage, action != .none, action != .peek else { return }
+        guard recording, action != .none, action != .peek else { return }
         append(Event(date: Date(), kind: "action", name: action.rawValue, source: source, app: current?.bundleID))
     }
 
     func recordVoice(_ text: String, handledBy: String) {
-        guard prefs.learnFromUsage else { return }
+        guard recording else { return }
         append(Event(date: Date(), kind: "voice", name: text, source: handledBy, app: current?.bundleID))
     }
 
     /// Volume/brightness/keyboard levels the user chose — at most one sample per 20 s each.
     func recordLevel(_ name: String, _ value: Double, source: String) {
-        guard prefs.learnFromUsage else { return }
+        guard recording else { return }
         if name == "brightness" { lastManualBrightness = Date() }
         if let last = lastLevelLog[name], Date().timeIntervalSince(last) < 20 { return }
         lastLevelLog[name] = Date()

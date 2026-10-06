@@ -3,56 +3,38 @@ import Foundation
 /// Which side of the paywall a capability sits on.
 enum Tier: String { case free, paid }
 
-/// Everything Perch gates. Each capability declares its tier here and nowhere else, and is
-/// checked where it *starts* (opening the editor, starting a timer, adding to the Shelf),
-/// never by touching saved data: on a downgrade, features pause and data stays (P1-31).
+/// Everything that's paid. The island itself is free (decision 12, 6 October 2026); the paid
+/// tier is the AI layer, `Brand.intelligence`. Each capability declares its tier here and is
+/// checked where it *starts*, never by touching saved data: on a downgrade, features pause
+/// and data stays (P1-31).
 ///
-/// Capabilities not listed are free. That is deliberate: anything already free must stay
-/// free (RULES.md §8), so a feature only becomes paid by being added here on purpose.
-///
-/// PROVISIONAL: these tiers follow the proposal in docs/product/Perch Capability Map.html.
-/// The free/paid map is decision P1-30 (week 3); until it is made, gating is switched off
-/// in every build users receive (`LicensePolicy.enforced`).
+/// Capabilities not listed are free, and anything already shipped free stays free
+/// (RULES.md §8). `intelligence` is the placeholder for the AI features as they ship; nothing
+/// in this build checks it yet. Gating is switched off in every build (`LicensePolicy.enforced`).
 enum Capability: String, CaseIterable, Identifiable {
-    case layoutEditing
-    case universalNowPlaying
-    case timers
-    case unlimitedShelf
-    case deviceBatteries
+    case intelligence
 
     var id: String { rawValue }
 
     var tier: Tier {
         switch self {
-        case .layoutEditing, .universalNowPlaying, .timers, .unlimitedShelf, .deviceBatteries: return .paid
+        case .intelligence: return .paid
         }
     }
 
     /// The one inline line a locked capability shows (no modal, no nag: RULES.md §8).
     var lockedLine: String {
         switch self {
-        case .layoutEditing: return "Arranging the island freely is part of Perch."
-        case .universalNowPlaying: return "Now Playing from every app is part of Perch. Music and Spotify stay free."
-        case .timers: return "Timers and Pomodoro are part of Perch."
-        case .unlimitedShelf: return "Perch Free keeps \(Self.freeShelfLimit) things on the Shelf. Perch keeps as many as you like."
-        case .deviceBatteries: return "Battery for each AirPod, the case and your iPhone is part of Perch."
+        case .intelligence: return "AI that understands and acts on your Mac is part of \(Brand.intelligence)."
         }
     }
 
     /// Short name, for the island when something locked is tried.
     var title: String {
         switch self {
-        case .layoutEditing: return "Layout editing"
-        case .universalNowPlaying: return "Every app's Now Playing"
-        case .timers: return "Timers"
-        case .unlimitedShelf: return "Bigger Shelf"
-        case .deviceBatteries: return "Device batteries"
+        case .intelligence: return Brand.intelligence
         }
     }
-
-    static let freeShelfLimit = 5
-    /// Apps whose Now Playing is free at every tier.
-    static let freeNowPlayingApps: Set<String> = ["com.apple.Music", "com.spotify.client"]
 }
 
 /// The three licence states (P1-12).

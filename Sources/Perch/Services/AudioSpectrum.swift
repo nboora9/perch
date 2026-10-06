@@ -57,12 +57,12 @@ final class AudioSpectrum {
         desc.uuid = UUID()
         desc.muteBehavior = .unmuted
         desc.isPrivate = true
-        desc.name = "Perch visualizer"
+        desc.name = "\(Brand.name) visualizer"
         guard AudioHardwareCreateProcessTap(desc, &tapID) == noErr, tapID != kAudioObjectUnknown else { return false }
 
         guard let outputUID = Self.defaultOutputUID() else { return false }
         let aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Perch Visualizer",
+            kAudioAggregateDeviceNameKey: "\(Brand.name) Visualizer",
             kAudioAggregateDeviceUIDKey: "app.perch.visualizer.\(UUID().uuidString)",
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,

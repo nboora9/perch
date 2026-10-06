@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(
             systemSymbolName: "rectangle.topthird.inset.filled",
-            accessibilityDescription: "Perch"
+            accessibilityDescription: "\(Brand.name)"
         )
         item.button?.image?.isTemplate = true
 
@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
             .target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Perch", action: #selector(quit), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit \(Brand.name)", action: #selector(quit), keyEquivalent: "q")
             .target = self
         menu.delegate = self
         item.menu = menu
