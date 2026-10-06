@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = NotchController()
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
+    private var reportItem: NSMenuItem?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // perch:// links — how the Siri shortcut hands over dictated feedback.
@@ -49,8 +50,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .target = self
         menu.addItem(withTitle: "Edit Island…", action: #selector(editIsland), keyEquivalent: "e")
             .target = self
-        menu.addItem(withTitle: "Send Feedback to Claude…", action: #selector(sendFeedback), keyEquivalent: "")
+        menu.addItem(withTitle: "Send Feedback…", action: #selector(sendFeedback), keyEquivalent: "")
             .target = self
+        let report = menu.addItem(withTitle: "Send Crash Report…", action: #selector(sendReport), keyEquivalent: "")
+        report.target = self
+        reportItem = report
+        #if DEBUG
+        menu.addItem(withTitle: "Tell Claude…", action: #selector(tellClaude), keyEquivalent: "")
+            .target = self
+        #endif
         menu.addItem(.separator())
         let update = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkOrInstallUpdate), keyEquivalent: "")
         update.target = self
@@ -67,12 +75,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleIsland() { controller.toggleIsland() }
     @objc private func editIsland() { controller.editIsland() }
-    @objc private func sendFeedback() { controller.showFeedbackComposer() }
+    @objc private func sendFeedback() { ReportService.shared.sendFeedback() }
+    @objc private func sendReport() { ReportService.shared.sendReports() }
+    #if DEBUG
+    @objc private func tellClaude() { controller.showFeedbackComposer() }
+    #endif
     @objc private func openSettings() { controller.showSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     /// The menu names what the update item will do right now.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        reportItem?.isHidden = ReportService.shared.pending.isEmpty
         if case .available(let r) = UpdateService.shared.phase {
             updateItem?.title = "Install Update (\(r.version), build \(r.build))…"
         } else if case .downloading = UpdateService.shared.phase {
