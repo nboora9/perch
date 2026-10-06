@@ -133,12 +133,15 @@ struct MediaWidget: View {
                     .accessibilityAction { media.openPlayer() }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        MarqueeText(text: media.now.title, font: .system(size: 13, weight: .semibold))
-                            .frame(height: 16)
-                        Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
-                            .islandLabel(.medium, size: 11)
-                            .foregroundStyle(.primary.opacity(0.6))
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            MarqueeText(text: media.now.title, font: .system(size: 13, weight: .semibold))
+                                .frame(height: 16)
+                            Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
+                                .islandLabel(.medium, size: 11)
+                                .foregroundStyle(.primary.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                        .opensPlayer(media)
                         if prefs.showVisualizer {
                             // Only while playing: paused, flat bars read as a dashed line.
                             Visualizer(bars: 16, color: media.accent.map { Color(nsColor: $0) } ?? .primary.opacity(0.7))

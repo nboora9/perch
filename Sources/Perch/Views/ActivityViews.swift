@@ -288,6 +288,18 @@ private struct SlideAway: ViewModifier {
     }
 }
 
+extension View {
+    /// Click the song (its title and artist) to go to where it's playing: the app, or the
+    /// browser tab. Artwork already does this; now the words do too.
+    func opensPlayer(_ media: MediaController, when enabled: Bool = true) -> some View {
+        self.contentShape(Rectangle())
+            .onTapGesture { if enabled { media.openPlayer() } }
+            .help(enabled ? "Open \(media.playerName)" : "")
+            .accessibilityAddTraits(enabled ? .isButton : [])
+            .accessibilityHint(enabled ? "Opens \(media.playerName)" : "")
+    }
+}
+
 /// Title and artist, pushed in from the left on a track change, centred.
 struct TrackInfoPart: View {
     var interactive = true
@@ -316,5 +328,6 @@ struct TrackInfoPart: View {
                                 removal: .move(edge: .trailing).combined(with: .opacity)))
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: media.now.title)
         .clipped()
+        .opensPlayer(media, when: interactive && media.hasTrack)
     }
 }

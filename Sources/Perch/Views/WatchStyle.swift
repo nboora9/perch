@@ -276,6 +276,7 @@ struct SmartStackTile: View {
                         Text(media.now.artist).font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
                     }
                 }
+                .opensPlayer(media)
                 HStack(spacing: 18) {
                     Button(action: media.previous) { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
                     Button(action: media.playPause) { Image(systemName: media.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 15)) }.accessibilityLabel(media.isPlaying ? "Pause" : "Play")

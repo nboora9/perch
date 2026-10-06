@@ -12,6 +12,8 @@ final class IslandKeys {
     var onKey: (Key) -> Bool = { _ in false }
     /// Asked on every key; false ends the session (the island has closed).
     var stillOpen: () -> Bool = { false }
+    /// Any other key: you're typing in your app again. The key goes through; the session ends.
+    var onOtherKey: () -> Void = {}
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -58,7 +60,11 @@ final class IslandKeys {
         }
         // Only bare keys; anything with ⌘ ⌥ ⌃ belongs to the app in front.
         let mods = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
-        guard mods.isEmpty else { return Unmanaged.passUnretained(event) }
+        guard mods.isEmpty else {
+            // ⌃⌥ is Perch's own hotkey family (⌃⌥I, ⌃⌥C); its handler decides. Anything else ends it.
+            if !mods.contains([.maskControl, .maskAlternate]) { DispatchQueue.main.async { self.onOtherKey() } }
+            return Unmanaged.passUnretained(event)
+        }
         let key: Key?
         switch event.getIntegerValueField(.keyboardEventKeycode) {
         case 123: key = .left
@@ -69,9 +75,13 @@ final class IslandKeys {
         case 53: key = .escape
         default: key = nil
         }
-        let used = key.map { onKey($0) } ?? false
+        guard let key else {
+            DispatchQueue.main.async { self.onOtherKey() }
+            return Unmanaged.passUnretained(event)
+        }
+        let used = onKey(key)
         #if DEBUG
-        last = "type=\(type.rawValue) code=\(event.getIntegerValueField(.keyboardEventKeycode)) mods=\(mods.rawValue) key=\(key.map { "\($0)" } ?? "-") used=\(used)"
+        last = "type=\(type.rawValue) code=\(event.getIntegerValueField(.keyboardEventKeycode)) mods=\(mods.rawValue) key=\(key) used=\(used)"
         #endif
         return used ? nil : Unmanaged.passUnretained(event)
     }

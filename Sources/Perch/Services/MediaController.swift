@@ -328,10 +328,19 @@ final class MediaController: ObservableObject {
         now.positionDate = Date()
     }
 
+    /// Takes you to where the song is playing: the app, or in a browser the tab playing it.
     func openPlayer() {
         guard !now.app.isEmpty else { return }
         let bundle = !now.bundleID.isEmpty ? now.bundleID : (now.app == "Spotify" ? "com.spotify.client" : "com.apple.Music")
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return }
+        if BrowserTabs.canReveal(bundle) {
+            // The script brings the browser forward itself, tab found or not.
+            BrowserTabs.reveal(title: now.title, in: bundle)
+            return
+        }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
+
+    /// "Spotify", "Brave Browser": where a click on the song takes you.
+    var playerName: String { now.app.isEmpty ? "the player" : now.app }
 }

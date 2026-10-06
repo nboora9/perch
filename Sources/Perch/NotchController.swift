@@ -636,6 +636,7 @@ final class NotchController: NSObject {
             guard abs(dx) > threshold else { return true }
             let fingersLeft = inverted ? dx < 0 : dx > 0
             gesture = fingersLeft ? .swipeLeft : .swipeRight
+            island.state.log("swipe raw dx=\(Int(dx)) inverted=\(inverted) device=\(event.hasPreciseScrollingDeltas ? "trackpad" : "wheel")")
             let pages = [.nextPage, .previousPage].contains(prefs.action(for: gesture!))
             if !prefs.swipeToChangePage, pages { return false }
             // Continuous: the same swipe keeps turning pages, one per stretch of travel, each
@@ -713,9 +714,12 @@ final class NotchController: NSObject {
     /// Space plays or pauses, Esc closes. See `IslandKeys`.
     private func focusForKeyboard(_ island: Island?) {
         guard let island else { return }
+        keyboardIsland = island
         islandKeys.stillOpen = { island.state.mode != .collapsed }
+        islandKeys.onOtherKey = { [weak self] in self?.endKeyboardSession(closing: true) }
         islandKeys.onKey = { [weak self] key in
             guard let self else { return false }
+            self.armKeyboardIdle()
             let controls = island.state.mode == .controls
             switch key {
             case .left: _ = self.perform(controls ? .volumeDown : .previousPage, on: island, source: "key")
@@ -724,12 +728,44 @@ final class NotchController: NSObject {
             case .down: guard controls else { return false }; _ = self.perform(.brightnessDown, on: island, source: "key")
             case .space: _ = self.perform(.playPause, on: island, source: "key")
             case .escape:
-                _ = self.perform(.closeIsland, on: island, source: "key")
-                self.islandKeys.stop()
+                self.endKeyboardSession(closing: true)
             }
             return true
         }
         islandKeys.start()
+        armKeyboardIdle()
+    }
+
+    /// The island opened from the keyboard, while its keys are live.
+    private var keyboardIsland: Island?
+    private var keyboardIdle: DispatchWorkItem?
+    /// Seconds without an island key before a keyboard-opened island folds away.
+    private let keyboardIdleTime: Double = 6
+
+    /// A keyboard-opened island has no pointer leaving it to close it, so it closes after a
+    /// few idle seconds, unless the pointer has come to rest on it.
+    private func armKeyboardIdle() {
+        keyboardIdle?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let island = self.keyboardIsland else { return }
+            if island.state.pointerInside() { self.armKeyboardIdle(); return }
+            self.endKeyboardSession(closing: true)
+        }
+        keyboardIdle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + keyboardIdleTime, execute: work)
+    }
+
+    /// Ends keyboard control: Esc, another key typed, a click elsewhere or the idle time.
+    /// Space and the arrows go back to the app in front at once.
+    private func endKeyboardSession(closing: Bool) {
+        guard let island = keyboardIsland else { return }
+        keyboardIsland = nil
+        keyboardIdle?.cancel()
+        keyboardIdle = nil
+        islandKeys.stop()
+        if closing, island.state.mode != .collapsed, !island.state.pointerInside() {
+            _ = perform(.closeIsland, on: island, source: "key")
+        }
     }
 
     // MARK: gestures and actions
@@ -1004,6 +1040,8 @@ final class NotchController: NSObject {
     private func installFileDragMonitor() {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
             self?.dragChangeAtMouseDown = NSPasteboard(name: .drag).changeCount
+            // A click in another app ends keyboard control of the island and closes it.
+            self?.endKeyboardSession(closing: true)
         }) { dragMonitors.append(m) }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged, handler: { [weak self] _ in
             self?.fileDragMoved()

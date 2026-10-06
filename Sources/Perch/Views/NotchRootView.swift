@@ -412,6 +412,7 @@ struct GlanceStrip: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
                     }
+                    .opensPlayer(media)
                     Spacer(minLength: 6)
                     HStack(spacing: 14) {
                         Button(action: media.previous) { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")

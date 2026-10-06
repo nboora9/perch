@@ -55,6 +55,7 @@ struct PartView: View {
             if interactive {
                 MarqueeText(text: title, font: .system(size: 11, weight: .semibold))
                     .frame(height: 14)
+                    .opensPlayer(media, when: media.hasTrack)
             } else {
                 // Editor previews stay still: a drag handle shouldn't be scrolling.
                 Text(title)
