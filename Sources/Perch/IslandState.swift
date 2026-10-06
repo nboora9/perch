@@ -91,8 +91,11 @@ struct Transient: Equatable, Identifiable {
         return "\(percent)% · full in \(m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m")"
     }
 
+    /// A wing's content keeps this far from the island's frame: the 10 pt flare, then the
+    /// rounded corner's inset, so icons and words sit in the rounded end, not against it.
+    static let edgeInset: CGFloat = 10 + CanvasGeometry.cornerInset
     /// Padding the root view puts around transients, plus the gap kept from the camera.
-    static let alertChrome: CGFloat = 14 + 8 + 6
+    static let alertChrome: CGFloat = edgeInset + 8 + 6
 }
 
 /// The single source of truth the SwiftUI layer renders from.

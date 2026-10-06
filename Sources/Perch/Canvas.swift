@@ -152,9 +152,13 @@ struct IslandDesign: Codable, Equatable {
 /// The geometry rules every island follows, in one place.
 enum CanvasGeometry {
     static let barHeight: CGFloat = 32
+    /// What a rounded bottom corner takes from content beside it: an icon or a line of text
+    /// sits this far in from the island's side wall, so it's centred in the rounded end
+    /// (optically, as on the Dynamic Island) instead of pressing into the curve.
+    static let cornerInset: CGFloat = 11
     /// Margins are measured from the island's frame; its flared top corners make the
     /// visible body narrower (6 pt each side closed, 10 pt open), so these include that.
-    static let edgePad: CGFloat = 14
+    static let edgePad: CGFloat = 6 + cornerInset
     static let bottomPad: CGFloat = 8
     static let panelPad: CGFloat = 26
     static let panelBottomPad: CGFloat = 12

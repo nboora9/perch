@@ -120,7 +120,7 @@ struct NotchRootView: View {
             // otherwise anything positioned near an edge floats outside the visible
             // black area instead of being contained by it.
             content
-                .padding(.horizontal, usesCanvas ? 0 : 14)
+                .padding(.horizontal, usesCanvas ? 0 : Transient.edgeInset)
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(currentShape)
                 .clearLegibility(prefs.background == .clear)
