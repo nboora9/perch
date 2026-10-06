@@ -74,3 +74,28 @@ struct SettingsSearchTests {
         }
     }
 }
+
+@Suite("Skins")
+struct SkinTests {
+    @Test func idsAreUniqueAndFindable() {
+        #expect(Set(Skin.all.map(\.id)).count == Skin.all.count)
+        #expect(Skin.all.allSatisfy { Skin.find($0.id) == $0 })
+        #expect(Skin.find("") == nil)
+    }
+
+    @Test func everyCollectionHasSkins() {
+        for c in Skin.Collection.allCases { #expect(Skin.all.contains { $0.collection == c }) }
+    }
+
+    /// Tripwire: skins are inspired by, never named after, other people's franchises (their
+    /// names, houses and heroes are trademarks). Shipping one needs a licence first.
+    @Test func noFranchiseNames() {
+        let banned = ["spider", "bat", "super", "marvel", "avenger", "potter", "hogwarts", "gryffindor", "slytherin",
+                      "ravenclaw", "hufflepuff", "thrones", "stark", "lannister", "targaryen", "baratheon", "greyjoy",
+                      "tyrell", "martell", "tully", "arryn", "winterfell", "thor", "iron man", "wakanda"]
+        for skin in Skin.all {
+            let name = skin.name.lowercased()
+            #expect(!banned.contains { name.contains($0) }, "\(skin.name)")
+        }
+    }
+}

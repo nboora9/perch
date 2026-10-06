@@ -219,9 +219,13 @@ struct SettingsView: View {
     private var general: some View {
         Section {
             HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black).frame(width: 54, height: 54)
-                    Capsule().fill(Color.white.opacity(0.9)).frame(width: 26, height: 8).offset(y: -8)
+                if let skin = Skin.find(prefs.skinID) {
+                    SkinIcon(skin: skin, size: 66).frame(width: 54, height: 54)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black).frame(width: 54, height: 54)
+                        Capsule().fill(Color.white.opacity(0.9)).frame(width: 26, height: 8).offset(y: -8)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Brand.name)").font(.title2.bold())
@@ -375,6 +379,13 @@ struct SettingsView: View {
             MaterialPicker()
                 .frame(height: 92)
                 .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+        }
+        Section {
+            SkinPicker()
+        } header: {
+            Text("Skin")
+        } footer: {
+            Footnote("A skin colours the island in whichever material and appearance you pick: Liquid Glass takes its tint, Solid and Tinted its colours, Clear its rim. Light appearance uses a pale version.")
         }
         if prefs.background == .glass || prefs.background == .tinted {
             Section {
@@ -1334,6 +1345,7 @@ private struct AppearancePreview: View {
             }
             .frame(width: 300, height: 44)
             .islandTheme(prefs.theme)
+            .environment(\.islandAccent, Skin.find(prefs.skinID)?.accent ?? .blue)
         }
         .clipped()
         .animation(.island, value: prefs.background)

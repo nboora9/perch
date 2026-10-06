@@ -387,7 +387,9 @@ struct ControlSlider: View {
 struct ControlButton: View {
     let symbol: String
     let on: Bool
-    var tint: Color = .blue
+    /// Nil: the island's accent (blue, or the skin's).
+    var tint: Color? = nil
+    @Environment(\.islandAccent) private var accent
     var help: String = ""
     let action: () -> Void
 
@@ -397,7 +399,7 @@ struct ControlButton: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(on ? Color.white : Color.primary)
                 .frame(width: 24, height: 22)
-                .background(Circle().fill(on ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Color.primary.opacity(0.14))))
+                .background(Circle().fill(on ? AnyShapeStyle((tint ?? accent).gradient) : AnyShapeStyle(Color.primary.opacity(0.14))))
                 .contentTransition(.symbolEffectIfAvailable)
                 .contentShape(Circle())
         }

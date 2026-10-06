@@ -94,6 +94,7 @@ struct NotchRootView: View {
         }
         .frame(width: size.width, height: size.height)
         .islandTheme(prefs.theme)
+        .environment(\.islandAccent, Skin.find(prefs.skinID)?.accent ?? .blue)
         .contentShape(Rectangle())
         .onHover { inside in
             state.log("hover \(inside) mode=\(state.mode)")
