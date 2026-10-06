@@ -238,7 +238,7 @@ final class Preferences: ObservableObject {
         hoverDelay = d.object(forKey: "hoverDelay") == nil ? 0.08 : d.double(forKey: "hoverDelay")
         hoverReach = HoverReach(rawValue: d.string(forKey: "hoverReach") ?? "") ?? .near
         showOnLockScreen = d.object(forKey: "showOnLockScreen") == nil ? true : d.bool(forKey: "showOnLockScreen")
-        continuousSwipe = d.object(forKey: "continuousSwipe") == nil ? true : d.bool(forKey: "continuousSwipe")
+        continuousSwipe = d.bool(forKey: "continuousSwipe")   // off: one page per swipe, as it always was
         hoverStyle = HoverStyle(rawValue: d.string(forKey: "hoverStyle") ?? "") ?? .swell
         hoverSpeed = d.object(forKey: "hoverSpeed") == nil ? 1 : d.double(forKey: "hoverSpeed")
         hoverGrace = d.object(forKey: "hoverGrace") == nil ? 0.3 : d.double(forKey: "hoverGrace")

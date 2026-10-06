@@ -636,7 +636,6 @@ final class NotchController: NSObject {
             guard abs(dx) > threshold else { return true }
             let fingersLeft = inverted ? dx < 0 : dx > 0
             gesture = fingersLeft ? .swipeLeft : .swipeRight
-            island.state.log("swipe raw dx=\(Int(dx)) inverted=\(inverted) device=\(event.hasPreciseScrollingDeltas ? "trackpad" : "wheel")")
             let pages = [.nextPage, .previousPage].contains(prefs.action(for: gesture!))
             if !prefs.swipeToChangePage, pages { return false }
             // Continuous: the same swipe keeps turning pages, one per stretch of travel, each
