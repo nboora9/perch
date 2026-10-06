@@ -66,14 +66,14 @@ struct ActivityCompactView: View {
                         Text("+\(center.others)").islandLabel(.bold, size: 9).foregroundStyle(.primary.opacity(0.55))
                     }
                 }
-                .frame(width: wing, alignment: .leading)
+                .frame(width: wing, alignment: .center)
                 Spacer(minLength: 0)
                 Text(activity.value)
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(activity.paused ? Color.primary.opacity(0.5) : activity.tint.color)
                     .contentTransition(.numericText())
                     .lineLimit(1)
-                    .frame(width: wing, alignment: .trailing)
+                    .frame(width: wing, alignment: .center)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }

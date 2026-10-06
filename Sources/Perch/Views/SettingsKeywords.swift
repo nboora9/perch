@@ -9,7 +9,7 @@ extension SettingsView.Pane {
         case .hover: return "glance peek pointer hover delay width timing area zone near reach sensitivity"
         case .moments: return "lock unlock animation moment lock screen locked"
         case .shelf: return "drop drag files screenshot shelf"
-        case .gestures: return "trackpad swipe scroll pinch click gesture keyboard shortcut hotkey volume brightness continuous pages haptic effect transition animation slide flip"
+        case .gestures: return "trackpad swipe scroll pinch click gesture keyboard shortcut hotkey volume brightness continuous pages haptic effect transition animation slide flip direction reverse natural"
         case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
         case .insights: return "usage screen time privacy patterns"
         case .clock: return "time zone clock face seconds apple time sync"

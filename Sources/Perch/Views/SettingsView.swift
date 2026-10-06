@@ -921,6 +921,12 @@ struct SettingsView: View {
                 }
             }
             Toggle("Swipes can change page", isOn: $prefs.swipeToChangePage)
+            Picker("Next page", selection: $prefs.swipeRightForNext) {
+                Text("Swipe right").tag(true)
+                Text("Swipe left").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .disabled(!prefs.swipeToChangePage)
             Picker(selection: $prefs.pageEffect) {
                 ForEach(PageEffect.allCases) { Text($0.title).tag($0) }
             } label: {

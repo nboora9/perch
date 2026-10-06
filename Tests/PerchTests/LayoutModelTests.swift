@@ -77,6 +77,27 @@ struct SettingsSearchTests {
     }
 }
 
+@Suite("Swipe direction")
+struct SwipeDirectionTests {
+    /// Settings › Gestures › Next page flips the default page swipes, and only those.
+    @Test func nextPageFollowsTheSetting() {
+        let prefs = Preferences.shared
+        let saved = (prefs.swipeRightForNext, prefs.gestureMap)
+        defer { prefs.swipeRightForNext = saved.0; prefs.gestureMap = saved.1 }
+        prefs.gestureMap = [:]
+        prefs.swipeRightForNext = true
+        #expect(prefs.action(for: .swipeRight) == .nextPage)
+        #expect(prefs.action(for: .swipeLeft) == .previousPage)
+        prefs.swipeRightForNext = false
+        #expect(prefs.action(for: .swipeRight) == .previousPage)
+        #expect(prefs.action(for: .swipeLeft) == .nextPage)
+        #expect(prefs.action(for: .swipeDown) == GestureKind.swipeDown.defaultAction)
+        // A gesture you mapped yourself is never flipped.
+        prefs.gestureMap = [GestureKind.swipeLeft.rawValue: PerchAction.playPause.rawValue]
+        #expect(prefs.action(for: .swipeLeft) == .playPause)
+    }
+}
+
 @Suite("Skins")
 struct SkinTests {
     @Test func idsAreUniqueAndFindable() {

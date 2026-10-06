@@ -1701,6 +1701,7 @@ final class NotchController: NSObject {
                 case "reduceMotion": prefs.reduceMotion = kv[1] == "1"
                 case "hoverReach": if let v = HoverReach(rawValue: kv[1]) { prefs.hoverReach = v }
                 case "continuousSwipe": prefs.continuousSwipe = kv[1] == "1"
+                case "swipeRightForNext": prefs.swipeRightForNext = kv[1] == "1"
                 case "pageEffect": if let v = PageEffect(rawValue: kv[1]) { prefs.pageEffect = v }
                 case "skinMoments": prefs.skinMoments = kv[1] == "1"
                 case "liveVisualizer": prefs.liveVisualizer = kv[1] == "1"

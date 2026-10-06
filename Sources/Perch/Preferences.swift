@@ -86,6 +86,8 @@ final class Preferences: ObservableObject {
     /// Keep the island on the notch while the Mac is locked (lock-safe content only).
     @Published var showOnLockScreen: Bool { didSet { d.set(showOnLockScreen, forKey: "showOnLockScreen") } }
     /// One long two-finger swipe across the open island keeps turning pages, a tick each.
+    /// Swipe right for the next page (the default since 7 Oct); off: swipe left, as before.
+    @Published var swipeRightForNext: Bool { didSet { d.set(swipeRightForNext, forKey: "swipeRightForNext") } }
     @Published var continuousSwipe: Bool { didSet { d.set(continuousSwipe, forKey: "continuousSwipe") } }
     /// How pages give way to one another on the open island.
     @Published var pageEffect: PageEffect { didSet { d.set(pageEffect.rawValue, forKey: "pageEffect") } }
@@ -106,7 +108,13 @@ final class Preferences: ObservableObject {
     @Published var optionScrollTarget: AdjustTarget { didSet { d.set(optionScrollTarget.rawValue, forKey: "optionScrollTarget") } }
 
     func action(for gesture: GestureKind) -> PerchAction {
-        gestureMap[gesture.rawValue].flatMap(PerchAction.init(rawValue:)) ?? gesture.defaultAction
+        if let custom = gestureMap[gesture.rawValue].flatMap(PerchAction.init(rawValue:)) { return custom }
+        // Settings › Gestures › Next page: which way a two-finger swipe goes forward.
+        if !swipeRightForNext {
+            if gesture == .swipeLeft { return .nextPage }
+            if gesture == .swipeRight { return .previousPage }
+        }
+        return gesture.defaultAction
     }
 
     // MARK: Lock & unlock
@@ -244,6 +252,7 @@ final class Preferences: ObservableObject {
         hoverReach = HoverReach(rawValue: d.string(forKey: "hoverReach") ?? "") ?? .near
         pageEffect = PageEffect(rawValue: d.string(forKey: "pageEffect") ?? "") ?? .slide
         showOnLockScreen = d.object(forKey: "showOnLockScreen") == nil ? true : d.bool(forKey: "showOnLockScreen")
+        swipeRightForNext = d.object(forKey: "swipeRightForNext") == nil ? true : d.bool(forKey: "swipeRightForNext")
         continuousSwipe = d.bool(forKey: "continuousSwipe")   // off: one page per swipe, as it always was
         hoverStyle = HoverStyle(rawValue: d.string(forKey: "hoverStyle") ?? "") ?? .swell
         hoverSpeed = d.object(forKey: "hoverSpeed") == nil ? 1 : d.double(forKey: "hoverSpeed")

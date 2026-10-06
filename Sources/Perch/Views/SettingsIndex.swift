@@ -80,6 +80,7 @@ extension SettingsView {
         (.gestures, "What each gesture does"),
         (.gestures, "Swipe sensitivity"),
         (.gestures, "Swipes can change page"),
+        (.gestures, "Next page"),
         (.gestures, "Swipe up and down over the island"),
         (.gestures, "Trackpad"),
         (.gestures, "⌃⌥C opens Controls, ⌃⌥I opens the island"),

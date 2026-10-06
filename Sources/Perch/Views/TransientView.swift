@@ -8,20 +8,12 @@ struct TransientView: View {
     var singleLine = false
     @EnvironmentObject var state: IslandState
 
-    /// Alerts, charging and devices run their content outward from the camera; the
-    /// level HUDs centre theirs.
-    private var isAlert: Bool {
-        switch transient.kind {
-        case .volume, .brightness: return false
-        default: return true
-        }
-    }
     /// Space kept between a wing's content and the camera.
     private let cameraGap: CGFloat = 8
 
-    /// Two wings of exactly equal width either side of the camera. Level HUDs centre
-    /// their icon and bar in them, so both sides read as one balanced shape; alerts
-    /// run their words outward from the camera.
+    /// Two wings of exactly equal width either side of the camera, each with its content
+    /// centred in it, so both sides read as one balanced shape: nothing is pushed to the far
+    /// ends with an empty stretch beside the camera.
     private var stacked: (title: String, symbol: String, detail: String, tint: Transient.TintColor)? {
         if !singleLine, case .alert(let symbol, let title, let detail, let tint) = transient.kind,
            Transient.alertIsStacked(title: title, detail: detail) {
@@ -37,10 +29,10 @@ struct TransientView: View {
                 GeometryReader { geo in
                     let wing = max((geo.size.width - state.notchSize.width) / 2 - cameraGap, 0)
                     HStack(spacing: 0) {
-                        icon(s.symbol, tint: s.tint).frame(width: wing, alignment: .leading)
+                        icon(s.symbol, tint: s.tint).frame(width: wing, alignment: .center)
                         Spacer(minLength: 0)
                         Text(s.detail).islandLabel(.semibold, size: 11).foregroundStyle(color(for: s.tint)).lineLimit(1)
-                            .frame(width: wing, alignment: .trailing)
+                            .frame(width: wing, alignment: .center)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -63,10 +55,10 @@ struct TransientView: View {
             let wing = max((geo.size.width - state.notchSize.width) / 2 - cameraGap, 0)
             HStack(spacing: 0) {
                 leading
-                    .frame(width: wing, alignment: isAlert ? .leading : .center)
+                    .frame(width: wing, alignment: .center)
                 Spacer(minLength: 0)
                 trailing(width: wing)
-                    .frame(width: wing, alignment: isAlert ? .trailing : .center)
+                    .frame(width: wing, alignment: .center)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
