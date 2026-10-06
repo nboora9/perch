@@ -109,6 +109,12 @@ final class IslandState: ObservableObject {
     /// Where the island just came from, so leaving the Glance animates like entering it.
     private(set) var previousMode: IslandMode = .collapsed
     @Published var transient: Transient?
+
+    /// Why the island has stepped aside, if it has (P1-17, P1-18).
+    enum Quiet: Equatable { case fullScreen, sharing }
+    @Published var quiet: Quiet?
+    /// Alerts that arrived while quiet; summarised when it ends (P1-19).
+    var held: [Transient] = []
     /// Which page of `Preferences.design` the expanded island is showing.
     @Published var page: Int = 0
     /// Arranging items directly on the island.
@@ -335,6 +341,13 @@ final class IslandState: ObservableObject {
     // MARK: transients
 
     func present(_ t: Transient) {
+        // While quiet, levels you're changing still show; everything else waits.
+        if quiet != nil {
+            switch t.kind {
+            case .volume, .brightness: break
+            default: held.append(t); return
+            }
+        }
         transientWork?.cancel()
         withAnimation(.island) { transient = t }
         let work = DispatchWorkItem { [weak self] in

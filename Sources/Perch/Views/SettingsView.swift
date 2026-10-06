@@ -1120,6 +1120,39 @@ struct SettingsView: View {
         } footer: {
             Footnote("Each appears briefly beside the camera, then folds away. The unlock and lock animations live in Lock & Unlock.")
         }
+        Section {
+            Toggle("Step aside while an app is full screen", isOn: $prefs.quietInFullScreen)
+            Toggle("Step aside while the screen is shared or recorded", isOn: $prefs.quietWhileSharing)
+            if prefs.quietInFullScreen {
+                ForEach(prefs.quietExceptions, id: \.self) { id in
+                    LabeledContent {
+                        Button("Remove") { prefs.quietExceptions.removeAll { $0 == id } }
+                    } label: {
+                        Label(Self.appName(id), systemImage: "macwindow")
+                    }
+                }
+                Button("Keep the Island in an App's Full Screen…") { addQuietException() }
+            }
+        } header: {
+            Text("Quiet")
+        } footer: {
+            Footnote("While \(Brand.name) steps aside, alerts wait and appear as one summary when you're back. Volume and brightness still show when you change them, and ⌃⌥C still opens Controls.")
+        }
+    }
+
+    private static func appName(_ bundleID: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
+    }
+
+    private func addQuietException() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.prompt = "Keep the Island"
+        guard panel.runModal() == .OK, let url = panel.url,
+              let id = Bundle(url: url)?.bundleIdentifier, !prefs.quietExceptions.contains(id) else { return }
+        prefs.quietExceptions.append(id)
     }
 
     // MARK: Siri & Feedback
