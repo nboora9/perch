@@ -18,6 +18,10 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
   with the macOS report attached (Mail), or a pre-filled email with the report shown in
   Finder (other mail apps). Nothing is sent without a click.
+- **Welcome tour (P1-14…16):** a card under the notch teaches hover, click, swipe and
+  Controls by doing them, offers three starting layouts (Minimal, Music, Productive), then
+  asks for Accessibility and Calendar one at a time with a live status. Replaces opening
+  Settings on first launch; replay from Settings › General.
 - **Quiet modes (P1-17…19):** the island steps aside while an app is full screen on its
   screen (per-app exceptions) and while the screen is shared or recorded; alerts wait and
   come back as one summary ("2 alerts while you were sharing"). Volume and brightness still

@@ -697,6 +697,7 @@ final class NotchController: NSObject {
     @discardableResult
     func perform(_ action: PerchAction, on island: Island?, source: String) -> String {
         usage.record(action, source: source)
+        Onboarding.shared.saw(action)
         let state = island?.state
         let step = 1.0 / 16.0
         switch action {
@@ -1388,6 +1389,14 @@ final class NotchController: NSObject {
                                                                height: edit.height - IslandState.editToolbarHeight - 2))
             canvas.placements.append(placed)
             withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command == "tour:start" {
+            Onboarding.shared.start(rerun: true)
+        } else if command.hasPrefix("tour:choose:"), let preset = Onboarding.Preset(rawValue: String(command.dropFirst(12))) {
+            Onboarding.shared.choose(preset)
+        } else if command == "tour:next" {
+            Onboarding.shared.advance()
+        } else if command == "tour:finish" {
+            Onboarding.shared.finish()
         } else if command.hasPrefix("quiet:") {
             switch command.dropFirst(6) {
             case "sharing": QuietWatch.forced = .some(.sharing)
@@ -1536,6 +1545,9 @@ final class NotchController: NSObject {
                 }
             }
         }
+        if let panel = Onboarding.shared.panel, let view = panel.contentView {
+            Self.render(view, rect: view.bounds, to: dir.appendingPathComponent("onboarding.png"))
+        }
         if let view = settingsWindow?.contentView, settingsWindow?.isVisible == true {
             Self.render(view, rect: view.bounds, to: dir.appendingPathComponent("settings.png"))
         }
@@ -1579,6 +1591,7 @@ final class NotchController: NSObject {
                 "activities": activities.activities.map(\.id),
                 "update": "\(UpdateService.shared.phase)",
                 "pendingReports": ReportService.shared.pending.map(\.lastPathComponent),
+                "tour": Onboarding.shared.step.map { "\($0)" } ?? "none",
                 "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count)" },
                 "voiceReply": "\(voice.phase)",
             ] as [String: Any],
