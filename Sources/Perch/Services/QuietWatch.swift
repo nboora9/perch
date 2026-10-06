@@ -50,13 +50,25 @@ final class QuietWatch {
         if let forced = Self.forced { return forced }
         #endif
         if prefs.quietWhileSharing, Self.screenIsBeingCaptured() { return .sharing }
-        if prefs.quietInFullScreen, let front = NSWorkspace.shared.frontmostApplication,
+        // Only a screen without a notch: on a notched Mac, full-screen apps leave the notch's
+        // band black, so the island there covers nothing and never needs to step aside.
+        if prefs.quietInFullScreen, !Self.hasNotch(screen), let front = NSWorkspace.shared.frontmostApplication,
            !prefs.quietExceptions.contains(front.bundleIdentifier ?? ""),
            front.bundleIdentifier != Bundle.main.bundleIdentifier,
            Self.app(front, fills: screen) {
             return .fullScreen
         }
         return nil
+    }
+
+    static func hasNotch(_ screen: NSScreen) -> Bool { screen.safeAreaInsets.top > 0 }
+
+    /// Whether the pointer at `point` is reaching for a stepped-aside island: pressed against the
+    /// top edge of its screen, within reach of the island's middle (a generous zone, like the
+    /// full-screen menu bar's).
+    static func reaches(_ point: CGPoint, screen: CGRect, islandMidX: CGFloat, halfWidth: CGFloat) -> Bool {
+        point.y >= screen.maxY - 2 && point.y <= screen.maxY + 1
+            && abs(point.x - islandMidX) <= halfWidth + 60
     }
 
     /// True when another process is capturing the screen: a shared screen in Zoom, Meet or

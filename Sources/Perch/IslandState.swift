@@ -113,6 +113,11 @@ final class IslandState: ObservableObject {
     /// Why the island has stepped aside, if it has (P1-17, P1-18).
     enum Quiet: Equatable { case fullScreen, sharing }
     @Published var quiet: Quiet?
+    /// Quiet, but called back: the pointer reached the top edge above it, the way the menu bar
+    /// comes back in full screen. It works normally until you move away with it closed.
+    @Published var summoned = false
+    /// Stepped aside right now: quiet, not called back, and nothing showing.
+    var steppedAside: Bool { quiet != nil && !summoned && mode == .collapsed && transient == nil && !editing }
     /// Alerts that arrived while quiet; summarised when it ends (P1-19).
     var held: [Transient] = []
     /// Which page of `Preferences.design` the expanded island is showing.

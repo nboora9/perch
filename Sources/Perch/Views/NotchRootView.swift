@@ -52,7 +52,7 @@ struct NotchRootView: View {
     /// being edited, or the skin has nothing to say. A newer moment replaces an older one.
     private func playMoment(_ event: SkinEvent) {
         guard prefs.skinMoments, !prefs.reduceMotion, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-              state.quiet == nil, !state.editing,
+              state.quiet == nil || state.summoned, !state.editing,
               let effect = Skin.find(prefs.skinID)?.effect(for: event) else { return }
         let run = SkinMomentRun(effect: effect)
         momentRun = run
@@ -100,8 +100,10 @@ struct NotchRootView: View {
             }
         }
         // Quiet: the island steps aside unless something you asked for is showing.
-        .opacity(state.quiet != nil && state.mode == .collapsed && state.transient == nil && !state.editing ? 0 : 1)
+        // Reaching for the top edge calls it back, as the menu bar comes back in full screen.
+        .opacity(state.steppedAside ? 0 : 1)
         .animation(.easeInOut(duration: 0.25), value: state.quiet)
+        .animation(.easeInOut(duration: 0.2), value: state.summoned)
     }
 
     private var currentShape: NotchShape {

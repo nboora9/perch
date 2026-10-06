@@ -153,6 +153,7 @@ final class NotchController: NSObject {
             let was = state.quiet
             withAnimation(.island) {
                 state.quiet = quiet
+                state.summoned = false
                 if quiet != nil, !state.editing { state.mode = .collapsed }
             }
             if quiet == nil, let was, !state.held.isEmpty {
@@ -709,7 +710,8 @@ final class NotchController: NSObject {
     /// A recognised gesture on one island → whatever Settings › Gestures maps it to.
     func gesture(_ kind: GestureKind, on island: Island?) {
         // A stepped-aside island ignores hovers and gestures; keys and voice still work.
-        if (island ?? activeIsland)?.state.quiet != nil { return }
+        // Unless you've called it back by reaching for the top edge.
+        if let state = (island ?? activeIsland)?.state, state.quiet != nil, !state.summoned { return }
         let action = prefs.action(for: kind)
         (island ?? activeIsland)?.state.log("gesture \(kind.rawValue) -> \(action.rawValue)")
         guard action != .none else { return }
@@ -1025,10 +1027,22 @@ final class NotchController: NSObject {
         }
     }
 
-    private func updateClickThrough() {
-        let screenPoint = NSEvent.mouseLocation
+    private func updateClickThrough(at point: NSPoint? = nil) {
+        let screenPoint = point ?? NSEvent.mouseLocation
         for island in islands {
-            let hidden = island.state.quiet != nil && island.state.mode == .collapsed && island.state.transient == nil
+            let state = island.state
+            if state.quiet != nil {
+                let midX = island.window.frame.midX, half = max(island.host.interactiveFrame.width, state.notchSize.width) / 2
+                if !state.summoned,
+                   QuietWatch.reaches(screenPoint, screen: island.screen.frame, islandMidX: midX, halfWidth: half) {
+                    withAnimation(.island) { state.summoned = true }
+                } else if state.summoned, state.mode == .collapsed, state.transient == nil, !state.editing,
+                          !island.host.interactiveFrame.insetBy(dx: -24, dy: -24).contains(island.window.convertPoint(fromScreen: screenPoint)) {
+                    // Moved away with it closed: step aside again.
+                    withAnimation(.island) { state.summoned = false }
+                }
+            }
+            let hidden = state.steppedAside
             let inside = !hidden && island.host.interactiveFrame.contains(island.window.convertPoint(fromScreen: screenPoint))
             if island.window.ignoresMouseEvents == inside {
                 island.window.ignoresMouseEvents = !inside
@@ -1478,6 +1492,11 @@ final class NotchController: NSObject {
             Onboarding.shared.advance()
         } else if command == "tour:finish" {
             Onboarding.shared.finish()
+        } else if command == "reach" || command == "unreach" {
+            // The pointer pressed against the top edge above the island, or moved well away.
+            guard let island = islands.first else { return }
+            let f = island.screen.frame
+            updateClickThrough(at: command == "reach" ? NSPoint(x: f.midX, y: f.maxY - 1) : NSPoint(x: f.midX, y: f.midY))
         } else if command.hasPrefix("quiet:") {
             switch command.dropFirst(6) {
             case "sharing": QuietWatch.forced = .some(.sharing)
@@ -1680,7 +1699,7 @@ final class NotchController: NSObject {
                 "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
                 "health": FeatureHealth.items(nowPlayingLive: media.nowPlayingLive).map { "\($0.id)=\($0.status == .ok ? "ok" : "fallback")" },
                 "tour": Onboarding.shared.step.map { "\($0)" } ?? "none",
-                "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count)" },
+                "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count) summoned=\($0.state.summoned)" },
                 "voiceReply": "\(voice.phase)",
             ] as [String: Any],
             "voice": "\(voice.phase)",
