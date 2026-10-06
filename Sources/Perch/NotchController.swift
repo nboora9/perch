@@ -654,13 +654,48 @@ final class NotchController: NSObject {
             }
             // ⌃⌥C: Controls on the screen you're working on.
             if event.keyCode == 8, self.prefs.controlsHotkey {
-                self.perform(.showControls, on: self.activeIsland ?? self.islandUnderPointer ?? self.islands.first, source: "hotkey")
+                let island = self.activeIsland ?? self.islandUnderPointer ?? self.islands.first
+                self.perform(.showControls, on: island, source: "hotkey")
+                self.focusForKeyboard(island)
+                return true
+            }
+            // ⌃⌥I: open the island and drive it from the keyboard (P1-21).
+            if event.keyCode == 34, self.prefs.controlsHotkey {
+                let island = self.activeIsland ?? self.islandUnderPointer ?? self.islands.first
+                self.perform(.openIsland, on: island, source: "hotkey")
+                self.focusForKeyboard(island)
                 return true
             }
             return false
         }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { _ = handler($0) }) { hotkeyMonitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { handler($0) ? nil : $0 }) { hotkeyMonitors.append(l) }
+    }
+
+    private let islandKeys = IslandKeys()
+
+    /// Lets the keyboard drive an island opened from the keyboard, without taking focus from
+    /// the app in front: ← → change page (in Controls: volume), ↑ ↓ brightness in Controls,
+    /// Space plays or pauses, Esc closes. See `IslandKeys`.
+    private func focusForKeyboard(_ island: Island?) {
+        guard let island else { return }
+        islandKeys.stillOpen = { island.state.mode != .collapsed }
+        islandKeys.onKey = { [weak self] key in
+            guard let self else { return false }
+            let controls = island.state.mode == .controls
+            switch key {
+            case .left: _ = self.perform(controls ? .volumeDown : .previousPage, on: island, source: "key")
+            case .right: _ = self.perform(controls ? .volumeUp : .nextPage, on: island, source: "key")
+            case .up: guard controls else { return false }; _ = self.perform(.brightnessUp, on: island, source: "key")
+            case .down: guard controls else { return false }; _ = self.perform(.brightnessDown, on: island, source: "key")
+            case .space: _ = self.perform(.playPause, on: island, source: "key")
+            case .escape:
+                _ = self.perform(.closeIsland, on: island, source: "key")
+                self.islandKeys.stop()
+            }
+            return true
+        }
+        islandKeys.start()
     }
 
     // MARK: gestures and actions
@@ -1390,6 +1425,13 @@ final class NotchController: NSObject {
                                                                height: edit.height - IslandState.editToolbarHeight - 2))
             canvas.placements.append(placed)
             withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command.hasPrefix("postkey:"), let code = CGKeyCode(String(command.dropFirst(8))) {
+            // A real key press, posted with Perch's own Accessibility permission.
+            for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) }
+        } else if command == "keyboard:open" {
+            let island = activeIsland ?? islands.first
+            _ = perform(.openIsland, on: island, source: "hotkey")
+            focusForKeyboard(island)
         } else if command == "tour:start" {
             Onboarding.shared.start(rerun: true)
         } else if command.hasPrefix("tour:choose:"), let preset = Onboarding.Preset(rawValue: String(command.dropFirst(12))) {
@@ -1594,6 +1636,8 @@ final class NotchController: NSObject {
                 "activities": activities.activities.map(\.id),
                 "update": "\(UpdateService.shared.phase)",
                 "pendingReports": ReportService.shared.pending.map(\.lastPathComponent),
+                "islandKeys": "\(islandKeys.isActive) seen=\(islandKeys.seen) last: \(islandKeys.last)",
+                "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
                 "tour": Onboarding.shared.step.map { "\($0)" } ?? "none",
                 "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count)" },
                 "voiceReply": "\(voice.phase)",

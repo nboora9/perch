@@ -869,11 +869,11 @@ struct SettingsView: View {
         }
 
         Section {
-            Toggle("⌃⌥C opens and closes Controls", isOn: $prefs.controlsHotkey)
+            Toggle("⌃⌥C opens Controls, ⌃⌥I opens the island", isOn: $prefs.controlsHotkey)
         } header: {
             Text("Keyboard")
         } footer: {
-            Footnote("Works from any app, on the screen you're using. Right-click the island for Controls too. The voice shortcut, ⌃⌥Space, is in Voice & Claude.")
+            Footnote("Works from any app, on the screen you're using. Then ← → change page (in Controls: volume), ↑ ↓ change brightness in Controls, Space plays or pauses, and Esc closes, without leaving the app you're in. The voice shortcut, ⌃⌥Space, is in Voice & Claude.")
         }
     }
 

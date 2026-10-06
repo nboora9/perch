@@ -128,7 +128,7 @@ extension AnyTransition {
 
     /// How one item arrives in a style. Cascade's stagger comes from `CanvasView`.
     static func styled(_ style: HoverStyle) -> AnyTransition {
-        if Preferences.shared.reduceMotion { return .opacity }
+        if Preferences.shared.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return .opacity }
         switch style {
         case .swell: return .islandMorph
         case .cascade: return .scale(scale: 0.5).combined(with: .opacity).combined(with: .offset(y: -6))
@@ -164,10 +164,17 @@ struct IslandBackgroundView<S: Shape>: View {
     let raised: Bool
     @EnvironmentObject var prefs: Preferences
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    /// With Reduce Transparency on (System Settings › Accessibility › Display), see-through
+    /// looks become solid, so text on the island always has a steady background.
+    private var effective: IslandBackground {
+        reduceTransparency && (prefs.background == .glass || prefs.background == .clear) ? .solid : prefs.background
+    }
 
     var body: some View {
         ZStack {
-            switch prefs.background {
+            switch effective {
             case .solid:
                 shape.fill(scheme == .dark ? Color.black : Color(white: 0.97))
             case .tinted:
