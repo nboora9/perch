@@ -30,3 +30,16 @@ struct ActivityTests {
         #expect(Set(LiveActivity.Kind.allCases.map(\.priority)).count == LiveActivity.Kind.allCases.count)
     }
 }
+
+@Suite("Crash report detection")
+struct ReportTests {
+    @Test(arguments: ["Perch-2026-10-02-113741.ips", "Perch_2026-10-02-113741_Mac.hang", "Perch-2026-10-02.crash"])
+    func perchReportsAreFound(_ name: String) {
+        #expect(ReportService.isReport(name, executable: "Perch"))
+    }
+
+    @Test(arguments: ["Safari-2026-10-02.ips", "PerchHelper-2026.ips", "Perch-notes.txt", "perch-2026.ips"])
+    func othersAreIgnored(_ name: String) {
+        #expect(!ReportService.isReport(name, executable: "Perch"))
+    }
+}

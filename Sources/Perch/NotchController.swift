@@ -50,6 +50,7 @@ final class NotchController: NSObject {
         installFileDragMonitor()
         observeLockedCapabilities()
         observeUpdates()
+        offerCrashReport()
         #if DEBUG
         installDiagnostics()
         #endif
@@ -136,6 +137,16 @@ final class NotchController: NSObject {
 
     private func present(_ transient: Transient) {
         activeIsland?.state.present(transient)
+    }
+
+    /// Perch crashed last time: say so once, a little after launch. Sending is a click away
+    /// in the menu bar and Settings; nothing is sent by itself.
+    private func offerCrashReport() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard ReportService.shared.scan() else { return }
+            self?.present(Transient(kind: .alert(symbol: "exclamationmark.bubble.fill", title: "\(Brand.name) quit unexpectedly",
+                                                 detail: "Send Report in the menu", tint: .yellow), duration: 4.5))
+        }
     }
 
     /// A newer Perch was found: say so once, quietly. Installing is in the menu bar and Settings.
@@ -1349,6 +1360,8 @@ final class NotchController: NSObject {
                                                                height: edit.height - IslandState.editToolbarHeight - 2))
             canvas.placements.append(placed)
             withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command == "report:dismiss" {
+            ReportService.shared.dismissReports()
         } else if command == "update:check" {
             UpdateService.shared.check()
         } else if command == "update:install" {
@@ -1530,6 +1543,7 @@ final class NotchController: NSObject {
                 "mediaHiddenReason": media.hiddenReason ?? "",
                 "activities": activities.activities.map(\.id),
                 "update": "\(UpdateService.shared.phase)",
+                "pendingReports": ReportService.shared.pending.map(\.lastPathComponent),
                 "voiceReply": "\(voice.phase)",
             ] as [String: Any],
             "voice": "\(voice.phase)",

@@ -13,6 +13,7 @@ struct SettingsView: View {
     @ObservedObject private var healthSync = HealthSync.shared
     @ObservedObject private var licence = LicenseStore.shared
     @ObservedObject private var updates = UpdateService.shared
+    @ObservedObject private var reports = ReportService.shared
     @State private var phoneShortcutStatus: String?
 
     /// Opens on this pane instead of the default.
@@ -47,7 +48,7 @@ struct SettingsView: View {
             case .clock: return "Clock"
             case .media: return "Media & HUDs"
             case .alerts: return "Alerts"
-            case .feedback: return "Siri & Feedback"
+            case .feedback: return "Feedback"
             }
         }
         var symbol: String {
@@ -227,6 +228,23 @@ struct SettingsView: View {
             Text("Updates")
         } footer: {
             Footnote("\(Brand.name) looks for a new version about once a day. Updates are signed; \(Brand.name) installs only ones it can verify, using the same installer you used.")
+        }
+        if !reports.pending.isEmpty {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.bubble.fill").font(.system(size: 20)).foregroundStyle(.yellow)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(Brand.name) quit unexpectedly").font(.headline)
+                        Text("Sending the report helps fix it. It opens an email you can read before sending.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button("Not Now") { reports.dismissReports() }
+                    Button("Send Report") { reports.sendReports() }.buttonStyle(.borderedProminent)
+                }
+            } header: {
+                Text("Crash report")
+            }
         }
         Section("Behaviour") {
             Toggle("Start \(Brand.name) at login", isOn: $prefs.launchAtLogin)
@@ -1110,6 +1128,25 @@ struct SettingsView: View {
     private var feedbackPane: some View {
         Section {
             HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "envelope.circle.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Send feedback").font(.headline)
+                    Text("Tell us what you expected and what happened. It opens an email with your \(Brand.name) version, macOS and Mac model already filled in.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack {
+                Button("Send Feedback…") { reports.sendFeedback() }.buttonStyle(.borderedProminent)
+                Spacer()
+                Text(Brand.feedbackEmail).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }
+        #if DEBUG
+        Section {
+            HStack(alignment: .top, spacing: 14) {
                 Image(systemName: "waveform.circle.fill")
                     .font(.system(size: 34))
                     .foregroundStyle(LinearGradient(colors: [.purple, .pink, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -1154,6 +1191,7 @@ struct SettingsView: View {
                 }
             }
         }
+        #endif
     }
 }
 

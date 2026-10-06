@@ -13,6 +13,11 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - Claude models: Opus 5.5, Sonnet 5.5, Fable 5.1, Haiku 4.5; older saved choices move up.
 - Debug test commands no longer count as usage in Insights.
 - No compiler warnings.
+- **Send Feedback…** (menu and Settings › Feedback) opens an email to the developer with
+  version, macOS and Mac model filled in. The Siri "tell Claude" inbox is Debug-only.
+- **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
+  with the macOS report attached (Mail), or a pre-filled email with the report shown in
+  Finder (other mail apps). Nothing is sent without a click.
 
 ### Added
 - Version control, repository structure, contributing guide and this changelog (P1-01).
