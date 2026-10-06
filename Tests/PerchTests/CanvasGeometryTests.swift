@@ -63,6 +63,18 @@ struct CanvasGeometryTests {
         #expect(r[0].x == -r[1].x)   // still symmetric
     }
 
+    /// The hover bug on an external display: a date and a clock below the camera row slid in
+    /// under the centred volume slider. Rows below the camera keep their places.
+    @Test func notchlessScreensLeaveRowsBelowTheCameraAlone() {
+        let date = widget(x: -150, y: 90, w: 60, h: 20)
+        let slider = widget(x: 0, y: 90, w: 140, h: 20)
+        let time = widget(x: 150, y: 90, w: 60, h: 20)
+        let r = CanvasGeometry.resolved([date, slider, time], notch: notch, physical: false, customs: [])
+        #expect(r == [date, slider, time])
+        #expect(!r[0].frame(customs: []).intersects(r[1].frame(customs: [])))
+        #expect(!r[2].frame(customs: []).intersects(r[1].frame(customs: [])))
+    }
+
     @Test func emptyIslandSizes() {
         #expect(CanvasGeometry.size(of: [], notch: notch, physical: true, customs: [], open: false) == notch)
         let open = CanvasGeometry.size(of: [], notch: notch, physical: true, customs: [], open: true)

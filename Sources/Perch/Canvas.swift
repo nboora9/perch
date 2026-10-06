@@ -230,14 +230,19 @@ enum CanvasGeometry {
     }
 
     /// Where each item really sits on a given screen. Notch-less screens have no camera
-    /// to work around, so items either side of it close in on the centre.
+    /// to work around, so items either side of it close in on the centre. Only items in the
+    /// camera's band move: rows below it were never pushed apart by the camera, and moving
+    /// them would slide a date or a clock under a centred slider.
     static func resolved(_ placements: [Placement], notch: CGSize, physical: Bool, customs: [CustomWidget]) -> [Placement] {
         placements.map { p in
             var q = avoidingCamera(p, notch: notch, physical: true, customs: customs)
             if !physical {
                 let f = q.frame(customs: customs)
+                let inCameraBand = f.minY < notch.height + 2
                 let shift = notch.width / 2 + cameraClearance - 4
-                if f.minX >= notch.width / 2 { q.x -= shift } else if f.maxX <= -notch.width / 2 { q.x += shift }
+                if inCameraBand {
+                    if f.minX >= notch.width / 2 { q.x -= shift } else if f.maxX <= -notch.width / 2 { q.x += shift }
+                }
             }
             return q
         }
