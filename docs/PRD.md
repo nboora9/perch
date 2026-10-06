@@ -135,7 +135,22 @@ downloadable from the website; licence purchase works end to end.
 | 5 | Price | **Open.** Benchmarks: Hazel $42, Keyboard Maestro $36, BetterTouchTool $25 | Needed before the store is set up (week 3). |
 | 6 | Beta group | Open | Needed by week 5. |
 
-**Open decisions raised in week 2** (gating is built but switched off until these are made):
+**Decided 6 October 2026**
+
+| # | Decision | Outcome | Effect |
+|---|---|---|---|
+| 12 | What's paid | **The island is free; the paid tier is the AI layer**, named **Perch Intelligence** for now (the app and tier names will change, so both live in one place in code) | The five week 2 gates become free; gating stays for Intelligence features. Resolves 7–10 |
+| 13 | AI compute | **Open, direction set:** a local model shipped with Intelligence, plus a subscription for our own bundle of AI models; the user's own API key considered later | Pricing model for Intelligence waits on this |
+| 2 | Store | **None yet.** Perch ships through our own installer | P1-11 stays open; Buy stays disabled |
+| 5 | Price | **Later** | — |
+| 1 | Apple Developer Program | **Not yet** | P1-05…10 stay blocked; the unsigned installer with "Open Anyway" continues |
+| 14 | Minimum macOS | **Free app on macOS 14+; Intelligence's on-device AI on macOS 26** | Replaces P1-32's flat macOS 26 minimum |
+| 16 | Crash reports | **One-click "Send Report" email** after a crash; nothing sent without a click | P1-23 |
+| 17 | Feedback | **"Send Feedback…" opens an email** to the developer with version, macOS and Mac filled in | Replaces the dev-only Claude inbox in shared builds |
+| 18 | Settings | **Keep 14 panes, add search**; a regroup may come later | P1-20 rescoped |
+| — | Claude assistant test | Skipped for now; must pass before Phase 2 builds on it | |
+
+**Open decisions raised in week 2** (7–10 resolved by 12 above) (gating is built but switched off until these are made):
 
 | # | Decision | Options | Blocks |
 |---|---|---|---|
