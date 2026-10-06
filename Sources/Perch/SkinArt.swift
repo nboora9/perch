@@ -6,6 +6,10 @@ import SwiftUI
 enum Emblem: String, CaseIterable {
     case lion, wolf, searchlight
     case serpent, eagle, badger, dragon, stag, kraken, rose, sunSpear, trout, falcon
+    /// Carriers for the skins' moments: an owl brings wizarding post, a raven the houses' news.
+    case owl, raven
+    /// Perch's own mark (the island pill in its squircle), and the new collections' crests.
+    case perchMark, shuriken, blossom
 
     /// The emblem's silhouette in `rect`.
     func path(in rect: CGRect) -> Path {
@@ -156,6 +160,48 @@ enum Emblem: String, CaseIterable {
             p.addPath(moon)
             // The falcon, wings displayed, flying out of the moon's open side.
             p.addPath(Emblem.eagle.path(in: CGRect(x: ox + 0.38 * s, y: oy + 0.20 * s, width: 0.56 * s, height: 0.56 * s)))
+        case .owl:
+            // An owl in flight seen from the front: round head with ear tufts, wings spread.
+            p.addEllipse(in: CGRect(x: ox + 0.36 * s, y: oy + 0.22 * s, width: 0.28 * s, height: 0.26 * s))
+            poly([(0.38, 0.26), (0.36, 0.14), (0.45, 0.24)]); poly([(0.62, 0.26), (0.64, 0.14), (0.55, 0.24)])
+            poly([(0.40, 0.42), (0.60, 0.42), (0.58, 0.74), (0.50, 0.80), (0.42, 0.74)])
+            for side in [-1.0, 1.0] {
+                poly([(0.5 + side * 0.08, 0.44), (0.5 + side * 0.46, 0.30), (0.5 + side * 0.40, 0.42), (0.5 + side * 0.44, 0.48),
+                      (0.5 + side * 0.30, 0.56), (0.5 + side * 0.10, 0.62)])
+            }
+        case .raven:
+            // A raven in flight, side on: long beak, swept wings, wedge tail.
+            poly([(0.10, 0.46), (0.26, 0.40), (0.34, 0.42), (0.62, 0.40), (0.92, 0.52), (0.62, 0.52), (0.40, 0.56), (0.26, 0.50)])
+            poly([(0.36, 0.42), (0.60, 0.10), (0.56, 0.42)])
+            poly([(0.44, 0.46), (0.74, 0.20), (0.62, 0.44)])
+        case .perchMark:
+            // The app icon's mark: a squircle ring with the island pill where the notch sits.
+            p.addPath(Path(roundedRect: CGRect(x: ox + 0.10 * s, y: oy + 0.10 * s, width: 0.80 * s, height: 0.80 * s), cornerRadius: 0.18 * s, style: .continuous)
+                .strokedPath(StrokeStyle(lineWidth: 0.08 * s)))
+            p.addPath(Path(roundedRect: CGRect(x: ox + 0.29 * s, y: oy + 0.30 * s, width: 0.42 * s, height: 0.13 * s), cornerRadius: 0.065 * s))
+        case .shuriken:
+            // A four-point throwing star with a hollow hub.
+            for k in 0..<4 {
+                let a = Double.pi / 2 * Double(k) - .pi / 2
+                let tip = (0.5 + cos(a) * 0.48, 0.5 + sin(a) * 0.48)
+                let l = (0.5 + cos(a - 0.62) * 0.16, 0.5 + sin(a - 0.62) * 0.16)
+                let r = (0.5 + cos(a + 0.9) * 0.13, 0.5 + sin(a + 0.9) * 0.13)
+                poly([(CGFloat(l.0), CGFloat(l.1)), (CGFloat(tip.0), CGFloat(tip.1)), (CGFloat(r.0), CGFloat(r.1)), (0.5, 0.5)])
+            }
+            p.addEllipse(in: CGRect(x: ox + 0.43 * s, y: oy + 0.43 * s, width: 0.14 * s, height: 0.14 * s))
+        case .blossom:
+            // A five-petal blossom, each petal notched at its tip.
+            for k in 0..<5 {
+                let a = Double.pi * 2 * Double(k) / 5 - .pi / 2
+                func at(_ r: Double, _ d: Double) -> (CGFloat, CGFloat) { (CGFloat(0.5 + cos(a + d) * r), CGFloat(0.5 + sin(a + d) * r)) }
+                var petal = Path()
+                petal.move(to: pt(0.5, 0.5))
+                let l = at(0.40, -0.42), r = at(0.40, 0.42), notch = at(0.38, 0), lt = at(0.47, -0.12), rt = at(0.47, 0.12)
+                petal.addQuadCurve(to: pt(lt.0, lt.1), control: pt(l.0, l.1))
+                petal.addLine(to: pt(notch.0, notch.1)); petal.addLine(to: pt(rt.0, rt.1))
+                petal.addQuadCurve(to: pt(0.5, 0.5), control: pt(r.0, r.1))
+                p.addPath(petal)
+            }
         }
         return p
     }
@@ -199,7 +245,7 @@ enum Emblem: String, CaseIterable {
         case .trout:
             line((0.62, 0.44), (0.63, 0.45))                                          // eye
             line((0.30, 0.50), (0.58, 0.46))                                          // lateral line
-        case .falcon:
+        case .falcon, .owl, .raven, .perchMark, .shuriken, .blossom:
             break
         }
         return p
@@ -676,12 +722,230 @@ struct ThunderGodArt: View {
     }
 }
 
+/// Six Gems: a gold band across deep violet, six gems set in it, each with its own glow.
+struct SixGemsArt: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack {
+                RadialGradient(colors: [Color(hex: "#4A1F78"), Color(hex: "#22103A"), Color(hex: "#0C0616")], center: .center, startRadius: 0, endRadius: w * 0.7)
+                Canvas { ctx, size in
+                    for i in 0..<60 {
+                        let p = CGPoint(x: SkinPatternView.noise(i, 91) * size.width, y: SkinPatternView.noise(i, 92) * size.height)
+                        let r = 0.6 + SkinPatternView.noise(i, 93) * 1.4
+                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.35)))
+                    }
+                }
+                // The band: an arc of gold, like a gauntlet's knuckle plate.
+                Path { p in
+                    p.addArc(center: CGPoint(x: w / 2, y: w * 1.05), radius: w * 0.55, startAngle: .degrees(212), endAngle: .degrees(328), clockwise: false)
+                }
+                .stroke(LinearGradient(colors: Skin.goldMetal, startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: w * 0.13, lineCap: .round))
+                .shadow(color: .black.opacity(0.5), radius: w * 0.02, y: w * 0.015)
+                ForEach(0..<6) { i in
+                    let a = Angle.degrees(222 + Double(i) * 19).radians
+                    let c = CGPoint(x: w / 2 + cos(a) * w * 0.55, y: w * 1.05 + sin(a) * w * 0.55)
+                    let colour = SkinMomentView.gemColours[i]
+                    Circle().fill(RadialGradient(colors: [colour.opacity(0.7), .clear], center: .center, startRadius: 0, endRadius: w * 0.07))
+                        .frame(width: w * 0.14, height: w * 0.14).position(c)
+                    Path { p in
+                        let r = w * 0.04
+                        p.move(to: CGPoint(x: c.x, y: c.y - r * 1.25)); p.addLine(to: CGPoint(x: c.x + r, y: c.y))
+                        p.addLine(to: CGPoint(x: c.x, y: c.y + r * 1.25)); p.addLine(to: CGPoint(x: c.x - r, y: c.y)); p.closeSubpath()
+                    }
+                    .fill(LinearGradient(colors: [.white, colour, colour.mixed(with: .black, 0.4)], startPoint: .top, endPoint: .bottom))
+                }
+            }
+        }
+    }
+}
+
+/// Shadow Runner: dusk orange into black, a spiral mark, a throwing star in flight.
+struct ShadowRunnerArt: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#FF8A1F"), Color(hex: "#B8460C"), Color(hex: "#2A1206"), Color(hex: "#0B0604")], startPoint: .top, endPoint: .bottom)
+                Path { p in
+                    let c = CGPoint(x: w * 0.5, y: w * 0.56)
+                    for k in 0...140 {
+                        let a = Double(k) / 140 * .pi * 6, r = w * (0.02 + Double(k) / 140 * 0.36)
+                        let pt = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
+                        k == 0 ? p.move(to: pt) : p.addLine(to: pt)
+                    }
+                }
+                .stroke(Color.black.opacity(0.55), style: StrokeStyle(lineWidth: w * 0.03, lineCap: .round))
+                Rectangle().fill(Color.black.opacity(0.8)).frame(height: w * 0.08).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, w * 0.1)
+                EmblemView(emblem: .shuriken, metal: Skin.silverMetal, cut: .black)
+                    .frame(width: w * 0.34, height: w * 0.34).rotationEffect(.degrees(18)).position(x: w * 0.72, y: w * 0.3)
+                ForEach(0..<3) { i in
+                    Capsule().fill(Color.white.opacity(0.35 - Double(i) * 0.1)).frame(width: w * 0.22, height: w * 0.008)
+                        .position(x: w * (0.44 - Double(i) * 0.05), y: w * (0.27 + Double(i) * 0.04))
+                }
+            }
+        }
+    }
+}
+
+/// Sakura Blade: the checked weave in green and black, a blade's arc, a blossom.
+struct SakuraBladeArt: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#123A30"), Color(hex: "#0B2620"), Color(hex: "#05110E")], startPoint: .top, endPoint: .bottom)
+                Canvas { ctx, size in
+                    let cell = size.width / 8
+                    for row in 0..<3 { for col in 0..<8 where (row + col) % 2 == 0 {
+                        ctx.fill(Path(CGRect(x: CGFloat(col) * cell, y: size.height - CGFloat(row + 1) * cell, width: cell, height: cell)), with: .color(Color(hex: "#1F7A55")))
+                    } }
+                    for row in 0..<3 { for col in 0..<8 where (row + col) % 2 == 1 {
+                        ctx.fill(Path(CGRect(x: CGFloat(col) * cell, y: size.height - CGFloat(row + 1) * cell, width: cell, height: cell)), with: .color(.black))
+                    } }
+                }
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.12, y: w * 0.62)); p.addQuadCurve(to: CGPoint(x: w * 0.9, y: w * 0.2), control: CGPoint(x: w * 0.45, y: w * 0.2))
+                }
+                .stroke(Color(hex: "#7FE3C0").opacity(0.35), style: StrokeStyle(lineWidth: w * 0.06, lineCap: .round))
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.12, y: w * 0.62)); p.addQuadCurve(to: CGPoint(x: w * 0.9, y: w * 0.2), control: CGPoint(x: w * 0.45, y: w * 0.2))
+                }
+                .stroke(Color.white, style: StrokeStyle(lineWidth: w * 0.012, lineCap: .round))
+                EmblemView(emblem: .blossom, metal: [Color(hex: "#FFE1EA"), Color(hex: "#FFB3CB"), Color(hex: "#E58FAE")], cut: .white)
+                    .frame(width: w * 0.36, height: w * 0.36).position(x: w * 0.36, y: w * 0.42)
+            }
+        }
+    }
+}
+
+/// Ki Surge: night indigo, a golden aura flaring up from below.
+struct KiSurgeArt: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#2A2466"), Color(hex: "#1A1640"), Color(hex: "#0A0820")], startPoint: .top, endPoint: .bottom)
+                Canvas { ctx, size in
+                    let c = CGPoint(x: size.width / 2, y: size.height * 0.62)
+                    for layer in 0..<3 {
+                        var flame = Path()
+                        let n = 18
+                        for k in 0...n {
+                            let a = Double.pi + Double.pi * Double(k) / Double(n)
+                            let spike = k % 2 == 0 ? 1.0 : 0.62
+                            let r = size.width * (0.42 - Double(layer) * 0.1) * spike * (0.8 + 0.4 * sin(Double(k) * 1.3))
+                            let pt = CGPoint(x: c.x + cos(a) * r * 0.8, y: c.y + sin(a) * r * 1.1)
+                            k == 0 ? flame.move(to: pt) : flame.addLine(to: pt)
+                        }
+                        flame.addLine(to: CGPoint(x: c.x + size.width * 0.3, y: size.height)); flame.addLine(to: CGPoint(x: c.x - size.width * 0.3, y: size.height)); flame.closeSubpath()
+                        let colour = [Color(hex: "#FF8A1F"), Color(hex: "#FFC93D"), Color(hex: "#FFF6C8")][layer]
+                        ctx.fill(flame, with: .color(colour.opacity(0.85)))
+                    }
+                }
+                .blur(radius: w * 0.012)
+                Circle().fill(Color.white).frame(width: w * 0.12).position(x: w * 0.5, y: w * 0.6).blur(radius: w * 0.03)
+            }
+        }
+    }
+}
+
+/// Mecha Pilot: violet armour plating, a green hex display, warning stripes.
+struct MechaPilotArt: View {
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#4A2A7A"), Color(hex: "#1F1036"), Color(hex: "#0C0616")], startPoint: .top, endPoint: .bottom)
+                SkinPatternView(pattern: .hexes, ink: Color(hex: "#9CFF6E")).opacity(0.5)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: w * 0.62)); p.addLine(to: CGPoint(x: w * 0.3, y: w * 0.5)); p.addLine(to: CGPoint(x: w * 0.7, y: w * 0.5)); p.addLine(to: CGPoint(x: w, y: w * 0.62))
+                    p.addLine(to: CGPoint(x: w, y: w)); p.addLine(to: CGPoint(x: 0, y: w)); p.closeSubpath()
+                }
+                .fill(LinearGradient(colors: [Color(hex: "#6A3FA8"), Color(hex: "#2A1548")], startPoint: .top, endPoint: .bottom))
+                // A visor slit glowing green.
+                Capsule().fill(Color(hex: "#9CFF6E")).frame(width: w * 0.36, height: w * 0.05).position(x: w * 0.5, y: w * 0.38)
+                    .shadow(color: Color(hex: "#9CFF6E"), radius: w * 0.04)
+                Canvas { ctx, size in
+                    var x = size.width * 0.2
+                    while x < size.width * 0.8 {
+                        var s = Path()
+                        let y = size.height * 0.78
+                        s.move(to: CGPoint(x: x, y: y + size.width * 0.06)); s.addLine(to: CGPoint(x: x + size.width * 0.04, y: y + size.width * 0.06))
+                        s.addLine(to: CGPoint(x: x + size.width * 0.08, y: y)); s.addLine(to: CGPoint(x: x + size.width * 0.04, y: y)); s.closeSubpath()
+                        ctx.fill(s, with: .color(Color(hex: "#FF9A3D")))
+                        x += size.width * 0.08
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Purple Stage: beams fanning up through haze over a sea of light-sticks.
+struct PurpleStageArt: View {
+    var body: some View {
+        GeometryReader { _ in
+            ZStack {
+                LinearGradient(colors: [Color(hex: "#0C0616"), Color(hex: "#26103F"), Color(hex: "#5A2A8A")], startPoint: .top, endPoint: .bottom)
+                Canvas { ctx, size in
+                    for (i, x) in [0.15, 0.38, 0.62, 0.85].enumerated() {
+                        let base = CGPoint(x: size.width * x, y: size.height * 0.78)
+                        let lean = size.width * (i % 2 == 0 ? -0.12 : 0.12)
+                        var beam = Path()
+                        beam.move(to: CGPoint(x: base.x - 4, y: base.y)); beam.addLine(to: CGPoint(x: base.x + 4, y: base.y))
+                        beam.addLine(to: CGPoint(x: base.x + lean + size.width * 0.1, y: 0)); beam.addLine(to: CGPoint(x: base.x + lean - size.width * 0.1, y: 0)); beam.closeSubpath()
+                        ctx.fill(beam, with: .linearGradient(Gradient(colors: [Color(hex: "#E9D5FF").opacity(0.55), .clear]), startPoint: base, endPoint: CGPoint(x: base.x, y: 0)))
+                    }
+                    for row in 0..<3 {
+                        var x = CGFloat(row) * 6
+                        var i = row * 40
+                        while x < size.width {
+                            let y = size.height * (0.82 + CGFloat(row) * 0.06) - SkinPatternView.noise(i, 95) * 6
+                            let r = size.width * 0.012
+                            ctx.fill(Path(ellipseIn: CGRect(x: x - r * 2, y: y - r * 2, width: r * 4, height: r * 4)), with: .color(Color(hex: "#B57BFF").opacity(0.35)))
+                            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(Color(hex: "#F0E0FF")))
+                            x += size.width * 0.06; i += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Perch's official mark, the app icon itself: a black squircle with the island pill where the
+/// notch sits, on Apple's 1024 grid (the same geometry as scripts/make-icon.swift).
+struct PerchMarkIcon: View {
+    var size: CGFloat = 512
+
+    var body: some View {
+        let body = size * 824 / 1024, k = body / 54
+        let shape = RoundedRectangle(cornerRadius: body * 185 / 824, style: .continuous)
+        ZStack(alignment: .top) {
+            shape.fill(LinearGradient(colors: [Color(white: 0.16), .black], startPoint: .top, endPoint: .bottom))
+            shape.strokeBorder(Color.white.opacity(0.08), lineWidth: max(0.5, 3 * size / 1024))
+            Capsule().fill(Color.white.opacity(0.92))
+                .frame(width: 26 * k, height: 8 * k)
+                .offset(y: body / 2 - 4 * k - 8 * k)
+        }
+        .frame(width: body, height: body)
+        .shadow(color: .black.opacity(0.3), radius: 10 * size / 1024, y: 10 * size / 1024)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Every skin's icon, one family: its world's material and an original emblem, with Perch's notch.
 struct SkinArtIcon: View {
     let skin: Skin
     var size: CGFloat = 512
 
     var body: some View {
+        if skin.collection == .perch { PerchMarkIcon(size: size) } else { framed }
+    }
+
+    private var framed: some View {
         IconFrame(size: size) {
             switch skin.id {
             case "night-guardian": NightGuardianArt()
@@ -689,6 +953,12 @@ struct SkinArtIcon: View {
             case "sky-hero": SkyHeroArt()
             case "iron-core": IronCoreArt()
             case "thunder-god": ThunderGodArt()
+            case "six-gems": SixGemsArt()
+            case "shadow-runner": ShadowRunnerArt()
+            case "sakura-blade": SakuraBladeArt()
+            case "ki-surge": KiSurgeArt()
+            case "mecha-pilot": MechaPilotArt()
+            case "purple-stage": PurpleStageArt()
             default:
                 if skin.collection == .wizarding { WizardingArt(skin: skin) } else { HouseArt(skin: skin) }
             }

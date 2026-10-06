@@ -69,6 +69,8 @@ final class Preferences: ObservableObject {
     @Published var reduceMotion: Bool { didSet { d.set(reduceMotion, forKey: "reduceMotion") } }
     /// The island skin ("" = none). Colours whichever material and appearance are chosen.
     @Published var skinID: String { didSet { d.set(skinID, forKey: "skinID") } }
+    /// The skin's moments: an owl with the post, a web-line, a searchlight. Off with Reduce Motion.
+    @Published var skinMoments: Bool { didSet { d.set(skinMoments, forKey: "skinMoments") } }
 
     // MARK: Gestures
     /// 0 = needs a long, deliberate swipe to change page; 1 = the lightest flick does it.
@@ -249,7 +251,14 @@ final class Preferences: ObservableObject {
         deviceAnimation = d.object(forKey: "deviceAnimation") == nil ? true : d.bool(forKey: "deviceAnimation")
         dropAnywhere = d.object(forKey: "dropAnywhere") == nil ? true : d.bool(forKey: "dropAnywhere")
         dragCatchDistance = d.object(forKey: "dragCatchDistance") == nil ? 120 : d.double(forKey: "dragCatchDistance")
-        skinID = d.string(forKey: "skinID") ?? ""
+        // Perch became the default skin in 0.9 beta 4. Before that, "" (None) was everyone's
+        // default rather than a choice, so it moves to Perch once; choosing None later sticks.
+        if !d.bool(forKey: "skinDefaultIsPerch") {
+            if d.string(forKey: "skinID") == "" { d.removeObject(forKey: "skinID") }
+            d.set(true, forKey: "skinDefaultIsPerch")
+        }
+        skinID = d.string(forKey: "skinID") ?? Skin.defaultID
+        skinMoments = d.object(forKey: "skinMoments") == nil ? true : d.bool(forKey: "skinMoments")
         quietInFullScreen = d.object(forKey: "quietInFullScreen") == nil ? true : d.bool(forKey: "quietInFullScreen")
         quietWhileSharing = d.object(forKey: "quietWhileSharing") == nil ? true : d.bool(forKey: "quietWhileSharing")
         quietExceptions = d.stringArray(forKey: "quietExceptions") ?? []

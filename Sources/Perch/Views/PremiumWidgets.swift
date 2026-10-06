@@ -6,12 +6,12 @@ import SwiftUI
 
 private enum WidgetTint {
     // Decorative: these follow the skin's palette when one is on.
-    static var blue: Color { Skin.current?.dataPalette[0] ?? Color(red: 0.24, green: 0.56, blue: 1.0) }
-    static var teal: Color { Skin.current?.dataPalette[1] ?? Color(red: 0.25, green: 0.78, blue: 0.86) }
-    static var indigo: Color { Skin.current?.dataPalette[0] ?? Color(red: 0.42, green: 0.45, blue: 1.0) }
-    static var pink: Color { Skin.current?.dataPalette[2] ?? Color(red: 1.0, green: 0.22, blue: 0.40) }
+    static var blue: Color { Skin.widgetPalette?[0] ?? Color(red: 0.24, green: 0.56, blue: 1.0) }
+    static var teal: Color { Skin.widgetPalette?[1] ?? Color(red: 0.25, green: 0.78, blue: 0.86) }
+    static var indigo: Color { Skin.widgetPalette?[0] ?? Color(red: 0.42, green: 0.45, blue: 1.0) }
+    static var pink: Color { Skin.widgetPalette?[2] ?? Color(red: 1.0, green: 0.22, blue: 0.40) }
     /// Upload and other secondary figures.
-    static var secondary: Color { Skin.current?.dataPalette[2] ?? Color(red: 1.0, green: 0.62, blue: 0.20) }
+    static var secondary: Color { Skin.widgetPalette?[2] ?? Color(red: 1.0, green: 0.62, blue: 0.20) }
     // Status: fixed, so normal, warning and critical always mean the same thing.
     static let green = Color(red: 0.30, green: 0.85, blue: 0.39)
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.20)

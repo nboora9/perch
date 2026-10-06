@@ -1520,6 +1520,8 @@ final class NotchController: NSObject {
                 case "theme": if let v = IslandTheme(rawValue: kv[1]) { prefs.theme = v }
                 case "motion": if let v = MotionStyle(rawValue: kv[1]) { prefs.motion = v }
                 case "analog": prefs.analogClock = kv[1] == "1"
+                case "reduceMotion": prefs.reduceMotion = kv[1] == "1"
+                case "skinMoments": prefs.skinMoments = kv[1] == "1"
                 case "liveVisualizer": prefs.liveVisualizer = kv[1] == "1"
                 case "openToLastPage": prefs.openToLastPage = kv[1] == "1"
                 case "showVisualizer": prefs.showVisualizer = kv[1] == "1"

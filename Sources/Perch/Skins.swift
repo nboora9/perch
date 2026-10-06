@@ -9,7 +9,7 @@ import SwiftUI
 /// own drawing: no franchise names, logos, emblems or sigils (a test guards the names).
 struct Skin: Identifiable, Equatable {
     enum Collection: String, CaseIterable, Identifiable {
-        case heroes = "Heroes", wizarding = "Wizarding", houses = "Great Houses"
+        case perch = "Perch", heroes = "Heroes", wizarding = "Wizarding", houses = "Great Houses", anime = "Anime", stage = "Stage"
         var id: String { rawValue }
     }
 
@@ -22,6 +22,13 @@ struct Skin: Identifiable, Equatable {
         case cape                  // a red cape sweeping down one side, a sunrise
         case armour                // panel seams and a reactor glow
         case storm                 // cloud and lightning
+        case signature             // Perch's own: a quiet sheen and a glow under the camera
+        case gems                  // six gems set in a gold band
+        case swirl                 // a spiral mark and a running stripe
+        case ichimatsu(Color, Color) // the traditional checked weave
+        case aura                  // flame tongues of energy rising from the edge
+        case hud                   // a cockpit's corner brackets and warning stripes
+        case stage                 // stage beams and a sea of light-sticks
     }
 
     enum Pattern { case web, gothic, rays, hexes, lightning, sparkles, frost, embers, waves, petals, scales, crowns, feathers, plain }
@@ -50,19 +57,26 @@ struct Skin: Identifiable, Equatable {
         case .lion: return "crown.fill"
         case .wolf, .badger: return "pawprint.fill"
         case .serpent: return "drop.fill"
-        case .eagle, .falcon: return "bird.fill"
+        case .eagle, .falcon, .owl, .raven: return "bird.fill"
         case .dragon: return "flame.fill"
         case .stag: return "leaf.fill"
         case .kraken, .trout: return "water.waves"
         case .rose: return "camera.macro"
         case .sunSpear: return "sun.max.fill"
         case .searchlight: return "light.beacon.max.fill"
+        case .perchMark: return "capsule.fill"
+        case .shuriken: return "star.fill"
+        case .blossom: return "camera.macro"
         case nil:
             switch motif {
             case .web: return "network"
             case .cape: return "sun.horizon.fill"
             case .armour: return "circle.circle.fill"
             case .storm: return "bolt.fill"
+            case .gems: return "suit.diamond.fill"
+            case .aura: return "flame.fill"
+            case .hud: return "hexagon.fill"
+            case .stage: return "music.mic"
             default: return "sparkles"
             }
         }
@@ -72,6 +86,16 @@ struct Skin: Identifiable, Equatable {
 
     /// The skin that's on, if any.
     static var current: Skin? { find(Preferences.shared.skinID) }
+
+    /// The colours widgets draw their figures in, or nil for Perch's own colours. The official
+    /// Perch skin keeps them: it's the app as designed, only dressed.
+    static var widgetPalette: [Color]? {
+        guard let skin = current, skin.collection != .perch else { return nil }
+        return skin.dataPalette
+    }
+
+    /// The skin a fresh install wears.
+    static let defaultID = "perch"
 
     /// Three data colours for widgets (rings, charts, figures): bright on the skin's dark body
     /// and drawn from its world. Status colours (normal, warning, critical) never come from here.
@@ -96,6 +120,13 @@ struct Skin: Identifiable, Equatable {
         case "desert-sun": return [c("#FFB03B"), c("#FF6A3D"), c("#FFE0A0")]
         case "river-trout": return [c("#FF8A94"), c("#8FB2FF"), c("#C9D1D9")]
         case "sky-falcon": return [c("#9CC3F0"), c("#EAF2FB"), c("#6FA4DE")]
+        case "perch": return [c("#4C9BFF"), c("#64D2FF"), c("#FF6482")]
+        case "six-gems": return [c("#C58BFF"), c("#FFD43B"), c("#5BE38A")]
+        case "shadow-runner": return [c("#FF9A3D"), c("#FFD08A"), c("#6FB8FF")]
+        case "sakura-blade": return [c("#7FE3C0"), c("#FFB3CB"), c("#E6E6E6")]
+        case "ki-surge": return [c("#FFD84A"), c("#FF8A3D"), c("#8AB8FF")]
+        case "mecha-pilot": return [c("#9CFF6E"), c("#C9A2FF"), c("#FF9A3D")]
+        case "purple-stage": return [c("#C9A2FF"), c("#FF8AD8"), c("#8AE0FF")]
         default: return [accent, metal[0], rim]
         }
     }
@@ -113,9 +144,15 @@ struct Skin: Identifiable, Equatable {
     /// hues, so figures keep 4.5:1 against the pale body (UI UX Pro Max `color-dark-mode`).
     var dataPalette: [Color] { Skin.islandIsLight ? palette.map { $0.mixed(with: .black, 0.7) } : palette }
 
-    /// Lettering in the world's voice: a serif for the houses' heraldry, a wide, heavy face for
-    /// the heroes.
-    var fontDesign: Font.Design { collection == .heroes ? .default : .serif }
+    /// Lettering in the world's voice: a serif for the houses' heraldry, a wide face for the
+    /// heroes, Perch's SF Rounded for Perch and the anime worlds, plain SF for the stage.
+    var fontDesign: Font.Design {
+        switch collection {
+        case .heroes, .stage: return .default
+        case .perch, .anime: return .rounded
+        case .wizarding, .houses: return .serif
+        }
+    }
     var fontWidth: Font.Width { collection == .heroes ? .expanded : .standard }
 
     /// The body's gradient: near-black at the notch, the skin's tone below. Light appearance gets a
@@ -131,6 +168,11 @@ struct Skin: Identifiable, Equatable {
     static let bronzeMetal = [c("#F6D2A8"), c("#C08A4E"), c("#6E4524")]
 
     static let all: [Skin] = [
+        // Perch: the official look. Graphite that still reads as Apple's black island, a silver
+        // rim, and the Perch mark.
+        Skin(id: "perch", name: "Perch", collection: .perch, deep: c("#16181D"),
+             metal: silverMetal, accent: c("#0A84FF"), motif: .signature, texture: .plain, emblem: .perchMark),
+
         // Heroes
         Skin(id: "web-slinger", name: "Web Slinger", collection: .heroes, deep: c("#3A0A12"),
              metal: [c("#FF8A92"), c("#E0303E"), c("#7A0A12")], accent: c("#FF3B48"), motif: .web, texture: .plain, emblem: nil),
@@ -142,6 +184,8 @@ struct Skin: Identifiable, Equatable {
              metal: goldMetal, accent: c("#63E6FF"), motif: .armour, texture: .plain, emblem: nil),
         Skin(id: "thunder-god", name: "Thunder God", collection: .heroes, deep: c("#161D2B"),
              metal: silverMetal, accent: c("#9FD3FF"), motif: .storm, texture: .plain, emblem: nil),
+        Skin(id: "six-gems", name: "Six Gems", collection: .heroes, deep: c("#22103A"),
+             metal: goldMetal, accent: c("#B65CFF"), motif: .gems, texture: .plain, emblem: nil),
 
         // Wizarding: the four houses' colours and animals
         Skin(id: "lions-courage", name: "Lion's Courage", collection: .wizarding, deep: c("#3E070C"),
@@ -172,6 +216,21 @@ struct Skin: Identifiable, Equatable {
              metal: silverMetal, accent: c("#E05563"), motif: .engraved, texture: .waves, emblem: .trout),
         Skin(id: "sky-falcon", name: "Sky Falcon", collection: .houses, deep: c("#152C4F"),
              metal: silverMetal, accent: c("#9CC3F0"), motif: .engraved, texture: .feathers, emblem: .falcon),
+
+        // Anime: original worlds in the genre's spirit, no characters
+        Skin(id: "shadow-runner", name: "Shadow Runner", collection: .anime, deep: c("#2A1206"),
+             metal: [c("#FFD0A0"), c("#FF8A1F"), c("#8A3A08")], accent: c("#FF8A1F"), motif: .swirl, texture: .plain, emblem: .shuriken),
+        Skin(id: "sakura-blade", name: "Sakura Blade", collection: .anime, deep: c("#0B2620"),
+             metal: [c("#FFE1EA"), c("#E58FAE"), c("#7A3A50")], accent: c("#7FE3C0"),
+             motif: .ichimatsu(c("#1F7A55"), c("#0B0B0B")), texture: .plain, emblem: .blossom),
+        Skin(id: "ki-surge", name: "Ki Surge", collection: .anime, deep: c("#1A1640"),
+             metal: [c("#FFF1A8"), c("#FFB21F"), c("#9C5A08")], accent: c("#FFD84A"), motif: .aura, texture: .plain, emblem: nil),
+        Skin(id: "mecha-pilot", name: "Mecha Pilot", collection: .anime, deep: c("#1F1036"),
+             metal: [c("#D8FFC2"), c("#7CE34A"), c("#2F6A14")], accent: c("#9CFF6E"), motif: .hud, texture: .hexes, emblem: nil),
+
+        // Stage: a concert's light, no performers
+        Skin(id: "purple-stage", name: "Purple Stage", collection: .stage, deep: c("#26103F"),
+             metal: [c("#F0E0FF"), c("#B57BFF"), c("#5A2A8A")], accent: c("#B57BFF"), motif: .stage, texture: .plain, emblem: nil),
     ]
 }
 
@@ -397,7 +456,8 @@ struct SkinSurface<S: Shape>: View {
                 if drawBody { shape.fill(skin.gradient(scheme)) }
                 if open {
                     motif(size).clipShape(shape)
-                    if size.height >= 120, let emblem = skin.emblem { watermark(emblem, size).clipShape(shape) }
+                    // Perch's own skin keeps its mark for the icon: the island itself stays clean.
+                    if size.height >= 120, skin.collection != .perch, let emblem = skin.emblem { watermark(emblem, size).clipShape(shape) }
                 }
                 hairline(size).clipShape(shape)
             }
@@ -431,8 +491,21 @@ struct SkinSurface<S: Shape>: View {
                     ctx.fill(Path(CGRect(x: x, y: y, width: 7, height: h)), with: .color(i % 2 == 0 ? a : b))
                     x += 7; i += 1
                 }
-            case .engraved:
+            case .engraved, .signature:
                 ctx.fill(Path(rect), with: .linearGradient(Gradient(colors: skin.metal), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            case .ichimatsu(let a, _):
+                var x: CGFloat = 0, i = 0
+                while x < size.width {
+                    ctx.fill(Path(CGRect(x: x, y: y, width: 5, height: h)), with: .color(i % 2 == 0 ? a : skin.metal[0]))
+                    x += 5; i += 1
+                }
+            case .gems:
+                let colours = SkinMomentView.gemColours
+                var x: CGFloat = 0, i = 0
+                while x < size.width {
+                    ctx.fill(Path(CGRect(x: x, y: y, width: size.width / 6, height: h)), with: .color(colours[i % 6].opacity(0.9)))
+                    x += size.width / 6; i += 1
+                }
             default:
                 ctx.fill(Path(rect), with: .color(skin.accent.opacity(0.9)))
             }
@@ -452,7 +525,6 @@ struct SkinSurface<S: Shape>: View {
     private func motif(_ size: CGSize) -> some View {
         Canvas { ctx, size in
             let w = size.width, h = size.height
-            let band = min(44, h * 0.24)
             switch skin.motif {
             case .scarf(let a, let b):
                 // A scarf's hem: horizontal bands, wide in the house colour, thin in its metal.
@@ -561,6 +633,86 @@ struct SkinSurface<S: Shape>: View {
                 crackle.move(to: CGPoint(x: 0, y: h - 7))
                 while x < w { x += 9; crackle.addLine(to: CGPoint(x: x, y: h - 7 + (SkinPatternView.noise(Int(x), 64) - 0.5) * 6)) }
                 ctx.stroke(crackle, with: .color(skin.accent.opacity(0.35)), lineWidth: 0.8)
+            case .signature:
+                // Apple restraint: a soft glow rising under the camera and nothing else.
+                ctx.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)),
+                         with: .radialGradient(Gradient(colors: [skin.metal[1].opacity(scheme == .dark ? 0.10 : 0.14), .clear]),
+                                               center: CGPoint(x: w / 2, y: h + 20), startRadius: 0, endRadius: w * 0.42))
+            case .gems:
+                // A gold band low on the island with six gems set in it, dim until a moment lights them.
+                let y = h - 10
+                ctx.fill(Path(CGRect(x: w * 0.25, y: y - 0.5, width: w * 0.5, height: 1)), with: .color(skin.metal[1].opacity(0.45)))
+                for (i, c) in SkinMomentView.gemColours.enumerated() {
+                    let p = CGPoint(x: w * (0.3 + 0.08 * CGFloat(i)), y: y)
+                    var gem = Path()
+                    gem.move(to: CGPoint(x: p.x, y: p.y - 3.5)); gem.addLine(to: CGPoint(x: p.x + 2.8, y: p.y))
+                    gem.addLine(to: CGPoint(x: p.x, y: p.y + 3.5)); gem.addLine(to: CGPoint(x: p.x - 2.8, y: p.y)); gem.closeSubpath()
+                    ctx.fill(gem, with: .color(c.opacity(0.55)))
+                    ctx.stroke(gem, with: .color(skin.metal[0].opacity(0.5)), lineWidth: 0.6)
+                }
+            case .swirl:
+                // A spiral mark in the trailing lower corner and a running stripe along the hem.
+                var spiral = Path()
+                let c = CGPoint(x: w - 34, y: h - 30)
+                for k in 0...80 {
+                    let a = Double(k) / 80 * .pi * 5, r = 2 + Double(k) / 80 * 22
+                    let pt = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r)
+                    k == 0 ? spiral.move(to: pt) : spiral.addLine(to: pt)
+                }
+                ctx.stroke(spiral, with: .color(skin.accent.opacity(0.32)), lineWidth: 1.4)
+                ctx.fill(Path(CGRect(x: 0, y: h - 12, width: w, height: 4)), with: .color(skin.accent.opacity(scheme == .dark ? 0.55 : 0.4)))
+            case .ichimatsu(let a, let b):
+                // The checked weave, two rows deep along the hem.
+                let cell: CGFloat = 6
+                for row in 0..<2 {
+                    var x: CGFloat = 0, i = row
+                    while x < w {
+                        ctx.fill(Path(CGRect(x: x, y: h - 15 + CGFloat(row) * cell, width: cell, height: cell)),
+                                 with: .color((i % 2 == 0 ? a : b).opacity(scheme == .dark ? 0.85 : 0.55)))
+                        x += cell; i += 1
+                    }
+                }
+            case .aura:
+                // Flame tongues of energy rising from the hem, brightest in the middle.
+                for i in 0..<34 {
+                    let x = CGFloat(i) / 33 * w
+                    let tall = 8 + SkinPatternView.noise(i, 71) * 18 * (1 - abs(Double(x / w) - 0.5))
+                    var tongue = Path()
+                    tongue.move(to: CGPoint(x: x - 6, y: h)); tongue.addQuadCurve(to: CGPoint(x: x + 2, y: h - tall), control: CGPoint(x: x - 4, y: h - tall * 0.5))
+                    tongue.addQuadCurve(to: CGPoint(x: x + 6, y: h), control: CGPoint(x: x + 5, y: h - tall * 0.4)); tongue.closeSubpath()
+                    ctx.fill(tongue, with: .color(skin.accent.opacity(0.16)))
+                }
+            case .hud:
+                // Cockpit brackets in the lower corners and a short run of warning stripes.
+                var brackets = Path()
+                for (x, dir) in [(CGFloat(10), CGFloat(1)), (w - 10, -1)] {
+                    brackets.move(to: CGPoint(x: x, y: h - 26)); brackets.addLine(to: CGPoint(x: x, y: h - 8)); brackets.addLine(to: CGPoint(x: x + 16 * dir, y: h - 8))
+                }
+                ctx.stroke(brackets, with: .color(skin.accent.opacity(0.6)), lineWidth: 1.2)
+                var x = w * 0.38
+                while x < w * 0.62 {
+                    var stripe = Path()
+                    stripe.move(to: CGPoint(x: x, y: h - 6)); stripe.addLine(to: CGPoint(x: x + 5, y: h - 6))
+                    stripe.addLine(to: CGPoint(x: x + 9, y: h - 12)); stripe.addLine(to: CGPoint(x: x + 4, y: h - 12)); stripe.closeSubpath()
+                    ctx.fill(stripe, with: .color(Color(hex: "#FF9A3D").opacity(0.5)))
+                    x += 10
+                }
+            case .stage:
+                // Beams fanning up from the stage and a sea of light-sticks along the hem.
+                for (i, x) in [0.18, 0.4, 0.62, 0.84].enumerated() {
+                    let base = CGPoint(x: w * x, y: h)
+                    var beam = Path()
+                    let lean = CGFloat(i % 2 == 0 ? -1 : 1) * w * 0.08
+                    beam.move(to: CGPoint(x: base.x - 3, y: h)); beam.addLine(to: CGPoint(x: base.x + 3, y: h))
+                    beam.addLine(to: CGPoint(x: base.x + lean + 26, y: 0)); beam.addLine(to: CGPoint(x: base.x + lean - 26, y: 0)); beam.closeSubpath()
+                    ctx.fill(beam, with: .linearGradient(Gradient(colors: [skin.accent.opacity(0.14), .clear]), startPoint: base, endPoint: CGPoint(x: base.x, y: 0)))
+                }
+                var x: CGFloat = 6, i = 0
+                while x < w {
+                    let y = h - 8 - SkinPatternView.noise(i, 81) * 4
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)), with: .color(skin.accent.opacity(0.75)))
+                    x += 9; i += 1
+                }
             }
         }
         .overlay(alignment: .bottom) {

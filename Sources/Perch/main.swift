@@ -83,7 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @MainActor
     private func applySkinIcon(_ id: String) {
-        let skin = Skin.find(id)
+        // The official Perch skin is the app as designed: its own icon and menu bar symbol.
+        let skin = Skin.find(id).flatMap { $0.collection == .perch ? nil : $0 }
         NSApp.applicationIconImage = skin.flatMap { SkinArtIcon(skin: $0).image(pixels: 512) }   // nil: the app's own icon
         let symbol = skin?.symbol ?? "rectangle.topthird.inset.filled"
         statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: Brand.name)

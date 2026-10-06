@@ -12,6 +12,10 @@ struct NotchRootView: View {
 
     @State private var isDropTarget = false
     @State private var hoverWork: DispatchWorkItem?
+    /// The skin moment playing now, if any (see SkinMoments).
+    @State private var momentRun: SkinMomentRun?
+    /// When the island last opened: a page change in the same breath is part of opening.
+    @State private var openedAt = Date.distantPast
 
     var onSizeChange: (CGSize) -> Void = { _ in }
     var onOpenSettings: () -> Void = {}
@@ -44,6 +48,19 @@ struct NotchRootView: View {
         return state.mode == .expanded || state.mode == .controls || state.mode == .peek || !resting.isEmpty
     }
 
+    /// Plays the skin's moment for `event`, unless motion is reduced, the island is quiet or
+    /// being edited, or the skin has nothing to say. A newer moment replaces an older one.
+    private func playMoment(_ event: SkinEvent) {
+        guard prefs.skinMoments, !prefs.reduceMotion, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              state.quiet == nil, !state.editing,
+              let effect = Skin.find(prefs.skinID)?.effect(for: event) else { return }
+        let run = SkinMomentRun(effect: effect)
+        momentRun = run
+        DispatchQueue.main.asyncAfter(deadline: .now() + effect.duration + 0.05) {
+            if momentRun?.id == run.id { momentRun = nil }
+        }
+    }
+
     private func startEditing(page: Int?) {
         withAnimation(.island) {
             state.editPage = page
@@ -57,6 +74,31 @@ struct NotchRootView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The skin's moment, free to reach past the island across the window; never takes a click.
+        .overlay {
+            if let run = momentRun {
+                GeometryReader { g in
+                    SkinMomentView(run: run, island: CGRect(x: (g.size.width - size.width) / 2, y: 0, width: size.width, height: size.height))
+                }
+                .id(run.id)
+                .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: state.mode) { old, new in
+            let opened: Set<IslandMode> = [.expanded, .controls, .activity]
+            if opened.contains(new), !opened.contains(old) { openedAt = Date(); playMoment(.open) }
+            else if new == .collapsed, opened.contains(old) { playMoment(.close) }
+        }
+        .onChange(of: state.page) { old, new in
+            if state.mode == .expanded, Date().timeIntervalSince(openedAt) > 0.5 { playMoment(.page(forward: new > old)) }
+        }
+        .onChange(of: state.transient?.id) { _, id in
+            guard id != nil, let kind = state.transient?.kind else { return }
+            switch kind {
+            case .alert, .charging, .device: playMoment(.alert)
+            case .volume, .brightness: break   // levels change constantly; a moment each time would be noise
+            }
+        }
         // Quiet: the island steps aside unless something you asked for is showing.
         .opacity(state.quiet != nil && state.mode == .collapsed && state.transient == nil && !state.editing ? 0 : 1)
         .animation(.easeInOut(duration: 0.25), value: state.quiet)

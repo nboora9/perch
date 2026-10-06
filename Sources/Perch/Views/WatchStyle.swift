@@ -4,9 +4,9 @@ import SwiftUI
 /// complications, and a Smart Stack that floats whatever matters right now to the top.
 enum WatchColors {
     // Activity's red, green and cyan; a skin's own three colours when one is on.
-    static var move: Color { Skin.current?.dataPalette[0] ?? Color(red: 0.98, green: 0.07, blue: 0.31) }
-    static var exercise: Color { Skin.current?.dataPalette[1] ?? Color(red: 0.65, green: 1.0, blue: 0.0) }
-    static var stand: Color { Skin.current?.dataPalette[2] ?? Color(red: 0.0, green: 0.94, blue: 1.0) }
+    static var move: Color { Skin.widgetPalette?[0] ?? Color(red: 0.98, green: 0.07, blue: 0.31) }
+    static var exercise: Color { Skin.widgetPalette?[1] ?? Color(red: 0.65, green: 1.0, blue: 0.0) }
+    static var stand: Color { Skin.widgetPalette?[2] ?? Color(red: 0.0, green: 0.94, blue: 1.0) }
 }
 
 /// The three numbers behind Mac Rings.

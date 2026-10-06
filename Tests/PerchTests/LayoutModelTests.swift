@@ -94,10 +94,32 @@ struct SkinTests {
     @Test func noFranchiseNames() {
         let banned = ["spider", "bat", "super", "marvel", "avenger", "potter", "hogwarts", "gryffindor", "slytherin",
                       "ravenclaw", "hufflepuff", "thrones", "stark", "lannister", "targaryen", "baratheon", "greyjoy",
-                      "tyrell", "martell", "tully", "arryn", "winterfell", "thor", "iron man", "wakanda"]
+                      "tyrell", "martell", "tully", "arryn", "winterfell", "thor", "iron man", "wakanda",
+                      "infinity", "thanos", "naruto", "konoha", "demon slayer", "tanjiro", "saiyan", "goku", "dragon ball",
+                      "evangelion", "gundam", "bts", "army", "bangtan"]
         for skin in Skin.all {
             let name = skin.name.lowercased()
             #expect(!banned.contains { name.contains($0) }, "\(skin.name)")
+        }
+    }
+
+    /// The official Perch skin is the default and keeps the app's own widget colours and icon.
+    @Test func perchIsTheOfficialDefault() {
+        let perch = Skin.find(Skin.defaultID)
+        #expect(perch?.collection == .perch)
+        #expect(perch?.emblem == .perchMark)
+        #expect(perch?.fontDesign == .rounded)
+    }
+
+    /// Every themed world answers at least opening or news with a moment of its own, and
+    /// volume and brightness never get one (they change constantly).
+    @Test func everySkinHasAMoment() {
+        for skin in Skin.all {
+            #expect(skin.effect(for: .open) != nil || skin.effect(for: .alert) != nil, "\(skin.name)")
+            #expect((skin.effect(for: .open)?.duration ?? 0) <= 1.2, "\(skin.name)")
+            if let close = skin.effect(for: .close), let open = skin.effect(for: .open) {
+                #expect(close.duration <= open.duration, "exit should be quicker than entry: \(skin.name)")
+            }
         }
     }
 }

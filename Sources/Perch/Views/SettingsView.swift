@@ -222,10 +222,7 @@ struct SettingsView: View {
                 if let skin = Skin.find(prefs.skinID) {
                     SkinArtIcon(skin: skin, size: 66).frame(width: 54, height: 54)
                 } else {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black).frame(width: 54, height: 54)
-                        Capsule().fill(Color.white.opacity(0.9)).frame(width: 26, height: 8).offset(y: -8)
-                    }
+                    PerchMarkIcon(size: 66).frame(width: 54, height: 54)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Brand.name)").font(.title2.bold())
@@ -382,10 +379,17 @@ struct SettingsView: View {
         }
         Section {
             SkinPicker()
+            Toggle(isOn: $prefs.skinMoments) {
+                Text("Skin animations")
+                if prefs.reduceMotion {
+                    Text("Off while Reduce motion is on (Appearance › Motion).")
+                }
+            }
+            .disabled(prefs.reduceMotion)
         } header: {
             Text("Skin")
         } footer: {
-            Footnote("A skin colours the island in whichever material and appearance you pick: Liquid Glass takes its tint, Solid and Tinted its colours, Clear its rim. Light appearance uses a pale version.")
+            Footnote("A skin colours the island in whichever material and appearance you pick: Liquid Glass takes its tint, Solid and Tinted its colours, Clear its rim. Light appearance uses a pale version. Skin animations play a short moment from the skin's world when the island opens or brings news; Reduce Motion turns them off.")
         }
         if prefs.background == .glass || prefs.background == .tinted {
             Section {
