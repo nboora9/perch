@@ -64,30 +64,15 @@ final class ShelfStore: ObservableObject {
         return url
     }
 
-    /// How many more items Perch Free has room for; nil when the Shelf is unlimited.
-    var freeRoom: Int? {
-        LicenseStore.shared.allows(.unlimitedShelf) ? nil : max(Capability.freeShelfLimit - items.count, 0)
-    }
-
-    /// How many incoming items to take, and how many of the oldest to let go. Under the
-    /// Perch Free cap nothing already on the Shelf is ever removed to make room (P1-31):
-    /// new items are turned away instead. Otherwise the user's own limit applies, oldest
-    /// out first.
-    static func admit(current: Int, incoming: Int, userLimit: Int, freeCap: Int?) -> (accept: Int, evict: Int) {
-        if let freeCap { return (min(incoming, max(freeCap - current, 0)), 0) }
-        return (incoming, max(current + incoming - max(userLimit, 1), 0))
+    /// How many incoming items to take, and how many of the oldest to let go to stay within
+    /// the user's limit (oldest out first; possibly some of what just arrived).
+    static func admit(current: Int, incoming: Int, userLimit: Int) -> (accept: Int, evict: Int) {
+        (incoming, max(current + incoming - max(userLimit, 1), 0))
     }
 
     func add(_ urls: [URL], owned: Bool = false) {
         let fresh = urls.filter { url in !items.contains { $0.url == url } }
-        let freeCap = LicenseStore.shared.allows(.unlimitedShelf) ? nil : Capability.freeShelfLimit
-        let (accept, evict) = Self.admit(current: items.count, incoming: fresh.count,
-                                         userLimit: Preferences.shared.shelfLimit, freeCap: freeCap)
-        if accept < fresh.count {
-            _ = LicenseStore.shared.check(.unlimitedShelf)
-            // Copies Perch made for this drop and can't keep; the originals are untouched.
-            if owned { fresh.dropFirst(accept).forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
-        }
+        let (accept, evict) = Self.admit(current: items.count, incoming: fresh.count, userLimit: Preferences.shared.shelfLimit)
         var next = items + fresh.prefix(accept).map { ShelfItem(url: $0, owned: owned) }
         next.prefix(evict).forEach(discard)
         next.removeFirst(min(evict, next.count))

@@ -65,11 +65,11 @@ final class VoiceService: NSObject, ObservableObject {
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
                 guard status == .authorized else {
-                    return done(false, "Allow Speech Recognition for Perch in System Settings › Privacy & Security.")
+                    return done(false, "Allow Speech Recognition for \(Brand.name) in System Settings › Privacy & Security.")
                 }
                 AVCaptureDevice.requestAccess(for: .audio) { granted in
                     DispatchQueue.main.async {
-                        granted ? done(true, "") : done(false, "Allow the Microphone for Perch in System Settings › Privacy & Security.")
+                        granted ? done(true, "") : done(false, "Allow the Microphone for \(Brand.name) in System Settings › Privacy & Security.")
                     }
                 }
             }
@@ -78,7 +78,7 @@ final class VoiceService: NSObject, ObservableObject {
 
     private func beginRecognition() throws {
         guard let recognizer, recognizer.isAvailable else {
-            throw NSError(domain: "Perch", code: 1, userInfo: [NSLocalizedDescriptionKey: "speech recognition isn't available right now"])
+            throw NSError(domain: "\(Brand.name)", code: 1, userInfo: [NSLocalizedDescriptionKey: "speech recognition isn't available right now"])
         }
         transcript = ""
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -170,7 +170,7 @@ final class VoiceService: NSObject, ObservableObject {
         guard Preferences.shared.claudeEnabled, ClaudeKey.load() != nil else {
             UsageStore.shared.recordVoice(text, handledBy: "unknown")
             respond(Preferences.shared.claudeEnabled
-                    ? "Add your Claude API key in Perch Settings › Voice & Claude to handle that."
+                    ? "Add your Claude API key in \(Brand.name) Settings › Voice & Claude to handle that."
                     : "I don't know that one yet. Turn on Claude in Settings › Voice & Claude for anything else.", ok: false)
             return
         }

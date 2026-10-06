@@ -143,7 +143,7 @@ map and the store are decided: `LicensePolicy.enforced` is true only when Info.p
 
 | Piece | File | What it does |
 |---|---|---|
-| `Capability` | `Licensing/Entitlements.swift` | Every gated capability, its tier and its one inline line. Not listed = free. A unit test pins the paid set so it can't change by accident |
+| `Capability` | `Licensing/Entitlements.swift` | Every paid capability, its tier and its one inline line. Since 6 Oct the only one is `intelligence` (the AI layer); the island is free. A unit test pins the paid set |
 | `LicenseState` | same | `trial(until:)`, `free`, `licensed(License)`; `resolve` works it out; `allows(_:)` is the one gate |
 | `License` | `Licensing/License.swift` | `<payload>.<signature>`, base64url, Ed25519. Verified offline with the embedded public key |
 | `LicenseStore` | `Licensing/LicenseStore.swift` | Trial clock (recorded twice: preferences and a file, earliest wins), licence file, `allows`, `check` |

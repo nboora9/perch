@@ -251,7 +251,11 @@ final class Preferences: ObservableObject {
         controlsTipShown = d.bool(forKey: "controlsTipShown")
         spokenReplies = d.object(forKey: "spokenReplies") == nil ? true : d.bool(forKey: "spokenReplies")
         claudeEnabled = d.bool(forKey: "claudeEnabled")
-        claudeModel = d.string(forKey: "claudeModel") ?? "claude-opus-5"
+        claudeModel = {
+            // Older saves named models the picker no longer lists; move them to the current ones.
+            let saved = UserDefaults.standard.string(forKey: "claudeModel") ?? "claude-opus-5-5"
+            return ["claude-opus-5": "claude-opus-5-5", "claude-sonnet-5": "claude-sonnet-5-5"][saved] ?? saved
+        }()
         claudeEffort = d.string(forKey: "claudeEffort") ?? "low"
         claudeAllowScripts = d.bool(forKey: "claudeAllowScripts")
         learnFromUsage = d.object(forKey: "learnFromUsage") == nil ? true : d.bool(forKey: "learnFromUsage")

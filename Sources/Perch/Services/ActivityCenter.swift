@@ -81,7 +81,6 @@ final class ActivityCenter: ObservableObject {
     private var pomodoro: Pomodoro?
 
     func startTimer(minutes: Double, label: String = "Timer") {
-        guard LicenseStore.shared.check(.timers) else { return }
         let total = minutes * 60
         timer = RunningTimer(end: Date().addingTimeInterval(total), total: total, remainingWhenPaused: nil, label: label)
         refresh()
@@ -111,7 +110,6 @@ final class ActivityCenter: ObservableObject {
     func cancelTimer() { timer = nil; refresh() }
 
     func startPomodoro() {
-        guard LicenseStore.shared.check(.timers) else { return }
         let focus = Preferences.shared.pomodoroFocusMinutes * 60
         pomodoro = Pomodoro(phase: .focus, end: Date().addingTimeInterval(focus), total: focus, round: 1)
         refresh()

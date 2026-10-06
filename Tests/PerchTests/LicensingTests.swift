@@ -57,7 +57,7 @@ struct LicensingTests {
     /// must be a recorded decision in docs/PRD.md (P1-30), never a side effect.
     @Test func thePaidSetIsTheAgreedOne() {
         let paid = Set(Capability.allCases.filter { $0.tier == .paid }.map(\.rawValue))
-        #expect(paid == ["layoutEditing", "universalNowPlaying", "timers", "unlimitedShelf", "deviceBatteries"])
+        #expect(paid == ["intelligence"])   // the island is free; only the AI layer is paid (decision 12)
     }
 
     @Test func everyPaidCapabilityHasItsInlineLine() {
@@ -115,18 +115,11 @@ struct LicensingTests {
         #expect((try? Curve25519.Signing.PublicKey(rawRepresentation: data!)) != nil)
     }
 
-    // MARK: P1-31 downgrade keeps data
+    // MARK: Shelf limit
 
-    @Test func freeShelfTurnsNewItemsAwayAndNeverEvicts() {
-        // 8 items kept from the trial, now on Perch Free (cap 5): all 8 stay, nothing new comes in.
-        #expect(ShelfStore.admit(current: 8, incoming: 3, userLimit: 20, freeCap: 5) == (0, 0))
-        // Room for 2 of 3.
-        #expect(ShelfStore.admit(current: 3, incoming: 3, userLimit: 20, freeCap: 5) == (2, 0))
-    }
-
-    @Test func licensedShelfFollowsTheUsersLimit() {
-        #expect(ShelfStore.admit(current: 8, incoming: 3, userLimit: 20, freeCap: nil) == (3, 0))
-        #expect(ShelfStore.admit(current: 10, incoming: 2, userLimit: 10, freeCap: nil) == (2, 2))   // oldest out
+    @Test func shelfFollowsTheUsersLimit() {
+        #expect(ShelfStore.admit(current: 8, incoming: 3, userLimit: 20) == (3, 0))
+        #expect(ShelfStore.admit(current: 10, incoming: 2, userLimit: 10) == (2, 2))   // oldest out
     }
 }
 

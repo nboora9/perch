@@ -72,6 +72,10 @@ enum MediaKind: String {
 /// Apple locked the private MediaRemote framework down in recent macOS releases, so the
 /// dependable route is scripting the players directly. Music and Spotify are supported
 /// out of the box; anything else still gets control through synthesized media keys.
+// Its state is only touched on the main queue (polls hop back with DispatchQueue.main), so
+// handing `self` to those hops is safe.
+extension MediaController: @unchecked Sendable {}
+
 final class MediaController: ObservableObject {
     @Published private(set) var now: NowPlaying = .empty
     @Published private(set) var artwork: NSImage? {
@@ -229,9 +233,7 @@ final class MediaController: ObservableObject {
         let appName = Self.appName(t.bundleID)
         detectedSource = "\(appName) · \(kind == .music ? "music" : "video")"
         var reason: String?
-        if !Capability.freeNowPlayingApps.contains(t.bundleID), !LicenseStore.shared.allows(.universalNowPlaying) {
-            reason = "Now Playing from \(appName) is part of Perch"   // shown in Settings › Media
-        } else if prefs.nowPlayingSources == .music && kind == .video {
+        if prefs.nowPlayingSources == .music && kind == .video {
             reason = "\(appName) is playing a video"
         } else if prefs.hideNowPlayingInFullScreen && Self.isFullScreen(t.bundleID) {
             reason = "\(appName) is full screen"

@@ -180,7 +180,7 @@ struct EditIslandView: View {
                 .frame(height: IslandState.editToolbarHeight)
         }
         .foregroundStyle(.primary)
-        .onChange(of: state.editPage) { _ in selected = nil; live = [:] }
+        .onChange(of: state.editPage) { selected = nil; live = [:] }
     }
 
     // MARK: canvas
@@ -290,7 +290,6 @@ struct EditIslandView: View {
     }
 
     private func editable(_ p: Placement) -> some View {
-        let s = p.size(customs: customs)
         let isSelected = selected == p.id
         return ItemView(item: p.item, scale: p.scale, interactive: false, size: p.freeSize)
             .padding(3)

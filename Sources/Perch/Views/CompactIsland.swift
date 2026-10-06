@@ -145,7 +145,7 @@ struct PartView: View {
         case .editButton:
             ControlButton(symbol: "slider.horizontal.3", on: false, help: "Edit Island") { bus.perform(.editIsland) }
         case .settingsButton:
-            ControlButton(symbol: "gearshape.fill", on: false, help: "Perch Settings") { bus.perform(.openSettings) }
+            ControlButton(symbol: "gearshape.fill", on: false, help: "\(Brand.name) Settings") { bus.perform(.openSettings) }
         case .macRings:
             TimelineView(.periodic(from: .now, by: 30)) { _ in
                 let v = RingValues.now(usage: usage, power: power, goalHours: prefs.screenTimeGoal)

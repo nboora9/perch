@@ -40,7 +40,7 @@ enum PerchAction: String, CaseIterable, Codable, Identifiable {
         case .lockScreen: return "Lock screen"
         case .voiceCommand: return "Voice command"
         case .editIsland: return "Edit Island"
-        case .openSettings: return "Perch Settings"
+        case .openSettings: return "\(Brand.name) Settings"
         }
     }
 

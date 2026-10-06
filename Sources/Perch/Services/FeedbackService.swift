@@ -26,7 +26,7 @@ final class FeedbackService: ObservableObject {
     init() {
         try? FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: Self.inbox.path) {
-            let header = "# Perch feedback for Claude\n\nOne line per message, newest last. Sent by Siri (\"\(Self.shortcutName)\") or the Perch menu.\n\n"
+            let header = "# \(Brand.name) feedback for Claude\n\nOne line per message, newest last. Sent by Siri (\"\(Self.shortcutName)\") or the \(Brand.name) menu.\n\n"
             try? header.write(to: Self.inbox, atomically: true, encoding: .utf8)
         }
         loadRecent()

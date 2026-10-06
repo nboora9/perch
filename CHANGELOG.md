@@ -4,6 +4,16 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 
 ## [Unreleased]
 
+### Changed (6 October)
+- **The whole island is free.** The five week 2 gates are gone; the paid tier is the AI
+  layer, **Perch Intelligence** (placeholder capability; nothing checks it yet) (P1-30).
+- All user-facing names go through `Brand` (`Brand.name`, `Brand.intelligence`) so the
+  product can be renamed in one line. Siri phrases, file names and the Shortcut name stay.
+- Minimum macOS 14 (P1-32, decision 14); on-device AI will need macOS 26.
+- Claude models: Opus 5.5, Sonnet 5.5, Fable 5.1, Haiku 4.5; older saved choices move up.
+- Debug test commands no longer count as usage in Insights.
+- No compiler warnings.
+
 ### Added
 - Version control, repository structure, contributing guide and this changelog (P1-01).
 - Engineering documents: Phase 1 PRD, architecture, rules.
