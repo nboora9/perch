@@ -1004,9 +1004,10 @@ final class NotchController: NSObject {
     // MARK: settings
 
     /// The Settings content, optionally opened on a given pane.
-    private func makeSettingsView(pane: SettingsView.Pane?) -> AnyView {
+    private func makeSettingsView(pane: SettingsView.Pane?, query: String = "") -> AnyView {
         let view = SettingsView(
             initialPane: pane,
+            initialQuery: query,
             onRequestAccessibility: { MediaKeyTap.requestAccessibility() },
             onRestartKeyTap: { [weak self] in
                 self?.keyTap.stop()
@@ -1054,12 +1055,12 @@ final class NotchController: NSObject {
     #if DEBUG
     /// Renders one Settings pane at full length off-screen (no scrolling, nothing
     /// cropped) to $TMPDIR/perch-diagnostics/settings-<pane>.png, for layout checks.
-    private func renderSettingsPane(_ pane: SettingsView.Pane, height: CGFloat = 1700) {
+    private func renderSettingsPane(_ pane: SettingsView.Pane, height: CGFloat = 1700, query: String = "") {
         let window = NSWindow(contentRect: NSRect(x: -6000, y: 0, width: 820, height: height),
                               styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: makeSettingsView(pane: pane))
+        window.contentView = NSHostingView(rootView: makeSettingsView(pane: pane, query: query))
         window.orderFrontRegardless()
         window.setFrameOrigin(NSPoint(x: -6000, y: 0))
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -1513,6 +1514,8 @@ final class NotchController: NSObject {
             feedback.submit(String(command.dropFirst(9)), source: "test")
         } else if command == "settings" {
             showSettings()
+        } else if command.hasPrefix("settingssearch:") {
+            renderSettingsPane(.general, height: 700, query: String(command.dropFirst(15)))
         } else if command.hasPrefix("settingspane:"), let pane = SettingsView.Pane(rawValue: String(command.dropFirst(13))) {
             renderSettingsPane(pane)
         } else if command == "snapshot" {

@@ -18,6 +18,9 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
   with the macOS report attached (Mail), or a pre-filled email with the report shown in
   Finder (other mail apps). Nothing is sent without a click.
+- **Settings search (P1-20):** a search field above the 14 panes finds any setting by its
+  name or by what a pane covers ("volume" → Gestures, Media & HUDs); choosing a result
+  opens its pane. The index is generated from the Settings code (`scripts/settings-index.py`).
 - **Welcome tour (P1-14…16):** a card under the notch teaches hover, click, swipe and
   Controls by doing them, offers three starting layouts (Minimal, Music, Productive), then
   asks for Accessibility and Calendar one at a time with a live status. Replaces opening

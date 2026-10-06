@@ -18,6 +18,8 @@ struct SettingsView: View {
 
     /// Opens on this pane instead of the default.
     var initialPane: Pane? = nil
+    /// Opens with this already typed in the search field (used to check search on screen).
+    var initialQuery: String = ""
     var onRequestAccessibility: () -> Void = {}
     var onRestartKeyTap: () -> Void = {}
     var onPreview: () -> Void = {}
@@ -91,6 +93,7 @@ struct SettingsView: View {
     }
 
     @State private var pane: Pane? = MediaKeyTap.hasAccessibility ? .appearance : .general
+    @State private var query = ""
     @State private var accessibilityGranted = MediaKeyTap.hasAccessibility
     @State private var editingWidget: CustomWidget?
     @State private var siriStatus: String?
@@ -98,19 +101,17 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { pane in
-                Label {
-                    Text(pane.title)
-                } icon: {
-                    Image(systemName: pane.symbol)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 22, height: 22)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(pane.tint.gradient))
+            Group {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    List(Pane.allCases, selection: $pane) { pane in
+                        paneLabel(pane).tag(pane)
+                    }
+                } else {
+                    searchResults
                 }
-                .tag(pane)
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
+            .searchable(text: $query, placement: .sidebar, prompt: "Search settings")
+            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
         } detail: {
             Form { detail }
                 .formStyle(.grouped)
@@ -121,6 +122,7 @@ struct SettingsView: View {
         .onAppear {
             accessibilityGranted = MediaKeyTap.hasAccessibility
             if let initialPane { pane = initialPane }
+            if !initialQuery.isEmpty { query = initialQuery }
         }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             let now = MediaKeyTap.hasAccessibility
@@ -136,6 +138,59 @@ struct SettingsView: View {
                 editingWidget = nil
             } onCancel: { editingWidget = nil }
         }
+    }
+
+    private func paneLabel(_ pane: Pane) -> some View {
+        Label {
+            Text(pane.title)
+        } icon: {
+            Image(systemName: pane.symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(pane.tint.gradient))
+        }
+    }
+
+    /// Matching settings, under the pane each lives in; choosing one opens that pane (P1-20).
+    private var searchResults: some View {
+        let hits = Self.search(query)
+        return List {
+            if hits.isEmpty {
+                Text("No settings match “\(query)”").foregroundStyle(.secondary)
+            }
+            ForEach(Pane.allCases.filter { p in hits.contains { $0.pane == p } }) { p in
+                Section {
+                    ForEach(hits.filter { $0.pane == p }, id: \.label) { hit in
+                        Button {
+                            pane = p
+                            query = ""
+                        } label: {
+                            Text(hit.label).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    paneLabel(p)
+                }
+            }
+        }
+    }
+
+    /// Every word typed must appear in the setting's label or its pane's name.
+    static func search(_ query: String) -> [(pane: Pane, label: String)] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+        let labels = searchIndex.filter { entry in
+            let text = (entry.label + " " + entry.pane.title).lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+        // Panes that cover the words without naming them in a label still turn up, by title.
+        let covered = Pane.allCases.filter { pane in
+            !labels.contains { $0.pane == pane }
+                && words.allSatisfy { (pane.title + " " + pane.keywords).lowercased().contains($0) }
+        }
+        return labels + covered.map { (pane: $0, label: $0.title) }
     }
 
     @ViewBuilder
