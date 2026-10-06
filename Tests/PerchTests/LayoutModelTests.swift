@@ -56,3 +56,21 @@ struct LayoutModelTests {
         #expect(TileFit(size) == fit)
     }
 }
+
+@Suite("Settings search")
+struct SettingsSearchTests {
+    @Test func findsASettingByName() {
+        #expect(SettingsView.search("login").contains { $0.pane == .general })
+    }
+
+    @Test func everyWordMustMatch() {
+        #expect(SettingsView.search("volume hud").allSatisfy { ($0.label + $0.pane.title).lowercased().contains("volume") })
+        #expect(SettingsView.search("zzz nothing").isEmpty)
+    }
+
+    @Test func everyPaneIsSearchable() {
+        for pane in SettingsView.Pane.allCases {
+            #expect(SettingsView.searchIndex.contains { $0.pane == pane }, "\(pane)")
+        }
+    }
+}
