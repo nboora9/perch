@@ -1428,6 +1428,8 @@ final class NotchController: NSObject {
         } else if command.hasPrefix("postkey:"), let code = CGKeyCode(String(command.dropFirst(8))) {
             // A real key press, posted with Perch's own Accessibility permission.
             for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) }
+        } else if command.hasPrefix("health:missing:") {
+            FeatureHealth.simulatedMissing = Set(command.dropFirst(15).split(separator: ",").map(String.init))
         } else if command == "keyboard:open" {
             let island = activeIsland ?? islands.first
             _ = perform(.openIsland, on: island, source: "hotkey")
@@ -1638,6 +1640,7 @@ final class NotchController: NSObject {
                 "pendingReports": ReportService.shared.pending.map(\.lastPathComponent),
                 "islandKeys": "\(islandKeys.isActive) seen=\(islandKeys.seen) last: \(islandKeys.last)",
                 "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
+                "health": FeatureHealth.items(nowPlayingLive: media.nowPlayingLive).map { "\($0.id)=\($0.status == .ok ? "ok" : "fallback")" },
                 "tour": Onboarding.shared.step.map { "\($0)" } ?? "none",
                 "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count)" },
                 "voiceReply": "\(voice.phase)",

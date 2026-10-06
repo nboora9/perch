@@ -18,6 +18,10 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
   with the macOS report attached (Mail), or a pre-filled email with the report shown in
   Finder (other mail apps). Nothing is sent without a click.
+- **Feature Health (P1-24):** every private macOS feature (every-app Now Playing, display
+  brightness, keyboard light, lock screen, screen-sharing detection) and the key permission
+  are checked; Settings › General lists each as working or with its fallback. A simulated
+  failure hides the feature without a crash.
 - **Accessibility (P1-21):** VoiceOver labels on every island control (shared buttons,
   transport, Controls toggles); the Controls sliders are adjustable ("Volume, 40 percent");
   album art, Shelf items, the clock face and Smart Stack have VoiceOver actions; alerts are
