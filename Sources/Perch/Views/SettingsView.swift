@@ -381,11 +381,11 @@ struct SettingsView: View {
             SkinPicker()
             Toggle(isOn: $prefs.skinMoments) {
                 Text("Skin animations")
-                if prefs.reduceMotion {
+                if prefs.motionReduced {
                     Text("Off while Reduce motion is on (Appearance › Motion).")
                 }
             }
-            .disabled(prefs.reduceMotion)
+            .disabled(prefs.motionReduced)
         } header: {
             Text("Skin")
         } footer: {
@@ -425,7 +425,14 @@ struct SettingsView: View {
                 ForEach(MotionStyle.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            Toggle("Reduce motion", isOn: $prefs.reduceMotion)
+            .disabled(prefs.motionReduced)
+            Toggle(isOn: $prefs.reduceMotion) {
+                Text("Reduce motion")
+                Text("Every animation becomes a short fade: Animation, hover styles, Unlock and Lock styles, page effects and skin animations.")
+            }
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                ReducedMotionNote(text: "Reduce Motion is on in System Settings › Accessibility › Display, so animations play as a short fade.")
+            }
             Button("Play a Preview", action: onPreview)
         }
     }
@@ -539,7 +546,9 @@ struct SettingsView: View {
         }
 
         Section {
+            if prefs.motionReduced { ReducedMotionNote() }
             StylePicker(selection: $prefs.hoverStyle)
+                .disabled(prefs.motionReduced)
             Text(prefs.hoverStyle.blurb).font(.caption).foregroundStyle(.secondary)
             LabeledContent("Speed") {
                 Slider(value: Binding(get: { 2.3 - prefs.hoverSpeed }, set: { prefs.hoverSpeed = 2.3 - $0 }), in: 0.3...2) {
@@ -551,12 +560,12 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: 260)
             }
-            .disabled(prefs.hoverStyle == .instant)
+            .disabled(prefs.hoverStyle == .instant || prefs.motionReduced)
             Button("Play the Hover", systemImage: "play.fill", action: onPreviewHover)
         } header: {
             Text("Animation")
         } footer: {
-            Footnote("Every change plays the hover on the island so you can see it straight away. Reduce Motion (Appearance) overrides this with a simple fade.")
+            Footnote("Every change plays the hover on the island so you can see it straight away.")
         }
 
         Section {
@@ -765,8 +774,10 @@ struct SettingsView: View {
             Toggle(isOn: enabled) {
                 Label("Play the \(moment.title) animation", systemImage: moment == .unlock ? "lock.open.fill" : "lock.fill")
             }
+            if prefs.motionReduced { ReducedMotionNote() }
             Group {
                 StylePicker(selection: style)
+                    .disabled(prefs.motionReduced)
                 LabeledContent("Shows for") {
                     HStack {
                         Slider(value: duration, in: 0.6...6).frame(maxWidth: 220)
@@ -914,11 +925,11 @@ struct SettingsView: View {
                 ForEach(PageEffect.allCases) { Text($0.title).tag($0) }
             } label: {
                 Text("Page effect")
-                if prefs.reduceMotion {
+                if prefs.motionReduced {
                     Text("Fade while Reduce motion is on (Appearance › Motion).")
                 }
             }
-            .disabled(!prefs.swipeToChangePage)
+            .disabled(!prefs.swipeToChangePage || prefs.motionReduced)
             Toggle(isOn: $prefs.continuousSwipe) {
                 Text("Continuous swipe")
                 Text("Keep swiping across the open island to run through every page, with a tick for each.")
@@ -1581,5 +1592,15 @@ private struct ClockFacePicker: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// Said wherever an animation choice is overridden, so nothing looks selectable but does nothing.
+struct ReducedMotionNote: View {
+    var text = "Reduce motion is on, so this plays as a short fade. Turn it off in Appearance › Motion to see each style."
+    var body: some View {
+        Label(text, systemImage: "figure.walk.motion")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }

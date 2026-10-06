@@ -30,7 +30,6 @@ extension SettingsView {
         (.appearance, "Shadow when open"),
         (.appearance, "Motion"),
         (.appearance, "Animation"),
-        (.appearance, "Reduce motion"),
         (.appearance, "Play a Preview"),
         (.island, "Arrange the island right on your notch"),
         (.island, "Edit Island"),

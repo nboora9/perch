@@ -1624,6 +1624,31 @@ final class NotchController: NSObject {
             guard let island = islands.first else { return }
             let f = island.screen.frame
             updateClickThrough(at: command == "reach" ? NSPoint(x: f.midX, y: f.maxY - 1) : NSPoint(x: f.midX, y: f.midY))
+        } else if command.hasPrefix("film:") {
+            // "film:peek:<name>" or "film:open:<name>" or "film:page:<name>": does it, then grabs
+            // the island every 40 ms for 0.6 s, as the window server composites it, to film:<name>-NN.png.
+            let parts = command.split(separator: ":").map(String.init)
+            guard parts.count == 3, let island = islands.first else { return }
+            typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+            let create = unsafeBitCast(symbol, to: CreateImage.self)
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics/film")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            switch parts[1] {
+            case "peek": withAnimation(.hover) { island.state.mode = .peek }
+            case "open": withAnimation(.island) { island.state.mode = .expanded }
+            case "page": island.state.cyclePage(forward: true)
+            default: return
+            }
+            let start = CACurrentMediaTime()
+            for i in 0..<15 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.04) {
+                    guard let image = create(.null, 8, UInt32(island.window.windowNumber), 1)?.takeRetainedValue() else { return }
+                    let ms = Int((CACurrentMediaTime() - start) * 1000)
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                        .write(to: dir.appendingPathComponent(String(format: "%@-%02d-%03dms.png", parts[2], i, ms)))
+                }
+            }
         } else if command == "lockpreview:1" || command == "lockpreview:0" {
             // Shows the lock-screen island without locking, to check what it draws.
             islands.forEach { $0.lock?.show(command == "lockpreview:1") }

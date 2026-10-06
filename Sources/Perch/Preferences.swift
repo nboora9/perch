@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Combine
 import ServiceManagement
 
@@ -67,6 +67,9 @@ final class Preferences: ObservableObject {
     @Published var showShadow: Bool { didSet { d.set(showShadow, forKey: "showShadow") } }
     @Published var motion: MotionStyle { didSet { d.set(motion.rawValue, forKey: "motion") } }
     @Published var reduceMotion: Bool { didSet { d.set(reduceMotion, forKey: "reduceMotion") } }
+    /// Motion is reduced, here or in System Settings › Accessibility: every animation choice
+    /// (hover style, Animation, page effect, skin animations) plays as a short fade instead.
+    var motionReduced: Bool { reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// The island skin ("" = none). Colours whichever material and appearance are chosen.
     @Published var skinID: String { didSet { d.set(skinID, forKey: "skinID") } }
     /// The skin's moments: an owl with the post, a web-line, a searchlight. Off with Reduce Motion.
