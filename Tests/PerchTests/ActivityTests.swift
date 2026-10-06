@@ -1,5 +1,6 @@
 import Testing
 import CoreGraphics
+import AppKit
 @testable import Perch
 
 @Suite("Live Activities")
@@ -88,5 +89,75 @@ struct QuietReachTests {
         let external = CGRect(x: 1920, y: 0, width: 2560, height: 1440)
         #expect(QuietWatch.reaches(CGPoint(x: 3200, y: 1439), screen: external, islandMidX: 3200, halfWidth: 95))
         #expect(!QuietWatch.reaches(CGPoint(x: 960, y: 1079), screen: external, islandMidX: 3200, halfWidth: 95))
+    }
+}
+
+/// The Shelf's clipboard never keeps a password.
+@Suite("Clipboard: never passwords")
+struct ClipboardPrivacyTests {
+    @Test(arguments: ["Tr0ub4dor&3x!", "hunter2!Hunter2", "sk_live_51HxAbCdEfGhIjKlMnOpQrStUv", "Pa$$w0rd123"])
+    func passwordShapedTextIsLeftOut(_ s: String) {
+        #expect(ClipboardStore.looksLikePassword(s))
+    }
+
+    @Test(arguments: ["hello world", "https://github.com/nboora9/perch", "nboora9@gmail.com", "/Users/me/Desktop/Report.pdf",
+                      "Meeting at 3", "rehja-re", "iPhone15", "Perch"])
+    func ordinaryTextIsKept(_ s: String) {
+        #expect(!ClipboardStore.looksLikePassword(s))
+    }
+
+    @Test(arguments: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "com.agilebits.onepassword"])
+    func markedPrivateIsLeftOut(_ marker: String) {
+        let pb = NSPasteboard(name: .init("perch-test-\(UUID().uuidString)"))
+        pb.clearContents()
+        pb.declareTypes([.string, .init(marker)], owner: nil)
+        pb.setString("an ordinary sentence", forType: .string)
+        pb.setString("", forType: .init(marker))
+        #expect(ClipboardStore.capture(pb, frontApp: "com.apple.TextEdit") == nil)
+        pb.releaseGlobally()
+    }
+
+    @Test func copiesFromPasswordAppsAreLeftOut() {
+        let pb = NSPasteboard(name: .init("perch-test-\(UUID().uuidString)"))
+        pb.clearContents()
+        pb.setString("an ordinary sentence", forType: .string)
+        #expect(ClipboardStore.capture(pb, frontApp: "com.apple.Passwords") == nil)
+        #expect(ClipboardStore.capture(pb, frontApp: "com.apple.TextEdit") == .text("an ordinary sentence"))
+        pb.releaseGlobally()
+    }
+}
+
+/// Shelf selection: click, ⌘-click, ⇧-click, and what a drag carries.
+@Suite("Shelf selection")
+struct ShelfSelectionTests {
+    @Test func clickCommandShiftAndDrag() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-shelf-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let urls = try (0..<5).map { i -> URL in
+            let u = dir.appendingPathComponent("f\(i).txt"); try "x".write(to: u, atomically: true, encoding: .utf8); return u
+        }
+        // Never sweep: that would clear the real Shelf folder of files this test doesn't know.
+        let shelf = ShelfStore(sweeping: false)
+        shelf.clear()
+        shelf.add(urls)
+        let items = shelf.items
+        shelf.click(items[1], modifiers: [])
+        #expect(shelf.selection == [items[1].id])
+        shelf.click(items[3], modifiers: .command)
+        #expect(shelf.selection == [items[1].id, items[3].id])
+        // Dragging a selected item takes the whole selection, in Shelf order.
+        #expect(shelf.dragItems(from: items[3]).map(\.id) == [items[1].id, items[3].id])
+        // ⇧-click selects the range from the last click.
+        shelf.click(items[0], modifiers: .shift)
+        #expect(shelf.selection == Set(items[0...3].map(\.id)))
+        // Dragging an unselected item takes just it.
+        #expect(shelf.dragItems(from: items[4]).map(\.id) == [items[4].id])
+        // Removing several at once.
+        shelf.selectAll()
+        shelf.remove(Array(items[0...2]))
+        #expect(shelf.items.map(\.id) == [items[3].id, items[4].id])
+        #expect(shelf.selection == [items[3].id, items[4].id])
+        shelf.clear()
     }
 }

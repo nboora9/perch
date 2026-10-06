@@ -418,16 +418,31 @@ struct MiniMonth: View {
 
 struct ShelfWidget: View {
     @EnvironmentObject var shelf: ShelfStore
+    @EnvironmentObject var prefs: Preferences
+    @ObservedObject private var clipboard = ClipboardStore.shared
     @Environment(\.tileSize) private var tileSize
+    @EnvironmentObject var state: IslandState
+    /// Files you parked, or the clipboard's recent copies.
+    private var showingClips: Bool { state.shelfShowsClips }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 2) {
-                Text("Shelf")
-                    .islandLabel(.semibold, size: 11)
-                    .foregroundStyle(.primary.opacity(0.5))
+                if prefs.clipboardHistory {
+                    tab("Files", count: shelf.items.count, on: !showingClips) { state.shelfShowsClips = false }
+                    tab("Clipboard", count: clipboard.clips.count, on: showingClips) { state.shelfShowsClips = true }
+                } else {
+                    Text("Shelf").islandLabel(.semibold, size: 11).foregroundStyle(.primary.opacity(0.5))
+                }
                 Spacer()
-                if !shelf.items.isEmpty {
+                if showingClips && prefs.clipboardHistory {
+                    if !clipboard.clips.isEmpty {
+                        FooterButton(symbol: "trash", help: "Clear the clipboard history", action: clipboard.clear)
+                    }
+                } else if !shelf.items.isEmpty {
+                    if shelf.selection.count > 1 {
+                        Text("\(shelf.selection.count) selected").islandLabel(.medium, size: 10).foregroundStyle(.primary.opacity(0.55))
+                    }
                     Button(action: shelf.airdropAll) {
                         Label("AirDrop", systemImage: "wifi")
                             .islandLabel(.semibold, size: 10)
@@ -440,22 +455,14 @@ struct ShelfWidget: View {
                 }
             }
 
-            if shelf.items.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "tray.and.arrow.down")
-                        .font(.system(size: 20, weight: .light))
-                        .foregroundStyle(.primary.opacity(0.35))
-                    Text("Drop files or screenshots on the notch to park them here")
-                        .islandLabel(.medium, size: 10)
-                        .foregroundStyle(.primary.opacity(0.4))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showingClips && prefs.clipboardHistory {
+                clips
+            } else if shelf.items.isEmpty {
+                empty("tray.and.arrow.down", "Drop files or screenshots on the notch to park them here")
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
-                        ForEach(shelf.items) { item in
-                            ShelfItemView(item: item)
-                        }
+                        ForEach(shelf.items) { item in ShelfItemView(item: item) }
                     }
                     .padding(.top, 6)
                     .padding(.horizontal, 2)
@@ -465,15 +472,63 @@ struct ShelfWidget: View {
         // Breathing room from the island's rounded edges.
         .padding(.horizontal, 10)
         .frame(width: tileSize?.width ?? 380, height: tileSize.map { $0.height - 12 } ?? 120)
+        .onDisappear { shelf.selection = [] }
+        .animation(.islandFast, value: showingClips)
+    }
+
+    @ViewBuilder
+    private var clips: some View {
+        if clipboard.clips.isEmpty {
+            empty("doc.on.clipboard", "What you copy shows up here, the last \(prefs.clipboardLimit). Never passwords.")
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(clipboard.clips) { clip in ClipView(clip: clip) }
+                }
+                .padding(.top, 6)
+                .padding(.horizontal, 2)
+            }
+        }
+    }
+
+    private func empty(_ symbol: String, _ text: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(.primary.opacity(0.35))
+            Text(text)
+                .islandLabel(.medium, size: 10)
+                .foregroundStyle(.primary.opacity(0.4))
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func tab(_ title: String, count: Int, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Text(title)
+                if count > 0 { Text("\(count)").foregroundStyle(.primary.opacity(0.45)) }
+            }
+            .islandLabel(.semibold, size: 11)
+            .foregroundStyle(.primary.opacity(on ? 0.9 : 0.45))
+            .padding(.horizontal, 8).frame(height: 22)
+            .background(Capsule().fill(Color.primary.opacity(on ? 0.12 : 0)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// One parked file: its picture (a screenshot shows as itself), its name, and on hover
-/// a ⊖ to remove it — which deletes Perch's own copy of a screenshot or image.
+/// One parked file: its picture (a screenshot shows as itself), its name, and on hover a ⊖ to
+/// remove it. Click selects (⌘ adds, ⇧ a range); dragging carries every selected item.
 private struct ShelfItemView: View {
     let item: ShelfItem
     @EnvironmentObject var shelf: ShelfStore
+    @EnvironmentObject var prefs: Preferences
     @State private var hovering = false
+    private var selected: Bool { shelf.selection.contains(item.id) }
 
     var body: some View {
         VStack(spacing: 4) {
@@ -486,10 +541,24 @@ private struct ShelfItemView: View {
                     .stroke(Color.primary.opacity(item.owned ? 0.2 : 0), lineWidth: 0.75))
             Text(item.name)
                 .islandLabel(.medium, size: 8)
-                .foregroundStyle(.primary.opacity(0.7))
+                .foregroundStyle(.primary.opacity(selected ? 0.95 : 0.7))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: 58)
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.accentColor.opacity(selected ? 0.35 : 0)))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.accentColor.opacity(selected ? 0.9 : 0), lineWidth: 1.2))
+        .overlay {
+            ShelfMouse(onClick: { mods in withAnimation(.islandFast) { shelf.click(item, modifiers: mods) } },
+                       onDoubleClick: { shelf.open(item) },
+                       onHover: { hovering = $0 },
+                       dragItems: { shelf.dragItems(from: item) },
+                       onDragEnded: { items, landed in
+                           guard landed, prefs.shelfRemoveAfterDrop else { return }
+                           withAnimation(.islandFast) { shelf.remove(items, deleteAfter: 60) }
+                       },
+                       menu: { menu })
         }
         .overlay(alignment: .topTrailing) {
             if hovering {
@@ -507,23 +576,121 @@ private struct ShelfItemView: View {
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .onHover { hovering = $0 }
         .animation(.islandFast, value: hovering)
-        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
-        .onTapGesture(count: 2) { shelf.open(item) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { shelf.open(item) }
+        .accessibilityAction(named: "Select") { shelf.click(item, modifiers: .command) }
         .accessibilityAction(named: "Reveal in Finder") { shelf.reveal(item) }
         .accessibilityAction(named: "Remove from the Shelf") { shelf.remove(item) }
-        .contextMenu {
-            Button("Open") { shelf.open(item) }
-            Button("Reveal in Finder") { shelf.reveal(item) }
-            Divider()
-            Button(item.owned ? "Remove and Delete" : "Remove", role: .destructive) { shelf.remove(item) }
-        }
         .help(item.name)
+    }
+
+    private var menu: [(title: String, destructive: Bool, action: () -> Void)] {
+        let many = shelf.selection.count > 1 && selected
+        let targets = many ? shelf.items.filter { shelf.selection.contains($0.id) } : [item]
+        return [
+            ("Open", false, { targets.forEach(shelf.open) }),
+            ("Reveal in Finder", false, { NSWorkspace.shared.activateFileViewerSelecting(targets.map(\.url)) }),
+            ("Select All", false, { shelf.selectAll() }),
+            ("-", false, {}),
+            (many ? "Remove \(targets.count) Items" : (item.owned ? "Remove and Delete" : "Remove"), true,
+             { withAnimation(.islandFast) { shelf.remove(targets) } }),
+        ]
+    }
+}
+
+/// One copy from the clipboard history: click to copy it again, drag it out, ⊖ to forget it.
+private struct ClipView: View {
+    let clip: ClipboardStore.Clip
+    @ObservedObject private var clipboard = ClipboardStore.shared
+    @State private var hovering = false
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            clipboard.copy(clip)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { copied = false }
+        } label: {
+            preview
+                .frame(width: 96, height: 58)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+                .overlay {
+                    if copied {
+                        Label("Copied", systemImage: "checkmark").islandLabel(.semibold, size: 10)
+                            .padding(.horizontal, 8).frame(height: 22)
+                            .background(Capsule().fill(.thinMaterial))
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .overlay(alignment: .topTrailing) {
+            if hovering {
+                Button { withAnimation(.islandFast) { clipboard.remove(clip) } } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.primary, Color(white: 0.35))
+                        .font(.system(size: 14))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .offset(x: 6, y: -8)
+                .help("Forget this copy")
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .onHover { hovering = $0 }
+        .animation(.islandFast, value: hovering)
+        .animation(.islandFast, value: copied)
+        .onDrag { provider }
+        .help("Click to copy again")
+        .accessibilityLabel(label)
+        .accessibilityHint("Copies it again")
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        switch clip.content {
+        case .text(let s):
+            Text(s.trimmingCharacters(in: .whitespacesAndNewlines))
+                .islandLabel(.medium, size: 9)
+                .foregroundStyle(.primary.opacity(0.8))
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(7)
+        case .image(let image):
+            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                .frame(width: 96, height: 58).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        case .files(let urls):
+            VStack(spacing: 2) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: urls[0].path)).resizable().frame(width: 26, height: 26)
+                Text(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files")
+                    .islandLabel(.medium, size: 8).foregroundStyle(.primary.opacity(0.7)).lineLimit(1).truncationMode(.middle)
+            }
+            .padding(5)
+        }
+    }
+
+    private var label: String {
+        switch clip.content {
+        case .text(let s): return "Copied text: \(s.prefix(80))"
+        case .image: return "Copied image"
+        case .files(let urls): return urls.count == 1 ? "Copied file \(urls[0].lastPathComponent)" : "\(urls.count) copied files"
+        }
+    }
+
+    private var provider: NSItemProvider {
+        switch clip.content {
+        case .text(let s): return NSItemProvider(object: s as NSString)
+        case .image(let image): return NSItemProvider(object: image)
+        case .files(let urls): return NSItemProvider(contentsOf: urls[0]) ?? NSItemProvider()
+        }
     }
 }
 

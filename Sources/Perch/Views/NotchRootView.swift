@@ -316,6 +316,8 @@ struct NotchRootView: View {
 
     /// Anything dropped anywhere on the island goes onto the Shelf.
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        // Shelf items dragged out and let go back over the island: they're already here.
+        if ShelfDragging.active { ShelfDragging.droppedOnIsland = true; return true }
         let collector = URLCollector()
         let group = DispatchGroup()
         let owned = URLCollector()

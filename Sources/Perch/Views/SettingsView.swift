@@ -821,6 +821,10 @@ struct SettingsView: View {
             }
             .disabled(!prefs.dropAnywhere)
             Toggle("Show the Shelf after dropping", isOn: $prefs.openShelfAfterDrop)
+            Toggle(isOn: $prefs.shelfRemoveAfterDrop) {
+                Text("Remove items after dragging them out")
+                Text("Drop them in a folder, an email or a chat and they leave the Shelf. Dropping back on the island keeps them.")
+            }
             LabeledContent("Shelf holds up to") {
                 HStack(spacing: 6) {
                     Text("\(prefs.shelfLimit) items").monospacedDigit().foregroundStyle(.secondary)
@@ -835,8 +839,27 @@ struct SettingsView: View {
         } header: {
             Text("Dropping")
         } footer: {
-            Footnote("The island stays open for as long as you're dragging, and the Shelf never closes while a mouse button is held — so dragging files out of it works too. Files from Finder stay where they are — the Shelf just remembers them. Screenshots and images dropped from apps are kept by \(Brand.name) until you remove them.")
+Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a range; drag any selected item to take them all. The island stays open for as long as you're dragging, and the Shelf never closes while a mouse button is held — so dragging files out of it works too. Files from Finder stay where they are — the Shelf just remembers them. Screenshots and images dropped from apps are kept by \(Brand.name) until you remove them.")
         }
+
+        Section {
+            Toggle(isOn: $prefs.clipboardHistory) {
+                Text("Keep recent copies in the Shelf")
+                Text("The Shelf's Clipboard shows what you copied last. Click one to copy it again, or drag it out.")
+            }
+            LabeledContent("Remember") {
+                HStack(spacing: 6) {
+                    Text("\(prefs.clipboardLimit) copies").monospacedDigit().foregroundStyle(.secondary)
+                    Stepper("", value: $prefs.clipboardLimit, in: 1...20).labelsHidden()
+                }
+            }
+            .disabled(!prefs.clipboardHistory)
+        } header: {
+            Text("Clipboard")
+        } footer: {
+            Footnote("Never passwords: anything a password manager or macOS marks as private, anything copied in a password app, and anything shaped like a password is left out. Copies are kept in memory only and are gone when \(Brand.name) quits.")
+        }
+
 
         Section {
             LabeledContent("Stay open after the pointer leaves") {

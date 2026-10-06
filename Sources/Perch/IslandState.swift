@@ -385,6 +385,8 @@ final class IslandState: ObservableObject {
     /// The side the page now showing came in from: it follows your fingers on a swipe, and
     /// otherwise comes from the side of the page you went to (a dot to the right: from the right).
     @Published var pageEdge: Edge = .trailing
+    /// The Shelf showing its clipboard history instead of files.
+    @Published var shelfShowsClips = false
     /// Set by a swipe just before it turns the page: the side the fingers came from.
     var swipeEdge: Edge?
 

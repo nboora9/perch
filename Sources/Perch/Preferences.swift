@@ -153,6 +153,11 @@ final class Preferences: ObservableObject {
     /// After a drop, open the island on the Shelf page so you can see what landed.
     @Published var openShelfAfterDrop: Bool { didSet { d.set(openShelfAfterDrop, forKey: "openShelfAfterDrop") } }
     @Published var shelfLimit: Int { didSet { d.set(shelfLimit, forKey: "shelfLimit") } }
+    /// Items dragged out of the Shelf and dropped somewhere leave it.
+    @Published var shelfRemoveAfterDrop: Bool { didSet { d.set(shelfRemoveAfterDrop, forKey: "shelfRemoveAfterDrop") } }
+    /// The Shelf's clipboard: the last few copies, never passwords, kept in memory only.
+    @Published var clipboardHistory: Bool { didSet { d.set(clipboardHistory, forKey: "clipboardHistory") } }
+    @Published var clipboardLimit: Int { didSet { d.set(clipboardLimit, forKey: "clipboardLimit") } }
     /// Seconds the island stays open after the pointer leaves, for the things listed in `lingerItems`.
     @Published var lingerTime: Double { didSet { d.set(lingerTime, forKey: "lingerTime") } }
     /// Pages holding any of these (item tokens, or "controls" for the Controls panel)
@@ -288,6 +293,9 @@ final class Preferences: ObservableObject {
         quietExceptions = d.stringArray(forKey: "quietExceptions") ?? []
         openShelfAfterDrop = d.object(forKey: "openShelfAfterDrop") == nil ? true : d.bool(forKey: "openShelfAfterDrop")
         shelfLimit = d.object(forKey: "shelfLimit") == nil ? 12 : d.integer(forKey: "shelfLimit")
+        shelfRemoveAfterDrop = d.bool(forKey: "shelfRemoveAfterDrop")
+        clipboardHistory = d.object(forKey: "clipboardHistory") == nil ? true : d.bool(forKey: "clipboardHistory")
+        clipboardLimit = d.object(forKey: "clipboardLimit") == nil ? 4 : d.integer(forKey: "clipboardLimit")
         lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")
         lingerItems = d.stringArray(forKey: "lingerItems") ?? ["tile:shelf", "controls"]
         voiceHotkey = d.object(forKey: "voiceHotkey") == nil ? true : d.bool(forKey: "voiceHotkey")

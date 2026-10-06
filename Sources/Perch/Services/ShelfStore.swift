@@ -46,7 +46,8 @@ final class ShelfStore: ObservableObject {
     private struct Saved: Codable { let id: UUID; let path: String; let owned: Bool }
     private static let key = "shelfItems"
 
-    init() {
+    /// `sweeping: false` leaves the Shelf folder alone (tests must never touch real files).
+    init(sweeping: Bool = true) {
         let saved = (UserDefaults.standard.data(forKey: Self.key))
             .flatMap { try? JSONDecoder().decode([Saved].self, from: $0) } ?? []
         items = saved.compactMap { s in
@@ -54,7 +55,7 @@ final class ShelfStore: ObservableObject {
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             return ShelfItem(id: s.id, url: url, owned: s.owned)
         }
-        sweepOrphans()
+        if sweeping { sweepOrphans() }
     }
 
     /// A fresh, empty folder for one incoming item, so names never collide.
@@ -93,11 +94,54 @@ final class ShelfStore: ObservableObject {
     func remove(_ item: ShelfItem) {
         discard(item)
         items.removeAll { $0.id == item.id }
+        selection.remove(item.id)
+    }
+
+    /// Removes several at once. Perch's own copies are deleted after `deleteAfter` seconds, so
+    /// an app they were just dropped into has time to read them.
+    func remove(_ gone: [ShelfItem], deleteAfter: TimeInterval = 0) {
+        let ids = Set(gone.map(\.id))
+        items.removeAll { ids.contains($0.id) }
+        selection.subtract(ids)
+        if deleteAfter > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + deleteAfter) { [weak self] in gone.forEach { self?.discard($0) } }
+        } else {
+            gone.forEach(discard)
+        }
+    }
+
+    // MARK: selection
+
+    /// Selected items (click, ⌘-click, ⇧-click), dragged out together.
+    @Published var selection: Set<UUID> = []
+    private var anchor: UUID?
+
+    func click(_ item: ShelfItem, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) {
+            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+            anchor = item.id
+        } else if modifiers.contains(.shift), let anchor, let a = items.firstIndex(where: { $0.id == anchor }),
+                  let b = items.firstIndex(where: { $0.id == item.id }) {
+            selection = Set(items[min(a, b)...max(a, b)].map(\.id))
+        } else {
+            selection = selection == [item.id] ? [] : [item.id]
+            anchor = item.id
+        }
+    }
+
+    func selectAll() { selection = Set(items.map(\.id)) }
+
+    /// What a drag starting on `item` carries: the selection if it's in it, else just it.
+    func dragItems(from item: ShelfItem) -> [ShelfItem] {
+        if selection.contains(item.id) { return items.filter { selection.contains($0.id) } }
+        selection = [item.id]
+        return [item]
     }
 
     func clear() {
         items.forEach(discard)
         items.removeAll()
+        selection = []
     }
 
     func reveal(_ item: ShelfItem) {

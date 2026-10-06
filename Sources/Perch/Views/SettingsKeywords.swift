@@ -8,7 +8,7 @@ extension SettingsView.Pane {
         case .live: return "timer pomodoro download airdrop recording charging airpods iphone battery health activity"
         case .hover: return "glance peek pointer hover delay width timing area zone near reach sensitivity"
         case .moments: return "lock unlock animation moment lock screen locked"
-        case .shelf: return "drop drag files screenshot shelf"
+        case .shelf: return "drop drag files screenshot shelf clipboard copy paste history select multiple remove"
         case .gestures: return "trackpad swipe scroll pinch click gesture keyboard shortcut hotkey volume brightness continuous pages haptic effect transition animation slide flip direction reverse natural"
         case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
         case .insights: return "usage screen time privacy patterns"

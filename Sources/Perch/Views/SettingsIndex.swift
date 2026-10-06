@@ -54,6 +54,8 @@ extension SettingsView {
         (.shelf, "Show the Drop Target"),
         (.shelf, "Clear the Shelf"),
         (.shelf, "Dropping"),
+        (.shelf, "Remember"),
+        (.shelf, "Clipboard"),
         (.shelf, "Stay open after the pointer leaves"),
         (.shelf, "Keep open longer"),
         (.moments, "Lock Screen"),

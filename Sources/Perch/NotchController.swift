@@ -53,6 +53,7 @@ final class NotchController: NSObject {
         observeUpdates()
         quietWatch.onChange = { [weak self] in self?.applyQuiet() }
         quietWatch.start()
+        ClipboardStore.shared.start()
         applyQuiet()
         offerCrashReport()
         #if DEBUG
@@ -104,6 +105,7 @@ final class NotchController: NSObject {
         .environmentObject(media)
         .environmentObject(calendar)
         .environmentObject(shelf)
+        .environmentObject(ClipboardStore.shared)
         .environmentObject(power)
         .environmentObject(time)
         .environmentObject(controls)
@@ -1654,6 +1656,12 @@ final class NotchController: NSObject {
             islands.forEach { $0.lock?.show(command == "lockpreview:1") }
         } else if command == "lockexpand" {
             islands.forEach { $0.lock?.model.expanded.toggle() }
+        } else if command == "shelftab:clips" || command == "shelftab:files" {
+            islands.forEach { $0.state.shelfShowsClips = command == "shelftab:clips" }
+        } else if command.hasPrefix("clip:") {
+            ClipboardStore.shared.remember(.text(String(command.dropFirst(5))))
+        } else if command == "clips:clear" {
+            ClipboardStore.shared.clear()
         } else if command == "bare:1" || command == "bare:0" {
             Self.testTreatsIslandAsBare = command == "bare:1"
         } else if command.hasPrefix("quiet:") {
@@ -1871,6 +1879,13 @@ final class NotchController: NSObject {
                 "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
                 "health": FeatureHealth.items(nowPlayingLive: media.nowPlayingLive).map { "\($0.id)=\($0.status == .ok ? "ok" : "fallback")" },
                 "tour": Onboarding.shared.step.map { "\($0)" } ?? "none",
+                "clips": ClipboardStore.shared.clips.map { clip -> String in
+                    switch clip.content {
+                    case .text(let t): return "text:\(t.prefix(40))"
+                    case .image: return "image"
+                    case .files(let u): return "files:\(u.count)"
+                    }
+                },
                 "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count) summoned=\($0.state.summoned)" },
                 "voiceReply": "\(voice.phase)",
             ] as [String: Any],
