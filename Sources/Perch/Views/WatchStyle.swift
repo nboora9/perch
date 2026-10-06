@@ -247,6 +247,8 @@ struct SmartStackTile: View {
                     }
             )
             .onTapGesture { withAnimation(.island) { show(index + 1) } }
+            .accessibilityAction(named: "Next widget") { withAnimation(.island) { show(index + 1) } }
+            .accessibilityAction(named: "Previous widget") { withAnimation(.island) { show(index - 1) } }
 
             // The stack's position dots, vertical like watchOS.
             VStack(spacing: 4) {
@@ -274,9 +276,9 @@ struct SmartStackTile: View {
                     }
                 }
                 HStack(spacing: 18) {
-                    Button(action: media.previous) { Image(systemName: "backward.fill") }
-                    Button(action: media.playPause) { Image(systemName: media.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 15)) }
-                    Button(action: media.next) { Image(systemName: "forward.fill") }
+                    Button(action: media.previous) { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
+                    Button(action: media.playPause) { Image(systemName: media.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 15)) }.accessibilityLabel(media.isPlaying ? "Pause" : "Play")
+                    Button(action: media.next) { Image(systemName: "forward.fill") }.accessibilityLabel("Next track")
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .font(.system(size: 12, weight: .bold))

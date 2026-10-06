@@ -79,7 +79,7 @@ extension SettingsView {
         (.gestures, "Swipes can change page"),
         (.gestures, "Swipe up and down over the island"),
         (.gestures, "Trackpad"),
-        (.gestures, "⌃⌥C opens and closes Controls"),
+        (.gestures, "⌃⌥C opens Controls, ⌃⌥I opens the island"),
         (.gestures, "Keyboard"),
         (.voice, "Talk to \(Brand.name)"),
         (.voice, "⌃⌥Space starts listening"),

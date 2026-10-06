@@ -90,6 +90,7 @@ struct FooterButton: View {
         .onHover { hovering = $0 }
         .animation(.islandFast, value: hovering)
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -109,6 +110,10 @@ struct MediaWidget: View {
                 TrackArtwork(size: min((tileSize?.height ?? 132) - 46, 72), radius: 10)
                     .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
                     .onTapGesture { media.openPlayer() }
+                    .accessibilityElement()
+                    .accessibilityLabel("Open \(media.now.app.isEmpty ? "the player" : media.now.app)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { media.openPlayer() }
                 HStack(spacing: 14) {
                     transport("backward.fill", size: 11, action: media.previous)
                     transport(media.isPlaying ? "pause.fill" : "play.fill", size: 15, action: media.playPause)
@@ -122,6 +127,10 @@ struct MediaWidget: View {
                     TrackArtwork(size: fit == .large ? 96 : 64, radius: fit == .large ? 14 : 10)
                         .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
                         .onTapGesture { media.openPlayer() }
+                    .accessibilityElement()
+                    .accessibilityLabel("Open \(media.now.app.isEmpty ? "the player" : media.now.app)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { media.openPlayer() }
 
                     VStack(alignment: .leading, spacing: 2) {
                         MarqueeText(text: media.now.title, font: .system(size: 13, weight: .semibold, design: .rounded))
@@ -223,6 +232,7 @@ struct MediaWidget: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel(SpokenName.of(symbol))
     }
 }
 
@@ -498,6 +508,12 @@ private struct ShelfItemView: View {
         .animation(.islandFast, value: hovering)
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
         .onTapGesture(count: 2) { shelf.open(item) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { shelf.open(item) }
+        .accessibilityAction(named: "Reveal in Finder") { shelf.reveal(item) }
+        .accessibilityAction(named: "Remove from the Shelf") { shelf.remove(item) }
         .contextMenu {
             Button("Open") { shelf.open(item) }
             Button("Reveal in Finder") { shelf.reveal(item) }

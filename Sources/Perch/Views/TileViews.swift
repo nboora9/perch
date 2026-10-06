@@ -165,6 +165,8 @@ struct ClockTile: View {
         .contentShape(Rectangle())
         .onTapGesture { if faceOverride == nil { withAnimation(.island) { prefs.clockFace = prefs.clockFace.next } } }
         .help("Click for the next clock face")
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Next clock face") { if faceOverride == nil { prefs.clockFace = prefs.clockFace.next } }
     }
 
     private func weekdayLine(_ now: Date) -> some View {

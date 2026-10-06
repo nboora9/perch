@@ -45,6 +45,10 @@ struct PartView: View {
         case .artwork:
             TrackArtwork(size: 20, radius: 5)
                 .onTapGesture { media.openPlayer() }
+                    .accessibilityElement()
+                    .accessibilityLabel("Open \(media.now.app.isEmpty ? "the player" : media.now.app)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { media.openPlayer() }
                 .help("Open \(media.now.app.isEmpty ? "the player" : media.now.app)")
         case .title:
             let title = media.now.title.isEmpty ? "Not playing" : media.now.title
@@ -201,6 +205,7 @@ struct PartView: View {
                 .contentTransition(.symbolEffectIfAvailable)
         }
         .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel(SpokenName.of(symbol))
     }
 }
 
@@ -363,6 +368,18 @@ struct ControlSlider: View {
         .onAppear { controls.watch() }
         .onDisappear { controls.unwatch() }
         .allowsHitTesting(interactive)
+        // VoiceOver: one adjustable control ("Volume, 40 percent"); swipe up or down to change.
+        .accessibilityElement()
+        .accessibilityLabel(SpokenName.of(symbol) == "Mute" || SpokenName.of(symbol) == "Unmute" ? "Volume" : SpokenName.of(symbol))
+        .accessibilityValue("\(Int((min(max(value, 0), 1) * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            let step = 1.0 / 16
+            switch direction {
+            case .increment: onChange(min(value + step, 1))
+            case .decrement: onChange(max(value - step, 0))
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -387,6 +404,8 @@ struct ControlButton: View {
         .buttonStyle(ScaleButtonStyle())
         .animation(.islandFast, value: on)
         .help(help)
+        .accessibilityLabel(help.isEmpty ? SpokenName.of(symbol) : help)
+        .accessibilityValue(on ? "On" : "Off")
     }
 }
 

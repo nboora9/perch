@@ -350,12 +350,28 @@ final class IslandState: ObservableObject {
         }
         transientWork?.cancel()
         withAnimation(.island) { transient = t }
+        Self.announce(t)
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.transient?.id == t.id else { return }
             withAnimation(.island) { self.transient = nil }
         }
         transientWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + t.duration, execute: work)
+    }
+
+    /// VoiceOver reads alerts out as they appear; level HUDs are left to the slider sound.
+    private static func announce(_ t: Transient) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let text: String
+        switch t.kind {
+        case .alert(_, let title, let detail, _): text = [title, detail].compactMap { $0 }.joined(separator: ", ")
+        case .device(let name, _, let batteries):
+            text = ([name + " connected"] + batteries.map { "\($0.label.isEmpty ? "" : $0.label + " ")\($0.percent) percent" }).joined(separator: ", ")
+        case .charging(let percent, _): text = "Charging, \(percent) percent"
+        default: return
+        }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     func cyclePage(forward: Bool, prefs: Preferences = .shared) {

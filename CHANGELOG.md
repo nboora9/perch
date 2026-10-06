@@ -18,6 +18,12 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
   with the macOS report attached (Mail), or a pre-filled email with the report shown in
   Finder (other mail apps). Nothing is sent without a click.
+- **Accessibility (P1-21):** VoiceOver labels on every island control (shared buttons,
+  transport, Controls toggles); the Controls sliders are adjustable ("Volume, 40 percent");
+  album art, Shelf items, the clock face and Smart Stack have VoiceOver actions; alerts are
+  announced. Reduce Transparency makes glass and clear islands solid; Reduce Motion is
+  honoured everywhere. Keyboard: ⌃⌥I opens the island, then ← → ↑ ↓ Space Esc drive it
+  through a key tap that exists only while it's open, so focus stays in your app.
 - **Settings search (P1-20):** a search field above the 14 panes finds any setting by its
   name or by what a pane covers ("volume" → Gestures, Media & HUDs); choosing a result
   opens its pane. The index is generated from the Settings code (`scripts/settings-index.py`).

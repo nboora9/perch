@@ -352,6 +352,10 @@ struct GlanceStrip: View {
                 HStack(spacing: 10) {
                     TrackArtwork(size: 28, radius: 7)
                         .onTapGesture { media.openPlayer() }
+                    .accessibilityElement()
+                    .accessibilityLabel("Open \(media.now.app.isEmpty ? "the player" : media.now.app)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { media.openPlayer() }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(media.now.title).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
                         Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
@@ -360,12 +364,13 @@ struct GlanceStrip: View {
                     }
                     Spacer(minLength: 6)
                     HStack(spacing: 14) {
-                        Button(action: media.previous) { Image(systemName: "backward.fill") }
+                        Button(action: media.previous) { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
                         Button(action: media.playPause) {
                             Image(systemName: media.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .bold))
                                 .contentTransition(.symbolEffectIfAvailable)
                         }
-                        Button(action: media.next) { Image(systemName: "forward.fill") }
+                        .accessibilityLabel(media.isPlaying ? "Pause" : "Play")
+                        Button(action: media.next) { Image(systemName: "forward.fill") }.accessibilityLabel("Next track")
                     }
                     .font(.system(size: 11, weight: .bold))
                     .buttonStyle(ScaleButtonStyle())
