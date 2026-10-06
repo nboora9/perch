@@ -122,6 +122,11 @@ final class Preferences: ObservableObject {
     @Published var dropAnywhere: Bool { didSet { d.set(dropAnywhere, forKey: "dropAnywhere") } }
     /// How close (points) a dragged file has to come to the island before it opens to catch it.
     @Published var dragCatchDistance: Double { didSet { d.set(dragCatchDistance, forKey: "dragCatchDistance") } }
+    /// Quiet modes (P1-17, P1-18): the island steps aside, and alerts wait.
+    @Published var quietInFullScreen: Bool { didSet { d.set(quietInFullScreen, forKey: "quietInFullScreen") } }
+    @Published var quietWhileSharing: Bool { didSet { d.set(quietWhileSharing, forKey: "quietWhileSharing") } }
+    /// Apps that keep the island even when they're full screen (bundle identifiers).
+    @Published var quietExceptions: [String] { didSet { d.set(quietExceptions, forKey: "quietExceptions") } }
     /// After a drop, open the island on the Shelf page so you can see what landed.
     @Published var openShelfAfterDrop: Bool { didSet { d.set(openShelfAfterDrop, forKey: "openShelfAfterDrop") } }
     @Published var shelfLimit: Int { didSet { d.set(shelfLimit, forKey: "shelfLimit") } }
@@ -242,6 +247,9 @@ final class Preferences: ObservableObject {
         deviceAnimation = d.object(forKey: "deviceAnimation") == nil ? true : d.bool(forKey: "deviceAnimation")
         dropAnywhere = d.object(forKey: "dropAnywhere") == nil ? true : d.bool(forKey: "dropAnywhere")
         dragCatchDistance = d.object(forKey: "dragCatchDistance") == nil ? 120 : d.double(forKey: "dragCatchDistance")
+        quietInFullScreen = d.object(forKey: "quietInFullScreen") == nil ? true : d.bool(forKey: "quietInFullScreen")
+        quietWhileSharing = d.object(forKey: "quietWhileSharing") == nil ? true : d.bool(forKey: "quietWhileSharing")
+        quietExceptions = d.stringArray(forKey: "quietExceptions") ?? []
         openShelfAfterDrop = d.object(forKey: "openShelfAfterDrop") == nil ? true : d.bool(forKey: "openShelfAfterDrop")
         shelfLimit = d.object(forKey: "shelfLimit") == nil ? 12 : d.integer(forKey: "shelfLimit")
         lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")

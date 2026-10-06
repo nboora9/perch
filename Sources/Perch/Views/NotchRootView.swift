@@ -57,6 +57,9 @@ struct NotchRootView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Quiet: the island steps aside unless something you asked for is showing.
+        .opacity(state.quiet != nil && state.mode == .collapsed && state.transient == nil && !state.editing ? 0 : 1)
+        .animation(.easeInOut(duration: 0.25), value: state.quiet)
     }
 
     private var currentShape: NotchShape {

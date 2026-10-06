@@ -10,6 +10,7 @@ final class NotchController: NSObject {
     private let calendar = CalendarService()
     private let shelf = ShelfStore()
     private let activities = ActivityCenter.shared
+    private let quietWatch = QuietWatch()
     private let power = PowerModel()
     private let time = TimeService()
     private let feedback = FeedbackService()
@@ -50,6 +51,9 @@ final class NotchController: NSObject {
         installFileDragMonitor()
         observeLockedCapabilities()
         observeUpdates()
+        quietWatch.onChange = { [weak self] in self?.applyQuiet() }
+        quietWatch.start()
+        applyQuiet()
         offerCrashReport()
         #if DEBUG
         installDiagnostics()
@@ -57,6 +61,7 @@ final class NotchController: NSObject {
     }
 
     func stop() {
+        quietWatch.stop()
         keyTap.stop()
         powerService.stop()
         deviceService.stop()
@@ -137,6 +142,26 @@ final class NotchController: NSObject {
 
     private func present(_ transient: Transient) {
         activeIsland?.state.present(transient)
+    }
+
+    /// Steps each island aside, or brings it back, and on the way back sums up what waited.
+    private func applyQuiet() {
+        for island in islands {
+            let quiet = quietWatch.quiet(for: island.screen)
+            let state = island.state
+            guard quiet != state.quiet else { continue }
+            let was = state.quiet
+            withAnimation(.island) {
+                state.quiet = quiet
+                if quiet != nil, !state.editing { state.mode = .collapsed }
+            }
+            if quiet == nil, let was, !state.held.isEmpty {
+                let summary = QuietWatch.summary(of: state.held, reason: was)
+                state.held = []
+                if let summary { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { state.present(summary) } }
+            }
+        }
+        updateClickThrough()
     }
 
     /// Perch crashed last time: say so once, a little after launch. Sending is a click away
@@ -648,6 +673,8 @@ final class NotchController: NSObject {
 
     /// A recognised gesture on one island → whatever Settings › Gestures maps it to.
     func gesture(_ kind: GestureKind, on island: Island?) {
+        // A stepped-aside island ignores hovers and gestures; keys and voice still work.
+        if (island ?? activeIsland)?.state.quiet != nil { return }
         let action = prefs.action(for: kind)
         (island ?? activeIsland)?.state.log("gesture \(kind.rawValue) -> \(action.rawValue)")
         guard action != .none else { return }
@@ -925,7 +952,7 @@ final class NotchController: NSObject {
             fileDragActive = true
         }
         let point = NSEvent.mouseLocation
-        for island in islands {
+        for island in islands where island.state.quiet == nil {
             let near = isNear(point, island)
             if island.state.fileDragNear != near {
                 withAnimation(.island) { island.state.fileDragNear = near }
@@ -965,7 +992,8 @@ final class NotchController: NSObject {
     private func updateClickThrough() {
         let screenPoint = NSEvent.mouseLocation
         for island in islands {
-            let inside = island.host.interactiveFrame.contains(island.window.convertPoint(fromScreen: screenPoint))
+            let hidden = island.state.quiet != nil && island.state.mode == .collapsed && island.state.transient == nil
+            let inside = !hidden && island.host.interactiveFrame.contains(island.window.convertPoint(fromScreen: screenPoint))
             if island.window.ignoresMouseEvents == inside {
                 island.window.ignoresMouseEvents = !inside
             }
@@ -1360,6 +1388,13 @@ final class NotchController: NSObject {
                                                                height: edit.height - IslandState.editToolbarHeight - 2))
             canvas.placements.append(placed)
             withAnimation(.island) { prefs.design.resting = canvas }
+        } else if command.hasPrefix("quiet:") {
+            switch command.dropFirst(6) {
+            case "sharing": QuietWatch.forced = .some(.sharing)
+            case "fullscreen": QuietWatch.forced = .some(.fullScreen)
+            default: QuietWatch.forced = nil
+            }
+            applyQuiet()
         } else if command == "report:dismiss" {
             ReportService.shared.dismissReports()
         } else if command == "update:check" {
@@ -1544,6 +1579,7 @@ final class NotchController: NSObject {
                 "activities": activities.activities.map(\.id),
                 "update": "\(UpdateService.shared.phase)",
                 "pendingReports": ReportService.shared.pending.map(\.lastPathComponent),
+                "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count)" },
                 "voiceReply": "\(voice.phase)",
             ] as [String: Any],
             "voice": "\(voice.phase)",

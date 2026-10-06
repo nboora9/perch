@@ -18,6 +18,10 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
   with the macOS report attached (Mail), or a pre-filled email with the report shown in
   Finder (other mail apps). Nothing is sent without a click.
+- **Quiet modes (P1-17…19):** the island steps aside while an app is full screen on its
+  screen (per-app exceptions) and while the screen is shared or recorded; alerts wait and
+  come back as one summary ("2 alerts while you were sharing"). Volume and brightness still
+  show; ⌃⌥C still opens Controls; a hidden island is click-through. Settings › Alerts › Quiet.
 
 ### Added
 - Version control, repository structure, contributing guide and this changelog (P1-01).

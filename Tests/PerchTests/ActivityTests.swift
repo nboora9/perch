@@ -43,3 +43,26 @@ struct ReportTests {
         #expect(!ReportService.isReport(name, executable: "Perch"))
     }
 }
+
+@Suite("Quiet summary")
+struct QuietSummaryTests {
+    func alert(_ t: String) -> Transient { Transient(kind: .alert(symbol: "x", title: t, detail: nil, tint: .neutral)) }
+
+    @Test func severalAlertsAreCounted() throws {
+        let s = try #require(QuietWatch.summary(of: [alert("Charging"), alert("Do Not Disturb"), alert("AirPods")], reason: .sharing))
+        guard case .alert(_, let title, let detail, _) = s.kind else { Issue.record("not an alert"); return }
+        #expect(title == "3 alerts while you were sharing")
+        #expect(detail == "AirPods")
+    }
+
+    @Test func oneAlertIsNamed() throws {
+        let s = try #require(QuietWatch.summary(of: [alert("Do Not Disturb")], reason: .fullScreen))
+        guard case .alert(_, let title, let detail, _) = s.kind else { Issue.record("not an alert"); return }
+        #expect(title == "Do Not Disturb")
+        #expect(detail == "while in full screen")
+    }
+
+    @Test func levelsAloneMakeNoSummary() {
+        #expect(QuietWatch.summary(of: [Transient(kind: .volume(0.4, muted: false))], reason: .sharing) == nil)
+    }
+}
