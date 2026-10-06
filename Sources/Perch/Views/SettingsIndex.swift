@@ -57,6 +57,7 @@ extension SettingsView {
         (.shelf, "Dropping"),
         (.shelf, "Stay open after the pointer leaves"),
         (.shelf, "Keep open longer"),
+        (.moments, "Lock Screen"),
         (.moments, "Animation speed"),
         (.moments, "Shows for"),
         (.live, "Take over the resting island while something runs"),

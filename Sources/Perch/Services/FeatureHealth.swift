@@ -37,6 +37,8 @@ enum FeatureHealth {
                  status: KeyboardBacklight.isAvailable ? .ok : .fallback("Not available on this Mac; the slider is hidden")),
             Item(id: "lock", name: "Lock screen",
                  status: LockScreen.isAvailable ? .ok : .fallback("Lock puts the display to sleep instead")),
+            Item(id: "lockisland", name: "Island on the lock screen",
+                 status: SkyLight.isAvailable && !simulated("lockisland") ? .ok : .fallback("The island hides while the Mac is locked")),
             Item(id: "capture", name: "Screen sharing detection",
                  status: QuietWatch.captureCheckAvailable && !simulated("capture")
                     ? .ok : .fallback("Only ⌘⇧5 recordings are noticed")),

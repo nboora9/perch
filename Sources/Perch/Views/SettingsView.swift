@@ -732,6 +732,17 @@ struct SettingsView: View {
         momentSection(.lock, enabled: $prefs.lockMoment, style: $prefs.lockStyle, duration: $prefs.lockDuration,
                       footer: "Plays when you lock from \(Brand.name) — the Lock button, a gesture or “lock the Mac” — and the Mac locks once it finishes. Locking from the keyboard or the Apple menu can't show it yet: the lock screen covers the island first.")
         Section {
+            Toggle(isOn: $prefs.showOnLockScreen) {
+                Text("Show on Lock Screen")
+                Text("Now Playing, charging, AirPods and timers stay on the notch while the Mac is locked.")
+            }
+            .disabled(!SkyLight.isAvailable)
+        } header: {
+            Text("Lock Screen")
+        } footer: {
+            Footnote("Anyone can see a locked Mac, so only what macOS shows there itself appears: no alert text, Shelf, calendar or personal widgets.")
+        }
+        Section {
             LabeledContent("Animation speed") {
                 Slider(value: Binding(get: { 2.3 - prefs.momentSpeed }, set: { prefs.momentSpeed = 2.3 - $0 }), in: 0.3...2) {
                     EmptyView()
@@ -899,6 +910,11 @@ struct SettingsView: View {
                 }
             }
             Toggle("Swipes can change page", isOn: $prefs.swipeToChangePage)
+            Toggle(isOn: $prefs.continuousSwipe) {
+                Text("Continuous swipe")
+                Text("Keep swiping across the open island to run through every page, with a tick for each.")
+            }
+            .disabled(!prefs.swipeToChangePage)
             Toggle("Swipe up and down over the island", isOn: $prefs.scrollToOpen)
         } header: {
             Text("Trackpad")

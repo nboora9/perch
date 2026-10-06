@@ -80,7 +80,7 @@ final class NotchController: NSObject {
     // MARK: window
 
     private func buildIslands() {
-        islands.forEach { $0.window.orderOut(nil) }
+        islands.forEach { $0.window.orderOut(nil); $0.lock?.window.orderOut(nil) }
         islands = NSScreen.screens.compactMap { screen in
             let geometry = NotchGeometry.notchSize(for: screen, prefs: prefs)
             guard geometry.physical || prefs.virtualIslandOnAllScreens else { return nil }
@@ -129,6 +129,14 @@ final class NotchController: NSObject {
         state.screenWidth = screen.frame.width
         made.updateHitRegion(size: state.size(prefs: prefs, live: liveContext, isDropTarget: false))
         window.orderFrontRegardless()
+        if SkyLight.isAvailable {
+            made.lock = LockIsland(screen: screen, state: state) { [self] view in
+                AnyView(view.environmentObject(state).environmentObject(prefs).environmentObject(media)
+                    .environmentObject(calendar).environmentObject(power).environmentObject(activities)
+                    .environmentObject(bus).environmentObject(controls))
+            }
+            if state.screenLocked || isScreenLocked { made.lock?.show(prefs.showOnLockScreen) }
+        }
         return made
     }
 
@@ -535,6 +543,9 @@ final class NotchController: NSObject {
 
     // MARK: system observation
 
+    /// Between macOS's lock and unlock signals.
+    private var isScreenLocked = false
+
     private func observeSystem() {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -545,11 +556,13 @@ final class NotchController: NSObject {
         let distributed = DistributedNotificationCenter.default()
         distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.islands.forEach { $0.state.screenLocked = true }
+            self.isScreenLocked = true
+            self.islands.forEach { $0.state.screenLocked = true; $0.lock?.show(self.prefs.showOnLockScreen) }
         }
         distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.islands.forEach { $0.state.screenLocked = false; $0.state.moment = nil }
+            self.isScreenLocked = false
+            self.islands.forEach { $0.state.screenLocked = false; $0.state.moment = nil; $0.lock?.show(false) }
             // Wait for the lock screen to clear, then play the Unlock moment.
             if self.prefs.idlePresence {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.playMoment(.unlock) }
@@ -580,11 +593,14 @@ final class NotchController: NSObject {
     /// lift — so a long swipe or its momentum never skips several pages.
     private var scrollAccum = CGSize.zero
     private var scrollSpent = false
+    /// Turning pages continuously in this gesture (Settings › Gestures › Continuous swipe).
+    private var scrollPaging = false
 
     private func handleScroll(_ event: NSEvent, on island: Island) -> Bool {
         if event.phase == .began || (event.phase == [] && event.momentumPhase == []) && !event.hasPreciseScrollingDeltas {
             scrollAccum = .zero
             scrollSpent = false
+            scrollPaging = false
         }
         // Momentum after a swipe never triggers anything on its own.
         if event.momentumPhase != [] { return true }
@@ -595,6 +611,7 @@ final class NotchController: NSObject {
             if event.phase == .ended || event.phase == .cancelled {
                 scrollAccum = .zero
                 scrollSpent = false
+                scrollPaging = false
             }
         }
         guard !scrollSpent else { return true }
@@ -615,10 +632,22 @@ final class NotchController: NSObject {
         let dx = scrollAccum.width, dy = scrollAccum.height
         let inverted = event.isDirectionInvertedFromDevice
         var gesture: GestureKind?
-        if abs(dx) > abs(dy) * 1.2, abs(dx) > threshold {
+        if scrollPaging || (abs(dx) > abs(dy) * 1.2 && abs(dx) > threshold) {
+            guard abs(dx) > threshold else { return true }
             let fingersLeft = inverted ? dx < 0 : dx > 0
             gesture = fingersLeft ? .swipeLeft : .swipeRight
-            if !prefs.swipeToChangePage, [.nextPage, .previousPage].contains(prefs.action(for: gesture!)) { return false }
+            let pages = [.nextPage, .previousPage].contains(prefs.action(for: gesture!))
+            if !prefs.swipeToChangePage, pages { return false }
+            // Continuous: the same swipe keeps turning pages, one per stretch of travel, each
+            // with its haptic tick; the remainder carries over. Momentum never turns a page.
+            if pages, prefs.continuousSwipe, island.state.mode == .expanded {
+                let step = max(threshold, 70)
+                scrollAccum.width -= dx > 0 ? step : -step
+                scrollAccum.height = 0
+                scrollPaging = true
+                self.gesture(gesture!, on: island)
+                return true
+            }
         } else if abs(dy) > abs(dx) * 1.2, abs(dy) > threshold * 0.7 {
             guard prefs.scrollToOpen else { return false }
             let fingersDown = inverted ? dy > 0 : dy < 0
@@ -1552,6 +1581,11 @@ final class NotchController: NSObject {
             guard let island = islands.first else { return }
             let f = island.screen.frame
             updateClickThrough(at: command == "reach" ? NSPoint(x: f.midX, y: f.maxY - 1) : NSPoint(x: f.midX, y: f.midY))
+        } else if command == "lockpreview:1" || command == "lockpreview:0" {
+            // Shows the lock-screen island without locking, to check what it draws.
+            islands.forEach { $0.lock?.show(command == "lockpreview:1") }
+        } else if command == "lockexpand" {
+            islands.forEach { $0.lock?.model.expanded.toggle() }
         } else if command == "bare:1" || command == "bare:0" {
             Self.testTreatsIslandAsBare = command == "bare:1"
         } else if command.hasPrefix("quiet:") {
@@ -1598,6 +1632,7 @@ final class NotchController: NSObject {
                 case "analog": prefs.analogClock = kv[1] == "1"
                 case "reduceMotion": prefs.reduceMotion = kv[1] == "1"
                 case "hoverReach": if let v = HoverReach(rawValue: kv[1]) { prefs.hoverReach = v }
+                case "continuousSwipe": prefs.continuousSwipe = kv[1] == "1"
                 case "skinMoments": prefs.skinMoments = kv[1] == "1"
                 case "liveVisualizer": prefs.liveVisualizer = kv[1] == "1"
                 case "openToLastPage": prefs.openToLastPage = kv[1] == "1"
@@ -1708,6 +1743,11 @@ final class NotchController: NSObject {
                     let rep = NSBitmapImageRep(cgImage: image)
                     try? rep.representation(using: .png, properties: [:])?
                         .write(to: dir.appendingPathComponent("composited-\(index).png"))
+                }
+                if let lock = island.lock, lock.window.alphaValue > 0,
+                   let image = create(.null, 8, UInt32(lock.window.windowNumber), 1)?.takeRetainedValue() {
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                        .write(to: dir.appendingPathComponent("lock-\(index).png"))
                 }
             }
         }
@@ -1827,6 +1867,9 @@ final class Island {
         self.window = window
         self.host = host
     }
+
+    /// The island's copy above the lock screen, where SkyLight allows it.
+    var lock: LockIsland?
 
     /// Pending hover from resting near the island, and whether the pointer was near it last move.
     var nearWork: DispatchWorkItem?

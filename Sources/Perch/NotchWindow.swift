@@ -54,7 +54,9 @@ final class NotchWindow: NSPanel {
         reposition(on: screen)
     }
 
-    override var canBecomeKey: Bool { true }
+    /// The lock-screen copy never takes the keyboard: the password field keeps it.
+    var isLockScreenIsland = false
+    override var canBecomeKey: Bool { !isLockScreenIsland }
     override var canBecomeMain: Bool { false }
 
     /// Covers the full width of the screen and enough height for the widest expansion,

@@ -80,6 +80,10 @@ final class Preferences: ObservableObject {
     /// Seconds the pointer rests on the island before it swells.
     @Published var hoverDelay: Double { didSet { d.set(hoverDelay, forKey: "hoverDelay") } }
     /// How near the pointer must come to count as a hover (see HoverReach).
+    /// Keep the island on the notch while the Mac is locked (lock-safe content only).
+    @Published var showOnLockScreen: Bool { didSet { d.set(showOnLockScreen, forKey: "showOnLockScreen") } }
+    /// One long two-finger swipe across the open island keeps turning pages, a tick each.
+    @Published var continuousSwipe: Bool { didSet { d.set(continuousSwipe, forKey: "continuousSwipe") } }
     @Published var hoverReach: HoverReach { didSet { d.set(hoverReach.rawValue, forKey: "hoverReach") } }
 
     /// How the Glance arrives and leaves.
@@ -233,6 +237,8 @@ final class Preferences: ObservableObject {
         swipeToChangePage = d.object(forKey: "swipeToChangePage") == nil ? true : d.bool(forKey: "swipeToChangePage")
         hoverDelay = d.object(forKey: "hoverDelay") == nil ? 0.08 : d.double(forKey: "hoverDelay")
         hoverReach = HoverReach(rawValue: d.string(forKey: "hoverReach") ?? "") ?? .near
+        showOnLockScreen = d.object(forKey: "showOnLockScreen") == nil ? true : d.bool(forKey: "showOnLockScreen")
+        continuousSwipe = d.object(forKey: "continuousSwipe") == nil ? true : d.bool(forKey: "continuousSwipe")
         hoverStyle = HoverStyle(rawValue: d.string(forKey: "hoverStyle") ?? "") ?? .swell
         hoverSpeed = d.object(forKey: "hoverSpeed") == nil ? 1 : d.double(forKey: "hoverSpeed")
         hoverGrace = d.object(forKey: "hoverGrace") == nil ? 0.3 : d.double(forKey: "hoverGrace")
