@@ -254,6 +254,7 @@ struct SettingsView: View {
         Section {
             HStack {
                 Button("Preview the Island", action: onPreview)
+                Button("Show the Welcome Tour") { Onboarding.shared.start(rerun: true) }
                 Spacer()
                 Button("Quit \(Brand.name)", role: .destructive) { NSApp.terminate(nil) }
             }

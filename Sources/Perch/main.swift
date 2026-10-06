@@ -26,10 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         buildStatusItem()
         UpdateService.shared.start()
 
-        // First run: point people at the permission they'll want.
-        if !UserDefaults.standard.bool(forKey: "hasLaunchedBefore") {
-            UserDefaults.standard.set(true, forKey: "hasLaunchedBefore")
-            controller.showSettings()
+        // First run: the welcome tour teaches the island and asks for permissions one at a time.
+        UserDefaults.standard.set(true, forKey: "hasLaunchedBefore")
+        if !Onboarding.hasRun {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Onboarding.shared.start() }
         }
     }
 
