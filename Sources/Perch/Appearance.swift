@@ -172,22 +172,36 @@ struct IslandBackgroundView<S: Shape>: View {
         reduceTransparency && (prefs.background == .glass || prefs.background == .clear) ? .solid : prefs.background
     }
 
+    /// The chosen skin, if any. It colours whichever material is picked; it never replaces it.
+    private var skin: Skin? { Skin.find(prefs.skinID) }
+
     var body: some View {
         ZStack {
             switch effective {
             case .solid:
-                shape.fill(scheme == .dark ? Color.black : Color(white: 0.97))
+                if let skin { shape.fill(skin.gradient(scheme)) }
+                else { shape.fill(scheme == .dark ? Color.black : Color(white: 0.97)) }
             case .tinted:
-                shape.fill(Color(hex: prefs.tintHex))
+                if let skin { shape.fill(skin.gradient(scheme)) }
+                else { shape.fill(Color(hex: prefs.tintHex)) }
             case .clear:
                 // Barely there: enough to catch the pointer and hint at the edge.
                 shape.fill(Color.primary.opacity(0.001))
             case .glass:
                 glass
             }
+            // The skin's pattern, everywhere but Clear (which stays see-through).
+            if let skin, effective != .clear {
+                SkinPatternView(pattern: skin.pattern, ink: scheme == .dark ? skin.rim : skin.bottom)
+                    .clipShape(shape)
+            }
         }
         .overlay {
-            if prefs.showBorder {
+            if let skin {
+                // A skin always draws its rim, so even Clear and Glass carry its colours.
+                shape.stroke(LinearGradient(colors: [skin.rim.opacity(raised ? 0.85 : 0.55), skin.rim.opacity(0.15)],
+                                            startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            } else if prefs.showBorder {
                 shape.stroke(
                     LinearGradient(colors: [Color.primary.opacity(raised ? 0.22 : 0.12), Color.primary.opacity(0.04)],
                                    startPoint: .top, endPoint: .bottom),
@@ -197,11 +211,14 @@ struct IslandBackgroundView<S: Shape>: View {
         }
         .shadow(color: .black.opacity(prefs.showShadow && raised && prefs.background != .clear ? 0.35 : 0),
                 radius: 18, y: 8)
+        // Open, a skin glows faintly in its rim colour.
+        .shadow(color: (skin?.rim ?? .clear).opacity(prefs.showShadow && raised && skin != nil ? 0.28 : 0), radius: 14)
     }
 
     @ViewBuilder
     private var glass: some View {
-        let tint = Color(hex: prefs.tintHex).opacity(prefs.glassTint)
+        // A skin tints the glass in its own colour, strong enough to read as that skin.
+        let tint = skin.map { $0.top.opacity(max(prefs.glassTint, 0.45)) } ?? Color(hex: prefs.tintHex).opacity(prefs.glassTint)
         if #available(macOS 26.0, *) {
             // Liquid Glass.
             shape.fill(Color.clear)

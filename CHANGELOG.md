@@ -18,6 +18,12 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Crash reports (P1-23):** after a crash, Perch says so once; Send Report opens an email
   with the macOS report attached (Mail), or a pre-filled email with the report shown in
   Finder (other mail apps). Nothing is sent without a click.
+- **Skins:** 18 original skins in three collections (Heroes, Wizarding, Great Houses), each
+  with its colours, rim glow, accent and a pattern Perch draws itself. A skin colours
+  whichever material is chosen (Liquid Glass tint, Solid/Tinted gradient, Clear rim) and has
+  a pale version for Light appearance. Each has a matching icon, used as Perch's running app
+  icon and in Settings, with its symbol in the menu bar. Inspired by, never named after, other
+  franchises; a test guards against trademarked names.
 - **Feature Health (P1-24):** every private macOS feature (every-app Now Playing, display
   brightness, keyboard light, lock screen, screen-sharing detection) and the key permission
   are checked; Settings › General lists each as working or with its fallback. A simulated

@@ -1430,6 +1430,18 @@ final class NotchController: NSObject {
             for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) }
         } else if command.hasPrefix("health:missing:") {
             FeatureHealth.simulatedMissing = Set(command.dropFirst(15).split(separator: ",").map(String.init))
+        } else if command.hasPrefix("skins:export:") {
+            // Every skin's icon at 1024 px, for review and for marketing.
+            let dir = URL(fileURLWithPath: String(command.dropFirst(13)))
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for skin in Skin.all {
+                if let image = MainActor.assumeIsolated({ SkinIcon(skin: skin).image(pixels: 1024) }), let tiff = image.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: dir.appendingPathComponent("\(skin.id).png"))
+                }
+            }
+        } else if command.hasPrefix("skin:") {
+            prefs.skinID = String(command.dropFirst(5))
         } else if command == "keyboard:open" {
             let island = activeIsland ?? islands.first
             _ = perform(.openIsland, on: island, source: "hotkey")

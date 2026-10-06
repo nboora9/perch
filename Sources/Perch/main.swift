@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -6,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
     private var reportItem: NSMenuItem?
+    private var skinWatch: AnyCancellable?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // perch:// links — how the Siri shortcut hands over dictated feedback.
@@ -25,6 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.start()
         buildStatusItem()
         UpdateService.shared.start()
+        // The skin's icon becomes Perch's icon while it runs (About, alerts, Settings), and its
+        // symbol the menu bar icon. The app's files aren't touched, so its signature and
+        // permissions stay intact.
+        skinWatch = Preferences.shared.$skinID.removeDuplicates().sink { [weak self] id in
+            DispatchQueue.main.async { self?.applySkinIcon(id) }
+        }
 
         // First run: the welcome tour teaches the island and asks for permissions one at a time.
         UserDefaults.standard.set(true, forKey: "hasLaunchedBefore")
@@ -71,6 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         statusItem = item
+    }
+
+    @MainActor
+    private func applySkinIcon(_ id: String) {
+        let skin = Skin.find(id)
+        NSApp.applicationIconImage = skin.flatMap { SkinIcon(skin: $0).image(pixels: 512) }   // nil: the app's own icon
+        let symbol = skin?.symbol ?? "rectangle.topthird.inset.filled"
+        statusItem?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: Brand.name)
+        statusItem?.button?.image?.isTemplate = true
     }
 
     @objc private func toggleIsland() { controller.toggleIsland() }

@@ -21,6 +21,7 @@ extension SettingsView {
         (.general, "Show the Welcome Tour"),
         (.general, "Quit \(Brand.name)"),
         (.appearance, "Material"),
+        (.appearance, "Skin"),
         (.appearance, "Tint strength"),
         (.appearance, "Look"),
         (.appearance, "Appearance"),
