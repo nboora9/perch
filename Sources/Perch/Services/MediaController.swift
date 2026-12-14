@@ -148,7 +148,9 @@ final class MediaController: ObservableObject {
         // With the helper running, there's nothing to poll — just keep the seek bar
         // moving and re-check the full-screen rule.
         if bridge.isLive {
-            await MainActor.run { self.republish() }
+            // The helper pushes every change itself; the tick only moves the seek bar, so
+            // there's nothing to do while nothing is playing.
+            await MainActor.run { if self.raw?.playing == true { self.republish() } }
             return
         }
         let snapshot = await scripts.currentTrack()
@@ -260,11 +262,19 @@ final class MediaController: ObservableObject {
         if artwork !== rawArtwork { artwork = rawArtwork }
     }
 
+    private static var appNames: [String: String] = [:]
+
+    /// An app's display name, looked up once per app (it was asked every second while playing).
     static func appName(_ bundleID: String) -> String {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return bundleID.components(separatedBy: ".").last?.capitalized ?? bundleID
+        if let known = appNames[bundleID] { return known }
+        let name: String
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        } else {
+            name = bundleID.components(separatedBy: ".").last?.capitalized ?? bundleID
         }
-        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        appNames[bundleID] = name
+        return name
     }
 
     /// The source app is in front and one of its windows covers a whole screen.

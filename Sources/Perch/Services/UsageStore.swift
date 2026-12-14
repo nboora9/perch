@@ -346,10 +346,13 @@ final class UsageStore: ObservableObject {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
-    static func isRecent(_ key: String, days: Int) -> Bool {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: key) else { return false }
-        return Date().timeIntervalSince(d) < Double(days) * 86_400
+    /// Day keys are "yyyy-MM-dd", which sort by date as plain text, so a day is recent when its
+    /// key comes after the cut-off day's: no date parsing (a DateFormatter per key was the
+    /// most expensive thing Perch did at rest).
+    static func isRecent(_ key: String, days: Int, now: Date = Date()) -> Bool {
+        // Only a real "yyyy-MM-dd" key: anything else would sort after every date.
+        guard key.utf8.count == 10, key.utf8.enumerated().allSatisfy({ i, c in i == 4 || i == 7 ? c == 45 : (48...57).contains(c) })
+        else { return false }
+        return key > dayKey(now.addingTimeInterval(-Double(days) * 86_400))
     }
 }

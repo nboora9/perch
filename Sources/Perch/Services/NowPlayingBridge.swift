@@ -34,6 +34,7 @@ final class NowPlayingBridge {
 
     private var process: Process?
     private var input: FileHandle?
+    private var output: FileHandle?
     private var buffer = Data()
     private var restarts: [Date] = []
     private var stopped = false
@@ -62,9 +63,16 @@ final class NowPlayingBridge {
         p.standardError = FileHandle.nullDevice
         out.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            // Empty means end of file: the helper has gone. Stop listening, or macOS calls
+            // this again at once, forever, and a whole CPU core spins on a dead pipe.
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                try? handle.close()
+                return
+            }
             DispatchQueue.main.async { self?.consume(data) }
         }
+        output = out.fileHandleForReading
         p.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async { self?.exited() }
         }
@@ -81,7 +89,17 @@ final class NowPlayingBridge {
         stopped = true
         process?.terminate()
         process = nil
+        closePipes()
+    }
+
+    /// Lets go of the helper's pipes, so nothing keeps listening to a process that's gone.
+    private func closePipes() {
+        output?.readabilityHandler = nil
+        try? output?.close()
+        output = nil
+        try? input?.close()
         input = nil
+        buffer = Data()
     }
 
     /// play, pause, toggle, next, previous, seek <seconds>, refresh
@@ -94,7 +112,7 @@ final class NowPlayingBridge {
 
     private func exited() {
         process = nil
-        input = nil
+        closePipes()
         guard !stopped else { return }
         // Restart, but give up if it keeps dying (e.g. a future macOS closes the door):
         // the AppleScript fallback still covers Music and Spotify.

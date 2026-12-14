@@ -68,6 +68,9 @@ final class ActivityCenter: ObservableObject {
 
     private var tick: Timer?
     private var downloadsWatch: DispatchSourceFileSystemObject?
+    /// ~/Downloads changed since it was last listed.
+    private var downloadsDirty = true
+    private var lastDownloads: [LiveActivity] = []
     private var downloadsFD: CInt = -1
     private var seenDownloads: Set<String> = []
 
@@ -222,7 +225,13 @@ final class ActivityCenter: ObservableObject {
                                      tint: .red, progress: nil, value: Self.clock(Date().timeIntervalSince(rec)), detail: nil))
         }
 
-        list += downloadActivities()
+        // ~/Downloads is watched for changes, so it's only listed when it changed or while a
+        // download is in progress (a growing file doesn't change the folder).
+        if downloadsDirty || !inFlight.isEmpty || downloadsWatch == nil {
+            downloadsDirty = false
+            lastDownloads = downloadActivities()
+        }
+        list += lastDownloads
         list += airdropActivities()
 
         if list != activities { activities = list }
@@ -250,6 +259,7 @@ final class ActivityCenter: ObservableObject {
     private var airdrops: [String: Date] = [:]
 
     private func downloadsChanged() {
+        downloadsDirty = true
         let names = Set((try? FileManager.default.contentsOfDirectory(atPath: downloadsDir.path)) ?? [])
         let added = names.subtracting(seenDownloads)
         seenDownloads = names
@@ -356,6 +366,12 @@ enum ScreenRecordingWatch {
     private static var since: Date?
 
     static func current() -> Date? {
+        // One cheap question first: is anything capturing the screen at all? Only then is it
+        // worth listing every window to find the ⌘⇧5 recording control.
+        if QuietWatch.captureCheckAvailable, !QuietWatch.screenIsBeingCaptured() {
+            since = nil
+            return nil
+        }
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
         let recording = windows.contains { w in
             let owner = w[kCGWindowOwnerName as String] as? String ?? ""

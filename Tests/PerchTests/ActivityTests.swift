@@ -161,3 +161,17 @@ struct ShelfSelectionTests {
         shelf.clear()
     }
 }
+
+/// Insights keeps and learns from recent days, compared as "yyyy-MM-dd" text (no parsing).
+@Suite("Insights: recent days")
+struct RecentDayTests {
+    @Test func recentMeansAfterTheCutOff() {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)   // a fixed day
+        let day = { (d: Int) in UsageStore.dayKey(now.addingTimeInterval(Double(-d) * 86_400)) }
+        #expect(UsageStore.isRecent(day(0), days: 14, now: now))
+        #expect(UsageStore.isRecent(day(13), days: 14, now: now))
+        #expect(!UsageStore.isRecent(day(15), days: 14, now: now))
+        #expect(!UsageStore.isRecent(day(61), days: 60, now: now))
+        #expect(!UsageStore.isRecent("garbage", days: 14, now: now))
+    }
+}
