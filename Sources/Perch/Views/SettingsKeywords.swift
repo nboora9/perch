@@ -12,6 +12,7 @@ extension SettingsView.Pane {
         case .gestures: return "trackpad swipe scroll pinch click gesture keyboard shortcut hotkey volume brightness continuous pages haptic effect transition animation slide flip direction reverse natural"
         case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
         case .insights: return "usage screen time privacy patterns"
+        case .vitals: return "memory battery cpu energy performance slow hot fan drain leak sleep awake activity monitor process quit force restart app rules low power"
         case .clock: return "time zone clock face seconds apple time sync"
         case .media: return "music now playing spotify youtube video visualizer volume brightness hud"
         case .alerts: return "notifications charging bluetooth focus quiet full screen sharing do not disturb"

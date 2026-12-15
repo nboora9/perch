@@ -39,6 +39,7 @@ enum Item: Hashable, Codable {
             return CGSize(width: Preferences.shared.glanceWidth, height: 40)
         case .part(.trackInfo): return CGSize(width: 210, height: 30)
         case .part(let p): return CGSize(width: PartPlugin.info(for: p, customs: customs).width, height: 22)
+        case .tile(.vitals): return VitalsTile.size
         case .tile(let t): return CGSize(width: IslandLayout.width(of: t, customs: customs), height: 132)
         }
     }
@@ -324,6 +325,13 @@ enum CanvasGeometry {
             return Placement(item: item, x: x + w / 2, y: barHeight + 6 + 66)
         }
         return IslandCanvas(placements: placements)
+    }
+
+    /// The Vitals page: one tall widget, centred under the camera.
+    static func vitalsPage() -> IslandCanvas {
+        let size = VitalsTile.size
+        return IslandCanvas(placements: [Placement(item: .tile(.vitals), x: 0, y: barHeight + 6 + size.height / 2,
+                                                   w: size.width, h: size.height)])
     }
 
     /// Control Center, notch-sized: three sliders stacked under the camera, a row of

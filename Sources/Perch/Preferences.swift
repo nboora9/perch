@@ -158,6 +158,80 @@ final class Preferences: ObservableObject {
     /// The Shelf's clipboard: the last few copies, never passwords, kept in memory only.
     @Published var clipboardHistory: Bool { didSet { d.set(clipboardHistory, forKey: "clipboardHistory") } }
     @Published var clipboardLimit: Int { didSet { d.set(clipboardLimit, forKey: "clipboardLimit") } }
+
+    // MARK: Vitals (Settings › Vitals)
+    /// The Vitals page: which apps are eating memory, battery or CPU, and for how long.
+    @Published var vitalsPage: Bool { didSet { d.set(vitalsPage, forKey: "vitalsPage"); applyVitalsPage() } }
+    /// The view the page opens on. Automatic: Energy on battery, Memory on power.
+    @Published var vitalsOpensOn: VitalsOpensOn { didSet { d.set(vitalsOpensOn.rawValue, forKey: "vitalsOpensOn") } }
+    /// On battery: alert when one app costs more than this many minutes of battery an hour.
+    @Published var vitalsBatteryCostLimit: Double { didSet { d.set(vitalsBatteryCostLimit, forKey: "vitalsBatteryCostLimit") } }
+    /// On power: alert when one app uses more than this (GB). 0: automatic (share of memory, only under pressure).
+    @Published var vitalsMemoryLimitGB: Double { didSet { d.set(vitalsMemoryLimitGB, forKey: "vitalsMemoryLimitGB") } }
+    @Published var vitalsWarnSleepBlockers: Bool { didSet { d.set(vitalsWarnSleepBlockers, forKey: "vitalsWarnSleepBlockers") } }
+    /// Suggest Low Power Mode when the battery falls below this (%). 0: never.
+    @Published var vitalsLowPowerBelow: Int { didSet { d.set(vitalsLowPowerBelow, forKey: "vitalsLowPowerBelow") } }
+    @Published var vitalsSamplingBattery: VitalsSampling { didSet { d.set(vitalsSamplingBattery.rawValue, forKey: "vitalsSamplingBattery") } }
+    @Published var vitalsSamplingPower: VitalsSampling { didSet { d.set(vitalsSamplingPower.rawValue, forKey: "vitalsSamplingPower") } }
+    /// Detector → sensitivity. Missing entries use each detector's own default.
+    @Published var vitalsSensitivity: [String: String] { didSet { d.set(vitalsSensitivity, forKey: "vitalsSensitivity") } }
+    @Published var vitalsMomentUnplug: Bool { didSet { d.set(vitalsMomentUnplug, forKey: "vitalsMomentUnplug") } }
+    @Published var vitalsMomentCharger: Bool { didSet { d.set(vitalsMomentCharger, forKey: "vitalsMomentCharger") } }
+    @Published var vitalsMomentLowBattery: Bool { didSet { d.set(vitalsMomentLowBattery, forKey: "vitalsMomentLowBattery") } }
+    @Published var vitalsMomentMorning: Bool { didSet { d.set(vitalsMomentMorning, forKey: "vitalsMomentMorning") } }
+    /// The same alert waits at least this many hours before it's said again.
+    @Published var vitalsRepeatHours: Double { didSet { d.set(vitalsRepeatHours, forKey: "vitalsRepeatHours") } }
+    /// Bundle ID (or app name) → VitalsAppRule.
+    @Published var vitalsAppRules: [String: String] { didSet { d.set(vitalsAppRules, forKey: "vitalsAppRules") } }
+    @Published var vitalsHistoryDays: Int { didSet { d.set(vitalsHistoryDays, forKey: "vitalsHistoryDays") } }
+    @Published var vitalsRestartFirst: Bool { didSet { d.set(vitalsRestartFirst, forKey: "vitalsRestartFirst") } }
+    @Published var vitalsAllowForceQuit: Bool { didSet { d.set(vitalsAllowForceQuit, forKey: "vitalsAllowForceQuit") } }
+
+    func vitalsSensitivity(_ detector: VitalsDetector) -> VitalsSensitivity {
+        vitalsSensitivity[detector.rawValue].flatMap(VitalsSensitivity.init(rawValue:)) ?? detector.defaultSensitivity
+    }
+
+    /// The settings as the engine reads them.
+    var vitalsRules: VitalsRules {
+        var r = VitalsRules()
+        for d in VitalsDetector.allCases { r.sensitivity[d] = vitalsSensitivity(d) }
+        r.batteryCostLimit = vitalsBatteryCostLimit
+        r.memoryLimit = vitalsMemoryLimitGB > 0 ? vitalsMemoryLimitGB * 1_000_000_000 : nil
+        r.warnSleepBlockers = vitalsWarnSleepBlockers
+        r.appRules = vitalsAppRules.compactMapValues(VitalsAppRule.init(rawValue:))
+        r.repeatWait = vitalsRepeatHours * 3600
+        return r
+    }
+
+    /// Every Vitals choice back to the recommended setup (the page itself stays as it is).
+    func restoreVitalsDefaults() {
+        vitalsOpensOn = .automatic
+        vitalsBatteryCostLimit = 15
+        vitalsMemoryLimitGB = 0
+        vitalsWarnSleepBlockers = true
+        vitalsLowPowerBelow = 20
+        vitalsSamplingBattery = .lighter
+        vitalsSamplingPower = .balanced
+        vitalsSensitivity = [:]
+        vitalsMomentUnplug = true
+        vitalsMomentCharger = true
+        vitalsMomentLowBattery = true
+        vitalsMomentMorning = false
+        vitalsRepeatHours = 1
+        vitalsHistoryDays = 7
+        vitalsRestartFirst = true
+        vitalsAllowForceQuit = true
+    }
+
+    /// Adds the Vitals page (at the end) or takes it away, to match the switch.
+    private func applyVitalsPage() {
+        let has = design.pageIndex(containing: .tile(.vitals)) != nil
+        if vitalsPage && !has {
+            design.pages.append(CanvasGeometry.vitalsPage())
+        } else if !vitalsPage && has {
+            design.pages.removeAll { $0.contains(.tile(.vitals)) }
+        }
+    }
     /// Seconds the island stays open after the pointer leaves, for the things listed in `lingerItems`.
     @Published var lingerTime: Double { didSet { d.set(lingerTime, forKey: "lingerTime") } }
     /// Pages holding any of these (item tokens, or "controls" for the Controls panel)
@@ -296,6 +370,24 @@ final class Preferences: ObservableObject {
         shelfRemoveAfterDrop = d.bool(forKey: "shelfRemoveAfterDrop")
         clipboardHistory = d.object(forKey: "clipboardHistory") == nil ? true : d.bool(forKey: "clipboardHistory")
         clipboardLimit = d.object(forKey: "clipboardLimit") == nil ? 4 : d.integer(forKey: "clipboardLimit")
+        vitalsPage = d.object(forKey: "vitalsPage") == nil ? true : d.bool(forKey: "vitalsPage")
+        vitalsOpensOn = VitalsOpensOn(rawValue: d.string(forKey: "vitalsOpensOn") ?? "") ?? .automatic
+        vitalsBatteryCostLimit = d.object(forKey: "vitalsBatteryCostLimit") == nil ? 15 : d.double(forKey: "vitalsBatteryCostLimit")
+        vitalsMemoryLimitGB = d.double(forKey: "vitalsMemoryLimitGB")
+        vitalsWarnSleepBlockers = d.object(forKey: "vitalsWarnSleepBlockers") == nil ? true : d.bool(forKey: "vitalsWarnSleepBlockers")
+        vitalsLowPowerBelow = d.object(forKey: "vitalsLowPowerBelow") == nil ? 20 : d.integer(forKey: "vitalsLowPowerBelow")
+        vitalsSamplingBattery = VitalsSampling(rawValue: d.string(forKey: "vitalsSamplingBattery") ?? "") ?? .lighter
+        vitalsSamplingPower = VitalsSampling(rawValue: d.string(forKey: "vitalsSamplingPower") ?? "") ?? .balanced
+        vitalsSensitivity = d.dictionary(forKey: "vitalsSensitivity") as? [String: String] ?? [:]
+        vitalsMomentUnplug = d.object(forKey: "vitalsMomentUnplug") == nil ? true : d.bool(forKey: "vitalsMomentUnplug")
+        vitalsMomentCharger = d.object(forKey: "vitalsMomentCharger") == nil ? true : d.bool(forKey: "vitalsMomentCharger")
+        vitalsMomentLowBattery = d.object(forKey: "vitalsMomentLowBattery") == nil ? true : d.bool(forKey: "vitalsMomentLowBattery")
+        vitalsMomentMorning = d.bool(forKey: "vitalsMomentMorning")
+        vitalsRepeatHours = d.object(forKey: "vitalsRepeatHours") == nil ? 1 : d.double(forKey: "vitalsRepeatHours")
+        vitalsAppRules = d.dictionary(forKey: "vitalsAppRules") as? [String: String] ?? [:]
+        vitalsHistoryDays = d.object(forKey: "vitalsHistoryDays") == nil ? 7 : d.integer(forKey: "vitalsHistoryDays")
+        vitalsRestartFirst = d.object(forKey: "vitalsRestartFirst") == nil ? true : d.bool(forKey: "vitalsRestartFirst")
+        vitalsAllowForceQuit = d.object(forKey: "vitalsAllowForceQuit") == nil ? true : d.bool(forKey: "vitalsAllowForceQuit")
         lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")
         lingerItems = d.stringArray(forKey: "lingerItems") ?? ["tile:shelf", "controls"]
         voiceHotkey = d.object(forKey: "voiceHotkey") == nil ? true : d.bool(forKey: "voiceHotkey")
@@ -318,6 +410,11 @@ final class Preferences: ObservableObject {
         analogClock = d.bool(forKey: "analogClock")
         clockFace = ClockFace(rawValue: d.string(forKey: "clockFace") ?? "") ?? (d.bool(forKey: "analogClock") ? .analog : .digital)
         launchAtLogin = d.bool(forKey: "launchAtLogin")
+        // Vitals arrived as a page of its own: add it once, at the end, for everyone.
+        if !d.bool(forKey: "vitalsPageAdded") {
+            if vitalsPage, design.pageIndex(containing: .tile(.vitals)) == nil { design.pages.append(CanvasGeometry.vitalsPage()) }
+            d.set(true, forKey: "vitalsPageAdded")
+        }
         // The music Glance gained the song title (layout v2); it hadn't been customised yet.
         if d.integer(forKey: "hoverMusicLayout") < 2 {
             design.hoverMusic = CanvasGeometry.defaultHoverMusic()

@@ -33,7 +33,7 @@ struct SettingsView: View {
     var onPlayMoment: (Moment) -> Void = { _ in }
 
     enum Pane: String, CaseIterable, Identifiable {
-        case general, appearance, island, live, hover, moments, shelf, gestures, voice, insights, clock, media, alerts, feedback
+        case general, appearance, island, live, hover, moments, shelf, gestures, voice, insights, vitals, clock, media, alerts, feedback
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -47,6 +47,7 @@ struct SettingsView: View {
             case .gestures: return "Gestures"
             case .voice: return "Voice & Claude"
             case .insights: return "Insights"
+            case .vitals: return "Vitals"
             case .clock: return "Clock"
             case .media: return "Media & HUDs"
             case .alerts: return "Alerts"
@@ -65,6 +66,7 @@ struct SettingsView: View {
             case .gestures: return "hand.draw.fill"
             case .voice: return "mic.fill"
             case .insights: return "chart.bar.xaxis"
+            case .vitals: return "waveform.path.ecg"
             case .clock: return "clock.fill"
             case .media: return "play.rectangle.fill"
             case .alerts: return "bell.badge.fill"
@@ -84,6 +86,7 @@ struct SettingsView: View {
             case .gestures: return .orange
             case .voice: return .purple
             case .insights: return .teal
+            case .vitals: return .green
             case .clock: return .black
             case .media: return .pink
             case .alerts: return .red
@@ -206,6 +209,7 @@ struct SettingsView: View {
         case .gestures: gestures
         case .voice: voicePane
         case .insights: insightsPane
+        case .vitals: vitalsPane
         case .clock: clock
         case .media: media
         case .alerts: alerts

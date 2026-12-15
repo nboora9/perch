@@ -147,7 +147,11 @@ final class NotchController: NSObject {
     }
 
     /// The island on the screen the pointer is on — where HUDs and alerts should appear.
+    /// Diagnostics previews go to the built-in display, wherever the mouse is.
+    private var diagnosticsUsesBuiltIn = false
+
     private var activeIsland: Island? {
+        if diagnosticsUsesBuiltIn, let built = islands.first(where: { $0.state.hasPhysicalNotch }) { return built }
         let mouse = NSEvent.mouseLocation
         return islands.first { $0.screen.frame.contains(mouse) }
             ?? islands.first { $0.state.hasPhysicalNotch }
@@ -413,6 +417,7 @@ final class NotchController: NSObject {
         }
         powerService.start()
         power.update(from: powerService.read())
+        startVitals()
 
         deviceService.onConnect = { [weak self] device in
             guard let self, self.prefs.bluetoothAlerts else { return }
@@ -471,7 +476,13 @@ final class NotchController: NSObject {
 
     private func handlePower(_ event: PowerService.Event) {
         power.update(from: powerService.snapshot)
+        switch event {
+        case .pluggedIn, .unplugged: VitalsMonitor.shared.powerChanged()
+        default: break
+        }
+        if case .pluggedIn(let s) = event, prefs.vitalsMomentCharger { watchCharger(from: s) }
         guard prefs.batteryAlerts else { return }
+        if vitalsPowerMoment(event) { return }
         switch event {
         case .pluggedIn(let s):
             if prefs.chargingAnimation {
@@ -504,6 +515,82 @@ final class NotchController: NSObject {
             present(Transient(kind: .alert(
                 symbol: "battery.0", title: "Battery critical", detail: "\(s.percentage)%", tint: .red
             ), duration: 4))
+        }
+    }
+
+    // MARK: Vitals
+
+    private func startVitals() {
+        let vitals = VitalsMonitor.shared
+        vitals.onFinding = { [weak self] finding in self?.sayVitals(finding) }
+        vitals.onLowPower = { [weak self] percent, biggest in
+            guard let self else { return }
+            self.present(Transient(kind: .alert(symbol: "leaf.fill", title: "Low Power Mode would help",
+                                                detail: biggest.map { "\(percent)% · \($0) uses most" } ?? "\(percent)% left",
+                                                tint: .yellow), duration: 4))
+        }
+        vitals.onOvernight = { [weak self] lost, hours, wakes in
+            guard let self, self.prefs.vitalsMomentMorning else { return }
+            let woke = wakes.map { $0 > 0 ? " · woke \($0)×" : "" } ?? ""
+            self.present(Transient(kind: .alert(symbol: "moon.zzz.fill", title: "Lost \(lost)% while asleep",
+                                                detail: "\(Int(hours.rounded())) h\(woke)", tint: .yellow), duration: 4.5))
+        }
+        vitals.start()
+    }
+
+    /// A detector fired. Quiet during a Focus (unless the battery is nearly out); full screen and
+    /// screen sharing already hold alerts back until they end.
+    private func sayVitals(_ finding: VitalsFinding) {
+        let urgent = finding.detector == .sleepBlocker && VitalsMonitor.shared.context.onBattery && VitalsMonitor.shared.context.percent <= 10
+        if focusService.currentFocus != nil && !urgent { return }
+        present(Transient(kind: .alert(symbol: finding.symbol, title: finding.title, detail: finding.detail, tint: .yellow), duration: 4.5))
+        if prefs.hapticFeedback { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
+    }
+
+    /// Unplugging and low battery say what's costing you, instead of only the percentage.
+    /// Returns true when it said something (so the plain battery alert is skipped).
+    private func vitalsPowerMoment(_ event: PowerService.Event) -> Bool {
+        let vitals = VitalsMonitor.shared
+        switch event {
+        case .unplugged(let s) where prefs.vitalsMomentUnplug:
+            vitals.sampleSoon { [weak self] in
+                guard let self else { return }
+                if let sum = vitals.batterySummary(), sum.minutes >= 5 {
+                    // Stacked: the percentage beside the camera, what's costing you underneath.
+                    self.present(Transient(kind: .alert(symbol: "battery.75",
+                                                        title: "\(sum.names.prefix(2).joined(separator: " and ")) cost ~\(Int(sum.minutes.rounded())) min an hour",
+                                                        detail: "\(s.percentage)%", tint: .yellow), duration: 4))
+                } else {
+                    self.present(Transient(kind: .alert(symbol: "battery.75", title: "On battery", detail: "\(s.percentage)%", tint: .neutral)))
+                }
+            }
+            return true
+        case .low(let s) where prefs.vitalsMomentLowBattery, .critical(let s) where prefs.vitalsMomentLowBattery:
+            let critical: Bool = { if case .critical = event { return true }; return false }()
+            let biggest = vitals.batterySummary(top: 1)?.names.first
+            let lpm = !vitals.context.lowPowerMode && prefs.vitalsLowPowerBelow > 0 ? " · try Low Power Mode" : ""
+            let label = critical ? "Battery critical" : "Low battery"
+            // Stacked: the percentage beside the camera, the biggest drain underneath.
+            present(Transient(kind: .alert(symbol: critical ? "battery.0" : "battery.25",
+                                           title: biggest.map { "\(label) · \($0) uses the most\(lpm)" } ?? label,
+                                           detail: "\(s.percentage)%",
+                                           tint: critical ? .red : .yellow), duration: 4))
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Three minutes after plugging in, a battery that's still falling means the charger
+    /// is too weak for what the Mac is doing (a phone charger, a long cable, a hub).
+    private func watchCharger(from start: PowerService.Snapshot) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { [weak self] in
+            guard let self else { return }
+            let now = self.powerService.read()
+            guard now.isPluggedIn, !now.isCharging, now.percentage < start.percentage, now.percentage < 95 else { return }
+            let watts = SystemMonitor.shared.battery?.adapterWatts.map { "\($0) W charger" } ?? "This charger"
+            self.present(Transient(kind: .alert(symbol: "powerplug.fill", title: "Charger can't keep up",
+                                                detail: "\(watts) · battery still falling", tint: .yellow), duration: 4))
         }
     }
 
@@ -997,6 +1084,24 @@ final class NotchController: NSObject {
                      "bouncy": "Bouncy motion", "snappy": "Snappy motion", "smooth": "Smooth motion"]
         if let n = names[key] { return "\(n) on." }
         return "\(key == "awake" ? "Keep Awake" : key == "darkMode" ? "Dark Mode" : key) \(on == false ? "off" : "on")."
+    }
+
+    private func vitalsDiagnostics() -> [String: Any] {
+        let v = VitalsMonitor.shared
+        let c = v.context
+        return [
+            "interval": v.interval,
+            "lastSample": v.lastSample.map { "\($0)" } ?? "never",
+            "context": "battery=\(c.onBattery) \(c.percent)% left=\(c.minutesLeft ?? -1) watts=\(c.systemWatts ?? -1) pressure=\(c.pressure) thermal=\(c.thermal.rawValue) lpm=\(c.lowPowerMode)",
+            "apps": v.apps.count,
+            "topMemory": VitalsEngine.ranked(v.apps, by: .memory).prefix(6).map { "\($0.name) \(VitalsEngine.bytes($0.memory)) pids=\($0.pids.count) helpers=\($0.helpers.map(\.count).reduce(0, +)) main=\($0.mainPID ?? -1) sys=\($0.isSystem)" },
+            "topCPU": VitalsEngine.ranked(v.apps, by: .cpu).prefix(6).map { "\($0.name) \(Int(($0.cpu * 100).rounded()))%" },
+            "topEnergy": VitalsEngine.ranked(v.apps, by: .energy).prefix(6).map { String(format: "%@ %.2fW wk=%.0f", $0.name, $0.estimatedWatts, $0.wakeups) },
+            "findings": v.findings.map { "\($0.detector.rawValue): \($0.title) — \($0.detail)" },
+            "sleepBlockers": v.sleepBlockers.map { "\($0.name) \(Int($0.seconds))s" },
+            "swap": VitalsEngine.bytes(v.swapUsed),
+            "page": prefs.design.pageIndex(containing: .tile(.vitals)).map { "\($0)" } ?? "none",
+        ]
     }
 
     private func statusSnapshot() -> [String: Any] {
@@ -1662,6 +1767,24 @@ final class NotchController: NSObject {
             ClipboardStore.shared.remember(.text(String(command.dropFirst(5))))
         } else if command == "clips:clear" {
             ClipboardStore.shared.clear()
+        } else if command == "vitals:sample" {
+            VitalsMonitor.shared.sampleSoon { [weak self] in self?.writeDiagnostics() }
+        } else if command == "builtin:1" || command == "builtin:0" {
+            diagnosticsUsesBuiltIn = command == "builtin:1"
+        } else if command.hasPrefix("vitals:say:"), let d = VitalsDetector(rawValue: String(command.dropFirst(11))) {
+            // Shows what a detector's alert looks like, without waiting for the real condition.
+            let app = VitalsMonitor.shared.apps.max { $0.memory < $1.memory }?.name ?? "Safari"
+            sayVitals(VitalsEngine.sampleFinding(d, app: app))
+        } else if command.hasPrefix("vitals:lens:"), let l = VitalsLens(rawValue: String(command.dropFirst(12))) {
+            VitalsMonitor.shared.requestedLens = l
+        } else if command.hasPrefix("vitals:app:") {
+            VitalsMonitor.shared.requestedApp = String(command.dropFirst(11))
+        } else if command == "vitals:back" {
+            VitalsMonitor.shared.requestedLens = VitalsMonitor.shared.requestedLens ?? .memory
+        } else if command == "vitals:unplug" {
+            _ = vitalsPowerMoment(.unplugged(powerService.read()))
+        } else if command == "vitals:low" {
+            _ = vitalsPowerMoment(.low(powerService.read()))
         } else if command == "bare:1" || command == "bare:0" {
             Self.testTreatsIslandAsBare = command == "bare:1"
         } else if command.hasPrefix("quiet:") {
@@ -1888,6 +2011,7 @@ final class NotchController: NSObject {
                 },
                 "quiet": islands.map { "\($0.state.quiet.map { "\($0)" } ?? "none") held=\($0.state.held.count) summoned=\($0.state.summoned)" },
                 "voiceReply": "\(voice.phase)",
+                "vitals": vitalsDiagnostics(),
             ] as [String: Any],
             "voice": "\(voice.phase)",
             "keyboardLight": KeyboardBacklight.isAvailable ? KeyboardBacklight.level : -1,

@@ -76,6 +76,12 @@ struct Transient: Equatable, Identifiable {
     }
     static let stackedLine: CGFloat = 20
 
+    /// The island width the stacked title line needs (12 pt, with the side margins).
+    static func stackedTitleWidth(_ title: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        return ceil((title as NSString).size(withAttributes: [.font: font]).width * 1.04) + 48
+    }
+
     static func alertWing(title: String, detail: String?) -> CGFloat {
         let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         func width(_ s: String) -> CGFloat {
@@ -239,7 +245,9 @@ final class IslandState: ObservableObject {
             case .alert(_, let title, let detail, _):
                 if Transient.alertIsStacked(title: title, detail: detail) {
                     let wing = Transient.stackedWing(detail: detail)
-                    return CGSize(width: notchSize.width + 2 * (wing + Transient.alertChrome),
+                    // Wide enough for the line underneath too, so a long title isn't cut short.
+                    let title = Transient.stackedTitleWidth(title)
+                    return CGSize(width: min(max(notchSize.width + 2 * (wing + Transient.alertChrome), title), 640),
                                   height: max(notchSize.height, 32) + Transient.stackedLine + 6)
                 }
                 let wing = Transient.alertWing(title: title, detail: detail)

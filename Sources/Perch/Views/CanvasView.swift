@@ -923,7 +923,7 @@ struct EditIslandView: View {
         var groups: [(String, [Item])] = [
             ("Smart", [.tile(.smartStack), .tile(.rings)] + parts([.liveActivity, .glance, .suggestedApp, .lockGlyph])),
             ("Music", [.tile(.media)] + parts([.trackInfo, .artwork, .playPause, .previous, .next, .visualizer, .title])),
-            ("System", [.tile(.system), .tile(.network), .tile(.speedTest), .tile(.batteryHealth), .tile(.storage), .tile(.battery)]
+            ("System", [.tile(.vitals), .tile(.system), .tile(.network), .tile(.speedTest), .tile(.batteryHealth), .tile(.storage), .tile(.battery)]
                 + parts([.deviceBatteries, .batteryGauge, .battery])),
             ("Health", [.tile(.health)] + parts([.macRings])),
             ("Time", [.tile(.clock), .tile(.calendar)] + parts([.analogClock, .clock, .date, .calendarIcon, .nextEvent])),
@@ -997,6 +997,7 @@ struct EditIslandView: View {
         case .batteryHealth: return "Battery Health"
         case .storage: return "Storage"
         case .health: return "Activity"
+        case .vitals: return "Vitals"
         case .custom(let id): return customs.first { $0.id == id }?.name ?? "Widget"
         }
     }
@@ -1016,6 +1017,7 @@ struct EditIslandView: View {
         case .batteryHealth: return "battery.100percent"
         case .storage: return "internaldrive.fill"
         case .health: return "heart.fill"
+        case .vitals: return "waveform.path.ecg"
         case .custom(let id): return customs.first { $0.id == id }?.symbol ?? "square"
         }
     }

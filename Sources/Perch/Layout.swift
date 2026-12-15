@@ -3,11 +3,11 @@ import Foundation
 /// Something that can sit in the expanded island: a built-in widget or one the user made.
 enum Tile: Hashable, Codable {
     case media, calendar, clock, battery, shelf, rings, smartStack
-    case system, network, speedTest, batteryHealth, storage, health
+    case system, network, speedTest, batteryHealth, storage, health, vitals
     case custom(UUID)
 
     static let builtIns: [Tile] = [.media, .calendar, .clock, .battery, .shelf, .rings, .smartStack,
-                                   .system, .network, .speedTest, .batteryHealth, .storage, .health]
+                                   .system, .network, .speedTest, .batteryHealth, .storage, .health, .vitals]
 
     /// Round-trips through a plain string so tiles can travel through drag and drop.
     var token: String {
@@ -25,6 +25,7 @@ enum Tile: Hashable, Codable {
         case .batteryHealth: return "batteryHealth"
         case .storage: return "storage"
         case .health: return "health"
+        case .vitals: return "vitals"
         case .custom(let id): return "custom:\(id.uuidString)"
         }
     }
@@ -44,6 +45,7 @@ enum Tile: Hashable, Codable {
         case "batteryHealth": self = .batteryHealth
         case "storage": self = .storage
         case "health": self = .health
+        case "vitals": self = .vitals
         default:
             guard token.hasPrefix("custom:"), let id = UUID(uuidString: String(token.dropFirst(7))) else { return nil }
             self = .custom(id)
@@ -117,6 +119,7 @@ struct IslandLayout: Codable, Equatable {
         case .batteryHealth: return 230
         case .storage: return 200
         case .health: return 240
+        case .vitals: return VitalsTile.size.width
         case .custom(let id): return customs.first { $0.id == id }?.size.width ?? 160
         }
     }
