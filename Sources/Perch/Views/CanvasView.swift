@@ -8,12 +8,14 @@ struct LiveContext: Equatable {
     var hasEvent = false
     var hasSuggestion = false
     var hasActivity = false
+    var hasAgents = false
 
     static func current(prefs: Preferences, media: MediaController, calendar: CalendarService) -> LiveContext {
         LiveContext(showMusic: media.hasTrack && (media.isPlaying || media.pauseLinger || prefs.keepMusicWhenPaused),
                     hasEvent: calendar.accessGranted && !calendar.events.isEmpty,
                     hasSuggestion: prefs.learnFromUsage && UsageStore.shared.suggestion != nil,
-                    hasActivity: ActivityCenter.shared.top != nil)
+                    hasActivity: ActivityCenter.shared.top != nil,
+                    hasAgents: prefs.isOn(.agents) && AgentCenter.shared.isActive)
     }
 
     func isVisible(_ item: Item, customs: [CustomWidget]) -> Bool {
@@ -26,6 +28,7 @@ struct LiveContext: Equatable {
         case .keyboard: return KeyboardBacklight.isAvailable
         case .suggestion: return hasSuggestion
         case .activity: return hasActivity
+        case .agents: return hasAgents
         }
     }
 }
@@ -115,8 +118,11 @@ struct EditIslandView: View {
 
     @EnvironmentObject var state: IslandState
     @EnvironmentObject var prefs: Preferences
+    @EnvironmentObject var bus: ActionBus
 
     @State private var selected: UUID?
+    /// The page chip being dragged to a new place in the strip.
+    @State private var draggingPage: UUID?
     /// In-flight positions while a finger is down, committed on release.
     @State private var live: [UUID: Placement] = [:]
     @State private var guides = Magnet.Guides.none
@@ -251,6 +257,12 @@ struct EditIslandView: View {
                 }
                 hoverOptions
                     .position(x: size.width - 150, y: canvasHeight - 22)
+            }
+
+            if editingOpenPage, !arrangeOptions.isEmpty {
+                arrangeBar
+                    .position(x: size.width / 2, y: canvasHeight - 20)
+                    .zIndex(3)
             }
 
             if let moment = Moment(editPage: state.editPage) {
@@ -689,6 +701,9 @@ struct EditIslandView: View {
     // MARK: adding
 
     private func add(_ item: Item, at point: CGPoint?) {
+        // A full page (Vitals, Your Mac, Today) always gets a page of its own, laid out as
+        // designed; other widgets can then be added to that page.
+        if case .tile(let t) = item, t.fixedSize != nil { addFullPage(t); return }
         var c = canvas
         let s = item.baseSize(customs: customs)
         var p: Placement
@@ -733,6 +748,13 @@ struct EditIslandView: View {
         }
         let settled = settle(clamped(p), in: c)
         c.placements.append(settled)
+        // Joining a full page: everything takes the arrangement that suits it best at once;
+        // the Arrange bar offers the others.
+        if editingOpenPage, c.placements.contains(where: { if case .tile(let t) = $0.item { return t.fixedSize != nil }; return false }),
+           let best = PageArrangement.options(for: c, customs: customs, bar: bar, maxWidth: size.width - 40,
+                                              maxBottom: canvasHeight - 44).first {
+            c = best.1
+        }
         withAnimation(.island) {
             canvas = c
             selected = settled.id
@@ -763,6 +785,179 @@ struct EditIslandView: View {
         return true
     }
 
+    // MARK: pages
+
+    private func isFullPage(_ item: Item) -> Bool {
+        if case .tile(let t) = item { return t.fixedSize != nil }
+        return false
+    }
+
+    /// A full page goes to its own page: the one it's already on, or a new one after this one
+    /// (or into this page, if it's empty).
+    private func addFullPage(_ t: Tile) {
+        if let i = prefs.design.pages.firstIndex(where: { $0.contains(.tile(t)) }) {
+            withAnimation(.island) { prefs.design.pages[i].hidden = nil; state.editPage = i }
+            tick()
+            return
+        }
+        var page = CanvasGeometry.fullPage(t)
+        withAnimation(.island) {
+            if let i = state.editPage, i >= 0, prefs.design.pages.indices.contains(i), prefs.design.pages[i].placements.isEmpty {
+                page.id = prefs.design.pages[i].id
+                prefs.design.pages[i] = page
+            } else {
+                // After the page being edited, never past an empty page at the end.
+                let end = prefs.design.newPageIndex
+                let at: Int = { if let i = state.editPage, i >= 0 { return min(i + 1, end) }; return end }()
+                prefs.design.pages.insert(page, at: at)
+                state.editPage = at
+            }
+        }
+        if prefs.hapticFeedback { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
+    }
+
+    private func toggleHidden(_ i: Int) {
+        guard prefs.design.pages.indices.contains(i) else { return }
+        withAnimation(.island) { prefs.design.pages[i].hidden = prefs.design.pages[i].hidden == true ? nil : true }
+        tick()
+    }
+
+    /// The feature a page belongs to, if it holds one's full page.
+    private func pageFeature(_ page: IslandCanvas) -> Feature? {
+        page.placements.lazy.compactMap { Feature.owning($0.item) }.first
+    }
+
+    /// What a page is called in the strip: its full page's name, else what's on it.
+    private func pageTitle(_ page: IslandCanvas, index: Int) -> String {
+        if let f = pageFeature(page) { return f.title }
+        let tiles = page.placements.compactMap { p -> Tile? in if case .tile(let t) = p.item { return t }; return nil }
+        if let first = tiles.first {
+            let n = Self.tileName(first, customs: customs)
+            return tiles.count > 1 ? "\(n) +\(tiles.count - 1)" : n
+        }
+        return page.placements.isEmpty ? "Empty" : "Page \(index + 1)"
+    }
+
+    private func pageSymbol(_ page: IslandCanvas) -> String {
+        if let f = pageFeature(page) { return f.symbol }
+        for p in page.placements { if case .tile(let t) = p.item { return Self.tileSymbol(t, customs: customs) } }
+        return "square.grid.2x2"
+    }
+
+    /// Moves a page to where another one is, keeping the page being edited selected.
+    private func movePage(_ id: UUID, to target: UUID) {
+        var pages = prefs.design.pages
+        guard id != target, let from = pages.firstIndex(where: { $0.id == id }),
+              let to = pages.firstIndex(where: { $0.id == target }) else { return }
+        let editing = state.editPage.flatMap { $0 >= 0 && pages.indices.contains($0) ? pages[$0].id : nil }
+        let page = pages.remove(at: from)
+        pages.insert(page, at: to)
+        // An empty page stays last.
+        pages = IslandDesign.emptyLast(pages)
+        withAnimation(.islandFast) {
+            prefs.design.pages = pages
+            if let editing, let i = pages.firstIndex(where: { $0.id == editing }) { state.editPage = i }
+        }
+        tick()
+    }
+
+    private func pageChip(_ page: IslandCanvas) -> some View {
+        let i = prefs.design.pages.firstIndex { $0.id == page.id } ?? 0
+        let on = state.editPage == i
+        let hidden = page.hidden == true
+        let feature = pageFeature(page)
+        let important = feature.map(prefs.isImportant) ?? false
+        let off = feature.map { !prefs.isOn($0) } ?? false
+        return HStack(spacing: 4) {
+            Image(systemName: pageSymbol(page)).font(.system(size: 9, weight: .bold))
+            Text(pageTitle(page, index: i)).islandLabel(.semibold, size: 10).lineLimit(1).fixedSize()
+            if important { Image(systemName: "star.fill").font(.system(size: 7, weight: .bold)).foregroundStyle(on ? Color.orange : Color.yellow) }
+            if hidden || off { Image(systemName: "eye.slash").font(.system(size: 8, weight: .bold)) }
+        }
+        .foregroundStyle(on ? .black : .primary.opacity(hidden || off ? 0.4 : 0.8))
+        .padding(.horizontal, 9).frame(height: 24)
+        .background(Capsule().fill(on ? Color.primary : Color.clear))
+        .opacity(draggingPage == page.id ? 0.4 : 1)
+        .contentShape(Capsule())
+        .onTapGesture { withAnimation(.island) { state.editPage = i } }
+        .onDrag {
+            draggingPage = page.id
+            return NSItemProvider(object: "page:\(page.id.uuidString)" as NSString)
+        }
+        .onDrop(of: [.plainText, .utf8PlainText], delegate: PageDrop(target: page.id, dragging: $draggingPage, move: movePage))
+        .contextMenu {
+            Button(hidden ? "Show on the Island" : "Hide from the Island") { toggleHidden(i) }
+            if let feature, feature.canAlert {
+                Button(important ? "Don't Interrupt Me" : "Mark Important") { prefs.setImportant(feature, !important) }
+            }
+            Divider()
+            Button("Move Left") { if i > 0 { movePage(page.id, to: prefs.design.pages[i - 1].id) } }.disabled(i == 0)
+            Button("Move Right") { if i + 1 < prefs.design.pages.count { movePage(page.id, to: prefs.design.pages[i + 1].id) } }
+                .disabled(i + 1 >= prefs.design.pages.count)
+            Divider()
+            Button("Delete Page", role: .destructive) {
+                withAnimation(.island) { prefs.design.pages.removeAll { $0.id == page.id }; state.editPage = nil }
+            }
+        }
+        .help(off ? "\(feature!.title) is switched off in Settings › Features"
+              : hidden ? "Hidden from the island. Drag to reorder" : "Drag to reorder · right-click for more")
+    }
+
+    // MARK: arranging a page
+
+    private var movableCount: Int {
+        canvas.placements.filter { $0.isTile || $0.frame(customs: customs).minY >= bar - 1 }.count
+    }
+
+    /// The arrangements that fit this page, best first; none when there's nothing to choose.
+    private var arrangeOptions: [(PageArrangement, IslandCanvas)] {
+        guard lifted == nil, movableCount > 0 else { return [] }
+        let options = PageArrangement.options(for: canvas, customs: customs, bar: bar,
+                                              maxWidth: size.width - 40, maxBottom: canvasHeight - 44)
+        // One widget already centred: nothing to offer.
+        if options.count == 1, options[0].1 == canvas { return [] }
+        return options
+    }
+
+    private var arrangeBar: some View {
+        let options = arrangeOptions
+        return HStack(spacing: 4) {
+            Image(systemName: "rectangle.3.group").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.primary.opacity(0.55)).padding(.leading, 4)
+            ForEach(Array(options.enumerated()), id: \.element.0) { n, option in
+                let current = option.1 == canvas
+                Button {
+                    withAnimation(.island) { canvas = option.1; selected = nil }
+                    tick()
+                } label: {
+                    HStack(spacing: 5) {
+                        ArrangeThumb(frames: thumbFrames(option.1))
+                            .frame(width: 30, height: 18)
+                        Text(option.0.title).islandLabel(.semibold, size: 10).lineLimit(1).fixedSize()
+                        if n == 0 && !current {
+                            Text("BEST").font(.system(size: 7, weight: .heavy)).tracking(0.4)
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .padding(.horizontal, 8).frame(height: 26)
+                    .background(Capsule().fill(current ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.07)))
+                    .overlay(Capsule().strokeBorder(current ? Color.accentColor : .clear, lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(current ? "This page is laid out \(option.0.title.lowercased())" : "Lay this page out \(option.0.title.lowercased())")
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(Color(white: 0.1).opacity(0.92)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
+        .fixedSize()
+    }
+
+    private func thumbFrames(_ c: IslandCanvas) -> [CGRect] {
+        c.placements.filter { $0.isTile || $0.frame(customs: customs).minY >= bar - 1 }.map { $0.frame(customs: customs) }
+    }
+
     // MARK: toolbar
 
     private var toolbar: some View {
@@ -770,7 +965,12 @@ struct EditIslandView: View {
         // palette keeps its full width however many pages there are.
         VStack(spacing: 6) {
             HStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) { canvasPicker }
+                // The page being edited is always in view, however many pages there are.
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) { canvasPicker }
+                        .onAppear { scrollToEdited(proxy) }
+                        .onChange(of: state.editPage) { scrollToEdited(proxy) }
+                }
                 Spacer(minLength: 0)
                 tidyButton
                 doneButton
@@ -806,6 +1006,9 @@ struct EditIslandView: View {
                             .padding(.leading, 6)
                             .fixedSize()
                         ForEach(group.items, id: \.self) { paletteChip($0) }
+                        if group.title == "Pages" {
+                            ForEach(Feature.allCases.filter(\.comingSoon)) { comingSoonChip($0) }
+                        }
                     }
                     Button(action: onOpenSettings) {
                         Label("Build your own", systemImage: "plus")
@@ -823,6 +1026,12 @@ struct EditIslandView: View {
                                          .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
 
         }
+    }
+
+    private func scrollToEdited(_ proxy: ScrollViewProxy) {
+        guard let i = state.editPage, i >= 0, prefs.design.pages.indices.contains(i) else { return }
+        let id = prefs.design.pages[i].id
+        DispatchQueue.main.async { withAnimation(.islandFast) { proxy.scrollTo(id, anchor: .center) } }
     }
 
     private var tidyButton: some View {
@@ -862,17 +1071,13 @@ struct EditIslandView: View {
             pickerButton("Controls", target: IslandState.controlsPage)
             pickerButton("Unlock", target: IslandState.unlockPage)
             pickerButton("Lock", target: IslandState.lockPage)
-            // Pages go by number once there are a few, so the tabs never truncate.
-            if prefs.design.pages.count > 2 {
-                Text("Pages").islandLabel(.medium, size: 9).foregroundStyle(.primary.opacity(0.5))
-                    .padding(.leading, 4).fixedSize()
-            }
-            ForEach(prefs.design.pages.indices, id: \.self) { i in
-                pickerButton(prefs.design.pages.count > 2 ? "\(i + 1)" : "Page \(i + 1)", target: i)
-            }
+            Text("Pages").islandLabel(.medium, size: 9).foregroundStyle(.primary.opacity(0.5))
+                .padding(.leading, 4).fixedSize()
+            ForEach(prefs.design.pages) { page in pageChip(page).id(page.id) }
             Button {
                 withAnimation(.island) {
-                    prefs.design.pages.append(IslandCanvas())
+                    // One empty page, always last: a second + goes to the one already there.
+                    if prefs.design.pages.last?.placements.isEmpty != true { prefs.design.pages.append(IslandCanvas()) }
                     state.editPage = prefs.design.pages.count - 1
                 }
             } label: {
@@ -880,7 +1085,25 @@ struct EditIslandView: View {
             }
             .buttonStyle(.plain)
             .help("Add a page to the open island")
-            if let page = state.editPage, page >= 0 {
+            if let page = state.editPage, page >= 0, prefs.design.pages.indices.contains(page) {
+                let hidden = prefs.design.pages[page].hidden == true
+                Button { toggleHidden(page) } label: {
+                    Image(systemName: hidden ? "eye.slash" : "eye").font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(hidden ? "Show this page on the island" : "Hide this page from the island. It stays here, as you arranged it")
+                if let f = pageFeature(prefs.design.pages[page]), f.canAlert {
+                    let important = prefs.isImportant(f)
+                    Button { prefs.setImportant(f, !important); tick() } label: {
+                        Image(systemName: important ? "star.fill" : "star").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(important ? Color.yellow : Color.primary)
+                            .frame(width: 26, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(important ? "Important: \(f.title) may open the notch to tell you something. Click to keep it quiet"
+                                    : "Mark Important: let \(f.title) open the notch to alert you")
+                }
                 Button {
                     withAnimation(.island) {
                         prefs.design.pages.remove(at: page)
@@ -921,13 +1144,14 @@ struct EditIslandView: View {
     private var paletteGroups: [(title: String, items: [Item])] {
         func parts(_ list: [Part]) -> [Item] { list.map(Item.part) }
         var groups: [(String, [Item])] = [
-            ("Smart", [.tile(.smartStack), .tile(.rings)] + parts([.liveActivity, .glance, .suggestedApp, .lockGlyph])),
+            ("Pages", [.tile(.vitals), .tile(.agents), .tile(.mac), .tile(.today)]),
+            ("Smart", [.tile(.smartStack), .tile(.rings)] + parts([.agents, .liveActivity, .glance, .suggestedApp, .lockGlyph])),
             ("Music", [.tile(.media)] + parts([.trackInfo, .artwork, .playPause, .previous, .next, .visualizer, .title])),
-            ("System", [.tile(.vitals), .tile(.system), .tile(.network), .tile(.speedTest), .tile(.batteryHealth), .tile(.storage), .tile(.battery)]
+            ("System", [.tile(.system), .tile(.network), .tile(.speedTest), .tile(.batteryHealth), .tile(.storage), .tile(.battery)]
                 + parts([.deviceBatteries, .batteryGauge, .battery])),
             ("Health", [.tile(.health)] + parts([.macRings])),
             ("Time", [.tile(.clock), .tile(.calendar)] + parts([.analogClock, .clock, .date, .calendarIcon, .nextEvent])),
-            ("Controls", parts([.brightnessSlider, .volumeSlider, .keyboardSlider, .timerButton, .muteButton, .awakeButton,
+            ("Controls", [.tile(.controls)] + parts([.brightnessSlider, .volumeSlider, .keyboardSlider, .timerButton, .muteButton, .awakeButton,
                                 .darkModeButton, .lockButton, .voiceButton, .volumeGauge, .brightnessGauge, .editButton, .settingsButton])),
             ("Files", [.tile(.shelf)]),
         ]
@@ -947,8 +1171,45 @@ struct EditIslandView: View {
             + customs.map { Item.tile(.custom($0.id)) }
     }
 
+    @ViewBuilder
     private func paletteChip(_ item: Item) -> some View {
-        let used = canvas.contains(item)
+        if let f = Feature.owning(item), !prefs.isOn(f) {
+            // Switched off: still listed, so it can be found, and it says where to turn it on.
+            Button { bus.openSettings(.features) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: f.symbol).font(.system(size: 10, weight: .semibold))
+                    Text(f.title).islandLabel(.semibold, size: 10).lineLimit(1)
+                    Text("Off").islandLabel(.bold, size: 8.5).foregroundStyle(.primary.opacity(0.6))
+                }
+                .padding(.horizontal, 9).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                .opacity(0.55)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("\(f.title) is switched off. Click to turn it on in Settings › Features")
+        } else {
+            liveChip(item)
+        }
+    }
+
+    /// A feature on its way: listed so people know, but nothing to add yet.
+    private func comingSoonChip(_ f: Feature) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: f.symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(f.tint)
+            Text(f.title).islandLabel(.semibold, size: 10).lineLimit(1)
+            Text("SOON").font(.system(size: 7.5, weight: .heavy)).tracking(0.4)
+                .padding(.horizontal, 4).frame(height: 13)
+                .background(Capsule().fill(f.tint.opacity(0.25)))
+        }
+        .padding(.horizontal, 9).frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .opacity(0.6)
+        .help("\(f.title) is coming: \(f.summary.lowercased())")
+    }
+
+    private func liveChip(_ item: Item) -> some View {
+        let used = canvas.contains(item) || (isFullPage(item) && prefs.design.pages.contains { $0.contains(item) })
         let isWidget: Bool = { if case .tile = item { return true }; return false }()
         return HStack(spacing: 5) {
             Image(systemName: symbol(item)).font(.system(size: 10, weight: .semibold))
@@ -965,7 +1226,8 @@ struct EditIslandView: View {
         .contentShape(Capsule())
         .onDrag { NSItemProvider(object: item.token as NSString) }
         .onTapGesture { add(item, at: nil) }
-        .help(used ? "\(name(item)) is placed — click to move it to a free spot" : "Drag onto the island, or click to add")
+        .help(isFullPage(item) ? (used ? "\(name(item)) has its own page — click to go to it" : "Adds \(name(item)) as a page of its own")
+              : used ? "\(name(item)) is placed — click to move it to a free spot" : "Drag onto the island, or click to add")
     }
 
     private func name(_ item: Item) -> String {
@@ -989,7 +1251,7 @@ struct EditIslandView: View {
         case .clock: return "Clock"
         case .battery: return "Battery"
         case .shelf: return "Shelf"
-        case .rings: return "Mac Rings"
+        case .rings: return "Screen Time"
         case .smartStack: return "Smart Stack"
         case .system: return "System"
         case .network: return "Network"
@@ -998,6 +1260,10 @@ struct EditIslandView: View {
         case .storage: return "Storage"
         case .health: return "Activity"
         case .vitals: return "Vitals"
+        case .mac: return "Your Mac"
+        case .today: return "Today"
+        case .controls: return "Controls Panel"
+        case .agents: return "AI Agents"
         case .custom(let id): return customs.first { $0.id == id }?.name ?? "Widget"
         }
     }
@@ -1009,7 +1275,7 @@ struct EditIslandView: View {
         case .clock: return "clock.fill"
         case .battery: return "battery.100"
         case .shelf: return "tray.full"
-        case .rings: return "circle.circle"
+        case .rings: return "hourglass"
         case .smartStack: return "square.stack.fill"
         case .system: return "cpu"
         case .network: return "wifi"
@@ -1018,7 +1284,48 @@ struct EditIslandView: View {
         case .storage: return "internaldrive.fill"
         case .health: return "heart.fill"
         case .vitals: return "waveform.path.ecg"
+        case .mac: return "laptopcomputer"
+        case .today: return "sun.max.fill"
+        case .controls: return "switch.2"
+        case .agents: return "sparkles"
         case .custom(let id): return customs.first { $0.id == id }?.symbol ?? "square"
+        }
+    }
+}
+
+/// Live reordering in the page strip: a page moves as soon as it's dragged over another.
+private struct PageDrop: DropDelegate {
+    let target: UUID
+    @Binding var dragging: UUID?
+    let move: (UUID, UUID) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { dragging != nil }
+    func dropEntered(info: DropInfo) {
+        if let dragging, dragging != target { move(dragging, target) }
+    }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
+}
+
+/// A tiny picture of an arrangement: each widget as a rounded block.
+struct ArrangeThumb: View {
+    let frames: [CGRect]
+
+    var body: some View {
+        GeometryReader { g in
+            let minX = frames.map(\.minX).min() ?? 0, minY = frames.map(\.minY).min() ?? 0
+            let w = max((frames.map(\.maxX).max() ?? 1) - minX, 1), h = max((frames.map(\.maxY).max() ?? 1) - minY, 1)
+            let k = min(g.size.width / w, g.size.height / h)
+            let ox = (g.size.width - w * k) / 2, oy = (g.size.height - h * k) / 2
+            ZStack(alignment: .topLeading) {
+                ForEach(frames.indices, id: \.self) { i in
+                    let f = frames[i]
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Color.primary.opacity(i == 0 ? 0.75 : 0.5))
+                        .frame(width: max(f.width * k - 1.5, 2), height: max(f.height * k - 1.5, 2))
+                        .offset(x: ox + (f.minX - minX) * k, y: oy + (f.minY - minY) * k)
+                }
+            }
         }
     }
 }

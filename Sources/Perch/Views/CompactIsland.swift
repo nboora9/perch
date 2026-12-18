@@ -32,6 +32,11 @@ struct PartView: View {
             LockGlyph()
         case .liveActivity:
             LiveActivityPart()
+        case .agents:
+            AgentsPart()
+                .contentShape(Rectangle())
+                .onTapGesture { if interactive { bus.openAgents() } }
+                .help("Open AI Agents")
         case .timerButton:
             TimerButtonPart()
         case .deviceBatteries:
@@ -51,7 +56,7 @@ struct PartView: View {
                     .accessibilityAction { media.openPlayer() }
                 .help("Open \(media.now.app.isEmpty ? "the player" : media.now.app)")
         case .title:
-            let title = media.now.title.isEmpty ? "Not playing" : media.now.title
+            let title = media.shownTitle.isEmpty ? "Not playing" : media.shownTitle
             if interactive {
                 MarqueeText(text: title, font: .system(size: 11, weight: .semibold))
                     .frame(height: 14)
@@ -418,4 +423,12 @@ struct ControlButton: View {
 /// Lets any view trigger a Perch action without knowing who carries it out.
 final class ActionBus: ObservableObject {
     var perform: (PerchAction) -> Void = { _ in }
+    /// Opens Settings at one pane (nil: where it was).
+    var openSettings: (SettingsView.Pane?) -> Void = { _ in }
+    /// Opens the layout editor on the Controls panel.
+    var editControls: () -> Void = {}
+    /// The page prompt's Add (or Show) button.
+    var addPromptedPage: () -> Void = {}
+    /// The Agents page, or the offer to add it.
+    var openAgents: () -> Void = {}
 }

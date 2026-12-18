@@ -183,3 +183,35 @@ struct SkinPaletteContrastTests {
         }
     }
 }
+
+@Suite("Empty pages stay last")
+struct EmptyPageLastTests {
+    private func page(_ t: Tile) -> IslandCanvas { CanvasGeometry.fullPage(t) }
+
+    @Test func aNewPageGoesInFrontOfTheEmptyOne() {
+        var d = IslandDesign(resting: IslandCanvas(), pages: [page(.today), IslandCanvas()])
+        let i = d.addPage(page(.vitals))
+        #expect(i == 1)
+        #expect(d.pages.map { $0.placements.isEmpty } == [false, false, true])
+        var full = IslandDesign(resting: IslandCanvas(), pages: [page(.today)])
+        #expect(full.addPage(page(.mac)) == 1)
+    }
+
+    @Test func reorderingKeepsEmptyPagesLast() {
+        let e = IslandCanvas(), a = page(.today), b = page(.mac)
+        #expect(IslandDesign.emptyLast([a, e, b]).map(\.id) == [a.id, b.id, e.id])
+    }
+
+    @Test func packsBuildTheirIslands() {
+        let std = Onboarding.Preset.standard.design(customs: [])
+        #expect(std.pages.count == 7)
+        #expect(std.pages[3].placements.first?.item == .tile(.rings))
+        #expect(std.pages[3].placements.first?.w == ScreenTimePage.size.width)
+        #expect(std.resting.placements.map { "\($0.item)@\($0.x)" } == CanvasGeometry.defaultResting().placements.map { "\($0.item)@\($0.x)" })
+        let own = Onboarding.Preset.scratch.design(customs: [])
+        #expect(own.resting.placements.isEmpty && own.hover.placements.isEmpty)
+        #expect(own.pages.count == 1 && own.pages[0].placements.isEmpty)
+        #expect(Onboarding.Preset.builder.pages.first == .agents)
+        for p in Onboarding.Preset.allCases { #expect(!p.detail.isEmpty) }
+    }
+}

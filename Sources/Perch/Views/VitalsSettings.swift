@@ -11,58 +11,94 @@ extension SettingsView {
 
 struct VitalsSettingsPane: View {
     @EnvironmentObject var prefs: Preferences
-    @State private var confirmClear = false
+    @State private var confirmRestore = false
 
     var body: some View {
+        // 1. The page.
         Section {
-            Toggle(isOn: $prefs.vitalsPage) {
-                Text("Show the Vitals page")
-                Text("A page in the island that shows which apps are using memory, battery and CPU, and for how long.")
-            }
             Picker("Opens on", selection: $prefs.vitalsOpensOn) {
-                ForEach(VitalsOpensOn.allCases) { Text($0 == .automatic ? "Automatic" : $0.title).tag($0) }
+                ForEach(VitalsOpensOn.allCases) { Text($0.title).tag($0) }
             }
+            .setting("Opens on")
         } header: {
             Text("Page")
         } footer: {
-            Footnote("Automatic opens on Energy when you're on battery and on Memory when you're plugged in.")
+            Footnote("Automatic opens on Energy when you're on battery and on Memory when you're plugged in. Switch Vitals off, or let it interrupt you with ★ Important, in Features.")
         }
 
+        // 2. When it speaks up: the thresholds, together.
         Section {
-            Picker("Alert when one app costs more than", selection: $prefs.vitalsBatteryCostLimit) {
-                ForEach([10.0, 15, 20, 30], id: \.self) { Text("\(Int($0)) min an hour").tag($0) }
+            Toggle(isOn: $prefs.vitalsWarnMemory) {
+                Text("Warn before memory runs out")
+                Text("Before macOS says it has run out of application memory, with the app using most.")
             }
+            .setting("Warn before memory runs out")
+            Picker(selection: $prefs.vitalsMemoryLimitGB) {
+                Text("Automatic").tag(0.0)
+                ForEach([1.0, 2, 4, 8, 16], id: \.self) { Text("\(Int($0)) GB").tag($0) }
+            } label: { InfoLabel("Alert when one app uses more than") }
+            .setting("Alert when one app uses more than")
+            Picker(selection: $prefs.vitalsBatteryCostLimit) {
+                ForEach([10.0, 15, 20, 30], id: \.self) { Text("\(Int($0)) min an hour").tag($0) }
+            } label: { InfoLabel("Alert when one app costs more than") }
+            .setting("Alert when one app costs more than")
+            Toggle(isOn: $prefs.vitalsWarnHeat) {
+                Text("Say when the Mac is hot")
+                Text("Names the app heating it. kernel_task is only macOS cooling it down.")
+            }
+            .setting("Say when the Mac is hot")
             Toggle(isOn: $prefs.vitalsWarnSleepBlockers) {
                 Text("Warn about apps keeping the Mac awake")
                 Text("Shown when an app you're not using keeps the Mac from sleeping. It would drain with the lid shut.")
             }
+            .setting("Warn about apps keeping the Mac awake")
+            Picker("Repeat an alert after", selection: $prefs.vitalsRepeatHours) {
+                ForEach([1.0, 3, 6, 24], id: \.self) { Text($0 == 24 ? "a day" : "\(Int($0)) hour\($0 == 1 ? "" : "s")").tag($0) }
+            }
+            .setting("Repeat an alert after")
+        } header: {
+            Text("Alerts")
+        } footer: {
+            Footnote("Click an alert to see that app and what you can do. Vitals stays quiet during a Focus, in full screen and while you share your screen, unless the battery is about to run out. Battery cost is an estimate; macOS doesn't give apps exact figures.")
+        }
+
+        // 3. Moments around power.
+        Section {
+            Toggle("When I unplug: what will cost me", isOn: $prefs.vitalsMomentUnplug)
+            .setting("When I unplug: what will cost me")
+            Toggle("When I plug in: tell me if the charger can't keep up", isOn: $prefs.vitalsMomentCharger)
+            .setting("When I plug in: tell me if the charger can't keep up")
+            Toggle("Low battery: the biggest drain, and Low Power Mode", isOn: $prefs.vitalsMomentLowBattery)
+            .setting("Low battery: the biggest drain, and Low Power Mode")
             Picker("Suggest Low Power Mode below", selection: $prefs.vitalsLowPowerBelow) {
                 Text("Never").tag(0)
                 ForEach([10, 20, 30], id: \.self) { Text("\($0)%").tag($0) }
             }
-            Picker("Background checks", selection: $prefs.vitalsSamplingBattery) {
-                ForEach(VitalsSampling.allCases) { Text($0.title).tag($0) }
+            .setting("Suggest Low Power Mode below")
+            Toggle(isOn: $prefs.vitalsMomentMorning) {
+                Text("Morning report on overnight drain")
+                Text("How much it lost while asleep, how often it woke, and why.")
             }
-            .pickerStyle(.segmented)
+            .setting("Morning report on overnight drain")
         } header: {
-            Text("On battery")
-        } footer: {
-            Footnote("Battery cost is an estimate from each app's CPU time and wakeups against what the whole Mac is drawing; macOS doesn't give apps exact figures. Lighter checks every 2 minutes, Balanced every minute, Detailed every 30 seconds. Lighter uses the least battery.")
+            Text("Battery moments")
         }
 
+        // 4. What it costs to run.
         Section {
-            Picker("Alert when one app uses more than", selection: $prefs.vitalsMemoryLimitGB) {
-                Text("Automatic").tag(0.0)
-                ForEach([1.0, 2, 4, 8, 16], id: \.self) { Text("\(Int($0)) GB").tag($0) }
-            }
-            Picker("Background checks", selection: $prefs.vitalsSamplingPower) {
+            Picker(selection: $prefs.vitalsSamplingBattery) {
                 ForEach(VitalsSampling.allCases) { Text($0.title).tag($0) }
-            }
+            } label: { Text("On battery") }
+            .pickerStyle(.segmented)
+            .setting("Background checks")
+            Picker(selection: $prefs.vitalsSamplingPower) {
+                ForEach(VitalsSampling.allCases) { Text($0.title).tag($0) }
+            } label: { Text("On power") }
             .pickerStyle(.segmented)
         } header: {
-            Text("On power")
+            InfoLabel("Background checks")
         } footer: {
-            Footnote("Automatic only speaks up when a big app is actually squeezing memory (memory pressure is up). Plenty of apps are big without slowing anything down.")
+            Footnote("How often Vitals looks at your apps while its page is closed. Open, it checks every 5 seconds.")
         }
 
         Section {
@@ -88,23 +124,9 @@ struct VitalsSettingsPane: View {
                 }
             }
         } header: {
-            Text("Detectors")
+            Text("Detectors · advanced")
         } footer: {
             Footnote("Each detector starts at the level that suits an ordinary day of browsing, chat, calls and music. Calm waits longer and needs bigger numbers; Eager speaks up sooner. Unusual for that app and Stuck macOS jobs start at Calm, because new habits and macOS's own catch-up work look alarming but usually aren't.")
-        }
-
-        Section {
-            Toggle("When I unplug: what will cost me", isOn: $prefs.vitalsMomentUnplug)
-            Toggle("When I plug in: tell me if the charger can't keep up", isOn: $prefs.vitalsMomentCharger)
-            Toggle("Low battery: the biggest drain, and Low Power Mode", isOn: $prefs.vitalsMomentLowBattery)
-            Toggle("Morning report on overnight drain", isOn: $prefs.vitalsMomentMorning)
-            Picker("Repeat an alert after", selection: $prefs.vitalsRepeatHours) {
-                ForEach([1.0, 3, 6, 24], id: \.self) { Text($0 == 24 ? "a day" : "\(Int($0)) hour\($0 == 1 ? "" : "s")").tag($0) }
-            }
-        } header: {
-            Text("Island moments")
-        } footer: {
-            Footnote("Vitals stays quiet during a Focus, in full screen and while you share your screen, unless the battery is about to run out.")
         }
 
         Section {
@@ -135,6 +157,7 @@ struct VitalsSettingsPane: View {
                 }
             }
             .fixedSize()
+            .setting("Add App")
         } header: {
             Text("App rules")
         } footer: {
@@ -142,33 +165,36 @@ struct VitalsSettingsPane: View {
         }
 
         Section {
-            Picker("Keep history for", selection: $prefs.vitalsHistoryDays) {
-                ForEach([1, 3, 7, 14, 30], id: \.self) { Text($0 == 1 ? "1 day" : "\($0) days").tag($0) }
-            }
             Toggle("Offer Restart before Quit", isOn: $prefs.vitalsRestartFirst)
+            .setting("Offer Restart before Quit")
             Toggle(isOn: $prefs.vitalsAllowForceQuit) {
                 Text("Allow Force Quit")
                 Text("Always asks a second time. Unsaved work in that app is lost.")
             }
+            .setting("Allow Force Quit")
             Toggle(isOn: .constant(true)) {
                 Text("Never offer to quit macOS processes")
                 Text("Always on. macOS's own processes are explained, never quit.")
             }
             .disabled(true)
-            HStack {
-                Button("Restore Recommended") { prefs.restoreVitalsDefaults() }
-                Spacer()
-                Button("Clear History…", role: .destructive) { confirmClear = true }
-            }
+            .setting("Never offer to quit macOS processes")
         } header: {
-            Text("History & privacy")
+            Text("Quitting apps")
         } footer: {
-            Footnote("History stays on this Mac. Vitals never sends app names or usage anywhere.")
+            Footnote("How long Vitals keeps its readings, and clearing them, is in Privacy & Data.")
         }
-        .confirmationDialog("Clear Vitals history?", isPresented: $confirmClear) {
-            Button("Clear History", role: .destructive) { VitalsMonitor.shared.clearHistory() }
+
+        Section {
+            HStack {
+                Spacer()
+                Button("Restore Recommended Settings for Vitals…") { confirmRestore = true }
+                .setting("Restore Recommended Settings for Vitals…")
+            }
+        }
+        .confirmationDialog("Restore Vitals' recommended settings?", isPresented: $confirmRestore) {
+            Button("Restore") { prefs.restoreVitalsDefaults() }
         } message: {
-            Text("Vitals forgets every app's usual size and starts learning again.")
+            Text("Every Vitals setting goes back to its recommended value. App rules and recorded readings are kept.")
         }
     }
 

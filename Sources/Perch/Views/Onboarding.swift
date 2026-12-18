@@ -24,6 +24,8 @@ final class Onboarding: ObservableObject {
     private static let doneKey = "onboardingDone"
 
     static var hasRun: Bool { UserDefaults.standard.bool(forKey: doneKey) }
+    /// Someone has arranged pages already: the tour mustn't replace them without asking.
+    static var hasCustomLayout: Bool { Preferences.shared.design.pages.count > 1 }
 
     func start(rerun: Bool = false) {
         isRerun = rerun
@@ -51,6 +53,8 @@ final class Onboarding: ObservableObject {
         // Skip a permission step that's already settled.
         if following == .accessibility, AXIsProcessTrusted() { self.step = .accessibility; advance(); return }
         if following == .calendar, EKEventStore.authorizationStatus(for: .event) != .notDetermined { self.step = .calendar; advance(); return }
+        // The Standard pack is picked to begin with: Continue is enough.
+        if following == .layout, picked == nil { pick(.standard) }
         withAnimation(.easeInOut(duration: 0.25)) { self.step = following }
         watchPermissions()
     }
@@ -61,54 +65,173 @@ final class Onboarding: ObservableObject {
         step = nil
         panel?.orderOut(nil)
         panel = nil
+        if editWhenDone {
+            editWhenDone = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.onEditIsland?() }
+        }
     }
 
     // MARK: layouts (P1-16)
 
-    enum Preset: String, CaseIterable, Identifiable {
-        case minimal, music, productive
+    /// A page the tour can put on the island. Each is the page as Perch designs it.
+    enum PageChoice: String, CaseIterable, Identifiable {
+        case media, shelf, today, screenTime, smartStack, calendar, mac, vitals, agents
         var id: String { rawValue }
-        var title: String { rawValue.capitalized }
-        var detail: String {
+        var title: String {
             switch self {
-            case .minimal: return "Just the notch, with music while it plays. Clock and calendar inside."
-            case .music: return "Song and controls beside the camera; Now Playing, Smart Stack, Shelf."
-            case .productive: return "Timers beside the camera; calendar, system and network, Shelf."
+            case .media: return "Music"
+            case .shelf: return "Shelf"
+            case .today: return "Today"
+            case .smartStack: return "Smart Stack"
+            case .calendar: return "Calendar"
+            case .mac: return "Your Mac"
+            case .vitals: return "Vitals"
+            case .screenTime: return "Screen Time"
+            case .agents: return "AI Agents"
             }
         }
         var symbol: String {
             switch self {
-            case .minimal: return "circle.dotted"
-            case .music: return "music.note"
-            case .productive: return "calendar.badge.clock"
+            case .media: return "music.note"
+            case .shelf: return "tray.full"
+            case .today: return "sun.max.fill"
+            case .smartStack: return "square.stack.fill"
+            case .calendar: return "calendar"
+            case .mac: return "laptopcomputer"
+            case .vitals: return "waveform.path.ecg"
+            case .screenTime: return "hourglass"
+            case .agents: return "sparkles"
             }
         }
-        var compact: CompactLayout {
+        func canvas(customs: [CustomWidget]) -> IslandCanvas {
             switch self {
-            case .minimal: return CompactLayout(leading: [.artwork], trailing: [.playPause], below: [])
-            case .music: return CompactLayout(leading: [.artwork, .title], trailing: [.previous, .playPause, .next], below: [])
-            case .productive: return CompactLayout(leading: [.liveActivity], trailing: [.battery], below: [])
-            }
-        }
-        var layout: IslandLayout {
-            switch self {
-            case .minimal: return IslandLayout(pages: [IslandPage(tiles: [.clock]), IslandPage(tiles: [.calendar])])
-            case .music: return IslandLayout(pages: [IslandPage(tiles: [.media]), IslandPage(tiles: [.smartStack]), IslandPage(tiles: [.shelf])])
-            case .productive: return IslandLayout(pages: [IslandPage(tiles: [.calendar, .clock]), IslandPage(tiles: [.system, .network]), IslandPage(tiles: [.shelf])])
+            // Music a little smaller than its natural size, under the camera: the Standard's.
+            case .media: return IslandCanvas(placements: [Placement(item: .tile(.media), x: 0, y: 112.41, scale: 0.8134)])
+            case .screenTime: return CanvasGeometry.screenTimePages([CanvasGeometry.page(from: [.rings], customs: customs)])[0]
+            case .agents: return CanvasGeometry.fullPage(.agents)
+            case .shelf: return CanvasGeometry.page(from: [.shelf], customs: customs)
+            case .today: return CanvasGeometry.fullPage(.today)
+            case .smartStack: return CanvasGeometry.page(from: [.smartStack, .rings], customs: customs)
+            case .calendar: return CanvasGeometry.page(from: [.calendar, .clock], customs: customs)
+            case .mac: return CanvasGeometry.fullPage(.mac)
+            case .vitals: return CanvasGeometry.fullPage(.vitals)
             }
         }
     }
 
-    /// Applies a starting layout; the Controls, Glance and lock/unlock layouts are kept.
-    func choose(_ preset: Preset) {
-        var design = CanvasGeometry.design(compact: preset.compact, layout: preset.layout, customs: prefs.customWidgets)
-        design.controls = prefs.design.controls
-        design.hover = prefs.design.hover
-        design.hoverMusic = prefs.design.hoverMusic
-        design.unlock = prefs.design.unlock
-        design.lock = prefs.design.lock
-        prefs.layout = preset.layout
-        prefs.design = design
+    /// The welcome packs: a whole island to start from (its pages in order, what rests
+    /// beside the camera, what a hover shows, music, lock and unlock, Controls) for one
+    /// kind of person. Standard is Perch as its makers use it; Your Own starts empty for
+    /// building by drag and drop. Any page can then be added or taken away.
+    enum Preset: String, CaseIterable, Identifiable {
+        case standard, creator, builder, focus, scratch
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .standard: return "Standard"
+            case .creator: return "Creator"
+            case .builder: return "Developer"
+            case .focus: return "Focus"
+            case .scratch: return "Your Own"
+            }
+        }
+        var detail: String {
+            switch self {
+            case .standard: return "Perch as we use it: music, the Shelf, Today, Screen Time, your Mac, Vitals and AI Agents."
+            case .creator: return "For music and making things: the song and its controls beside the camera, the Shelf for files, your day, and screen time as rings."
+            case .builder: return "For building with AI: your agents first and what they're doing beside the camera, then Vitals and your Mac, Today, the Shelf and music."
+            case .focus: return "For students and deep work: Today first, your screen time against a goal, and music. Nothing else."
+            case .scratch: return "Start empty and drag in only what you want. Edit Island opens when the tour ends."
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .standard: return "sparkles"
+            case .creator: return "music.note"
+            case .builder: return "chevron.left.forwardslash.chevron.right"
+            case .focus: return "graduationcap.fill"
+            case .scratch: return "square.dashed"
+            }
+        }
+        var pages: [PageChoice] {
+            switch self {
+            case .standard: return [.media, .shelf, .today, .screenTime, .mac, .vitals, .agents]
+            case .creator: return [.media, .shelf, .today, .screenTime, .calendar]
+            case .builder: return [.agents, .vitals, .mac, .today, .shelf, .media]
+            case .focus: return [.today, .screenTime, .media]
+            case .scratch: return []
+            }
+        }
+        /// How much the Screen Time page shows, and what sits beside the camera while agents work.
+        var screenTimeStyle: ScreenTimeStyle {
+            switch self { case .creator: return .rings; case .focus: return .detailed; default: return .summary }
+        }
+        var agentsWing: AgentWingStyle { self == .builder ? .words : .bird }
+
+        /// The whole island for this pack, with these pages (in the pack's order).
+        func design(pages chosen: [PageChoice], customs: [CustomWidget]) -> IslandDesign {
+            var d = IslandDesign(resting: CanvasGeometry.defaultResting(),
+                                 pages: chosen.map { $0.canvas(customs: customs) },
+                                 controls: CanvasGeometry.defaultControls(),
+                                 hover: CanvasGeometry.defaultHover())
+            d.hoverMusic = CanvasGeometry.defaultHoverMusic()
+            d.lock = CanvasGeometry.defaultLock()
+            d.unlock = CanvasGeometry.defaultUnlock()
+            switch self {
+            case .creator:
+                d.resting = CanvasGeometry.resting(from: CompactLayout(leading: [.artwork, .title], trailing: [.previous, .playPause, .next], below: []),
+                                                   customs: customs)
+            case .scratch:
+                // Nothing beside the camera and nothing on hover: one empty page to build on.
+                d.resting = IslandCanvas(placements: [])
+                d.hover = IslandCanvas(placements: [])
+                if d.pages.isEmpty { d.pages = [IslandCanvas(placements: [])] }
+            default:
+                break
+            }
+            return d
+        }
+
+        func design(customs: [CustomWidget]) -> IslandDesign { design(pages: pages, customs: customs) }
+    }
+
+    /// The style and pages picked on the layout step. Nothing changes until it's confirmed.
+    @Published var picked: Preset?
+    @Published var pickedPages: [PageChoice] = []
+
+    func pick(_ preset: Preset) {
+        picked = preset
+        pickedPages = preset.pages
+    }
+
+    func toggle(_ page: PageChoice) {
+        if let i = pickedPages.firstIndex(of: page) { pickedPages.remove(at: i) }
+        // In the style's order when it has one, else after the rest.
+        else { pickedPages.append(page); let order = (picked?.pages ?? []) + PageChoice.allCases
+               pickedPages.sort { order.firstIndex(of: $0)! < order.firstIndex(of: $1)! } }
+    }
+
+    /// Opens Edit Island; set by the app, used after "Your Own".
+    var onEditIsland: (() -> Void)?
+    private var editWhenDone = false
+
+    /// Applies the picked pack: the whole island, its pages, and its Screen Time and agents
+    /// styles. The layout before is saved, so a wrong pick can be undone (Settings › Layout).
+    func applyPicked() {
+        guard let preset = picked, preset == .scratch || !pickedPages.isEmpty else { return }
+        if let data = try? JSONEncoder().encode(prefs.design) {
+            UserDefaults.standard.set(data, forKey: "designBeforeTour")
+        }
+        prefs.design = preset.design(pages: pickedPages, customs: prefs.customWidgets)
+        UserDefaults.standard.set(preset.screenTimeStyle.rawValue, forKey: ScreenTimeStyle.key)
+        prefs.agentsWing = preset.agentsWing
+        for page in pickedPages {
+            if page == .vitals { prefs.setOn(.vitals, true) }
+            if page == .mac { prefs.setOn(.mac, true) }
+            if page == .today { prefs.setOn(.today, true) }
+            if page == .agents { prefs.setOn(.agents, true) }
+        }
+        editWhenDone = preset == .scratch
         advance()
     }
 
@@ -146,7 +269,7 @@ final class Onboarding: ObservableObject {
 
     private func show() {
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else { return }
-        let size = NSSize(width: 400, height: 250)
+        let size = NSSize(width: 400, height: 400)
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - 330 - size.height,
                            width: size.width, height: size.height)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -197,7 +320,7 @@ struct OnboardingCard: View {
         switch step {
         case .hover:
             instruction("cursorarrow.motionlines", "Rest the pointer on the notch",
-                        "The island swells into a Glance: what's playing, the date, volume and time.")
+                        "The island swells to show the date and the time, and the song while music plays.")
         case .open:
             instruction("cursorarrow.click", "Now click it",
                         "Or pull down on it with two fingers. The island opens into pages.")
@@ -209,26 +332,57 @@ struct OnboardingCard: View {
                         "That's Controls: brightness, volume and keyboard light. Or press ⌃⌥C anywhere.")
         case .layout:
             VStack(alignment: .leading, spacing: 10) {
-                Text("Pick a starting layout").font(.headline)
-                HStack(spacing: 8) {
+                Text("Pick a welcome pack").font(.headline)
+                HStack(spacing: 6) {
                     ForEach(Onboarding.Preset.allCases) { preset in
-                        Button { tour.choose(preset) } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: preset.symbol).font(.system(size: 18))
-                                Text(preset.title).font(.subheadline.weight(.semibold))
+                        let on = tour.picked == preset
+                        Button { withAnimation(.easeOut(duration: 0.15)) { tour.pick(preset) } } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: preset.symbol).font(.system(size: 16))
+                                Text(preset.title).font(.caption.weight(.semibold))
                             }
-                            .frame(maxWidth: .infinity, minHeight: 64)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .background(RoundedRectangle(cornerRadius: 11).fill(on ? Color.accentColor.opacity(0.35) : .white.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(on ? Color.accentColor : .clear, lineWidth: 1.2))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(preset.detail)
                     }
                 }
-                Text("Change anything later with Edit Island in the menu bar icon.")
-                    .font(.caption).foregroundStyle(.white.opacity(0.6))
-                if tour.isRerun {
-                    Button("Keep My Current Layout") { tour.advance() }.buttonStyle(.plain).font(.caption).foregroundStyle(.blue)
+                if let preset = tour.picked {
+                    Text(preset.detail).font(.caption).foregroundStyle(.white.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("PAGES · CLICK TO ADD OR REMOVE").font(.system(size: 9, weight: .bold)).tracking(0.5)
+                        .foregroundStyle(.white.opacity(0.45))
+                    FlowChips(items: Onboarding.PageChoice.allCases) { page in
+                        let on = tour.pickedPages.contains(page)
+                        Button { withAnimation(.easeOut(duration: 0.15)) { tour.toggle(page) } } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: on ? "checkmark" : page.symbol).font(.system(size: 9, weight: .bold))
+                                Text(page.title).font(.caption.weight(.semibold))
+                            }
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .background(Capsule().fill(on ? Color.white.opacity(0.18) : .clear))
+                            .overlay(Capsule().strokeBorder(.white.opacity(on ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                            .foregroundStyle(.white.opacity(on ? 1 : 0.6))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                HStack {
+                    if tour.isRerun || Onboarding.hasCustomLayout {
+                        Button("Keep My Current Layout") { tour.advance() }
+                            .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(.blue)
+                    }
+                    Spacer()
+                    Button(tour.picked == .scratch ? "Start Empty" : "Use This Pack") { tour.applyPicked() }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .disabled(tour.picked == nil || (tour.picked != .scratch && tour.pickedPages.isEmpty))
+                }
+                Text("Change anything later with Edit Island in the menu bar icon.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
         case .accessibility:
             permission(symbol: "keyboard", title: "Let \(Brand.name) handle the volume and brightness keys",
@@ -237,7 +391,7 @@ struct OnboardingCard: View {
                        hint: "Switch on \(Brand.name) in the list. This card notices the moment you do.")
         case .calendar:
             permission(symbol: "calendar", title: "Show your next event?",
-                       why: "The calendar widget and the Glance can show what's next. Events stay on your Mac.",
+                       why: "Today and the calendar widget can show what's next, with Join for calls. Events stay on your Mac.",
                        granted: tour.calendarStatus == .fullAccess, action: ("Allow Calendar", tour.allowCalendar), hint: nil)
         case .done:
             VStack(alignment: .leading, spacing: 10) {
@@ -282,5 +436,40 @@ struct OnboardingCard: View {
                 else { Text("Allowed").foregroundStyle(.green).font(.subheadline.weight(.semibold)) }
             }
         }
+    }
+}
+
+/// Chips that wrap onto as many lines as they need.
+struct FlowChips<Item: Hashable, Chip: View>: View {
+    let items: [Item]
+    @ViewBuilder let chip: (Item) -> Chip
+
+    var body: some View {
+        FlowLayout(spacing: 6) { ForEach(items, id: \.self) { chip($0) } }
+    }
+}
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        rows(proposal.width ?? 360, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (i, p) in rows(bounds.width, subviews).points.enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
+        }
+    }
+
+    private func rows(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > width { x = 0; y += rowH + spacing; rowH = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += s.width + spacing; rowH = max(rowH, s.height); maxX = max(maxX, x - spacing)
+        }
+        return (points, CGSize(width: maxX, height: y + rowH))
     }
 }

@@ -120,7 +120,8 @@ struct CircularComplication: View {
 
 // MARK: - Tiles
 
-/// The Activity widget, for your Mac: screen time, the day, the battery.
+/// Screen Time: the goal ring and today's apps at the standard size; the full Screen Time
+/// page (by hour, by app, the week) when it has the room.
 struct RingsTile: View {
     @EnvironmentObject var usage: UsageStore
     @EnvironmentObject var power: PowerModel
@@ -128,33 +129,65 @@ struct RingsTile: View {
     @Environment(\.tileSize) private var tileSize
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { _ in
-            let v = RingValues.now(usage: usage, power: power, goalHours: prefs.screenTimeGoal)
+        if let s = tileSize, s.width >= 400, s.height >= 180 {
+            ScreenTimePage()
+        } else {
+            compact
+        }
+    }
+
+    /// The standard-size tile: the goal ring, today's total against your usual, and the
+    /// apps that took it.
+    @AppStorage(ScreenTimeStyle.key) private var style: ScreenTimeStyle = .summary
+
+    private var compact: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+            let s = ScreenTimeStats.make(usage.appUsage, now: ctx.date)
+            let goal = prefs.screenTimeGoal * 3600
             let small = tileSize.map { TileFit($0) == .small } ?? false
-            let ring = min(max((tileSize?.height ?? 132) - 36, 60), 150)
+            let ring = min(max((tileSize?.height ?? 132) - 44, 56), 120)
             HStack(spacing: 14) {
-                ActivityRings(values: [v.screen, v.day, v.battery],
-                              colors: [WatchColors.move, WatchColors.exercise, WatchColors.stand])
-                    .frame(width: ring, height: ring)
-                if !small { VStack(alignment: .leading, spacing: 6) {
-                    stat("SCREEN", "\(Self.hm(v.screen * prefs.screenTimeGoal * 3600))", "/\(Int(prefs.screenTimeGoal))h", WatchColors.move)
-                    stat("DAY", "\(Int(v.day * 100))", "%", WatchColors.exercise)
-                    stat("BATTERY", power.hasBattery ? "\(power.percentage)" : "AC", power.hasBattery ? "%" : "", WatchColors.stand)
+                if style == .rings {
+                    let v = RingValues.now(usage: usage, power: power, goalHours: prefs.screenTimeGoal)
+                    ActivityRings(values: [v.screen, v.day, v.battery],
+                                  colors: [WatchColors.move, WatchColors.exercise, WatchColors.stand])
+                        .frame(width: ring, height: ring)
+                } else {
+                    GoalRing(value: s.today / goal, over: s.today > goal, caption: "of \(Int(prefs.screenTimeGoal)) h")
+                        .frame(width: ring, height: ring)
+                }
+                if !small { VStack(alignment: .leading, spacing: 4) {
+                    Text("SCREEN TIME").font(.system(size: 8, weight: .bold)).tracking(0.5)
+                        .foregroundStyle(s.today > goal ? PKTint.orange : PKTint.blue)
+                    Text(ScreenTimeStats.short(s.today)).font(.system(size: 20, weight: .semibold)).monospacedDigit()
+                    if let usual = s.usualByNow, s.today >= 60 {
+                        let d = s.today - usual
+                        Text(abs(d) < 600 ? "About usual" : "\(ScreenTimeStats.short(abs(d))) \(d > 0 ? "more" : "less") than usual")
+                            .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(s.apps.prefix(3)) { app in
+                            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
+                                HStack(spacing: 2) {
+                                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 14, height: 14)
+                                    Text(ScreenTimeStats.short(app.seconds)).font(.system(size: 9, weight: .semibold)).monospacedDigit()
+                                        .foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
+                                }
+                                .help(usage.appNames[app.id].map(UsageStore.cleanName) ?? url.deletingPathExtension().lastPathComponent)
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
                 } }
             }
-            // Centred in the tile, so the rings page doesn't end in an empty strip.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func stat(_ title: String, _ value: String, _ unit: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 8, weight: .bold)).tracking(0.5).foregroundStyle(color)
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(value).font(.system(size: 16, weight: .semibold)).monospacedDigit().foregroundStyle(color)
-                Text(unit).font(.system(size: 10, weight: .semibold)).foregroundStyle(color.opacity(0.8))
-            }
-        }
+    /// "1 h 25 min", "40 min".
+    static func words(_ seconds: Double) -> String {
+        let m = Int(seconds / 60)
+        return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
     }
 
     static func hm(_ seconds: Double) -> String {
@@ -222,7 +255,7 @@ struct SmartStackTile: View {
                 }
                 card(current)
                     .padding(10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                     .background(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(Color(nsColor: .windowBackgroundColor).opacity(0.55))
@@ -235,6 +268,7 @@ struct SmartStackTile: View {
                                             removal: .move(edge: .top).combined(with: .opacity)))
             }
             .padding(.bottom, 8)
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 4)
@@ -272,8 +306,8 @@ struct SmartStackTile: View {
                 HStack(spacing: 8) {
                     TrackArtwork(size: 40, radius: 8)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(media.now.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text(media.now.artist).font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
+                        Text(media.shownTitle).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(media.shownArtist).font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.6)).lineLimit(1)
                     }
                 }
                 .opensPlayer(media)
@@ -289,10 +323,20 @@ struct SmartStackTile: View {
         case .event:
             if let e = calendar.events.first {
                 VStack(alignment: .leading, spacing: 4) {
-                    header("calendar", "UP NEXT", IslandColors.red)
+                    header("calendar", e.isNow ? "NOW" : "UP NEXT · \(PageFormat.until(e.start).uppercased())", IslandColors.red)
                     Text(e.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
-                    Text(e.start, style: .relative).font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(hex: e.colorHex))
+                    HStack(spacing: 8) {
+                        Text("\(e.start.formatted(date: .omitted, time: .shortened))\(e.location.map { " · \($0)" } ?? "")")
+                            .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color(hex: e.colorHex)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let url = e.joinURL {
+                            Button { NSWorkspace.shared.open(url) } label: {
+                                Label("Join", systemImage: "video.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                    .padding(.horizontal, 9).frame(height: 20).background(Capsule().fill(Color.green.gradient))
+                            }
+                            .buttonStyle(ScaleButtonStyle())
+                        }
+                    }
                 }
             }
         case .suggestion:

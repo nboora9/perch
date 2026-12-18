@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLookThumbnailing
 
 /// The open island: the current page's items wherever they were placed, plus page dots.
 struct ExpandedView: View {
@@ -41,7 +42,7 @@ struct ExpandedView: View {
     private var footer: some View {
         ZStack {
             // Page dots centred, as on iPhone and in Control Center.
-            let count = prefs.design.pages.count
+            let count = prefs.shownPages.count
             if count > 1 {
                 HStack(spacing: 0) {
                     ForEach(0..<count, id: \.self) { index in
@@ -100,10 +101,77 @@ struct MediaWidget: View {
     @EnvironmentObject var media: MediaController
     @EnvironmentObject var prefs: Preferences
     @State private var scrubbing: Double?
+    @State private var showRecent = false
+    @ObservedObject private var devices = DeviceBatteries.shared
     @Environment(\.tileSize) private var tileSize
     private var fit: TileFit { tileSize.map(TileFit.init) ?? .medium }
 
     var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if showRecent { recentList } else { main }
+            if fit != .small, !media.recent.isEmpty {
+                Button { withAnimation(.islandFast) { showRecent.toggle() } } label: {
+                    Image(systemName: showRecent ? "xmark" : "clock.arrow.circlepath")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.primary.opacity(showRecent ? 0.8 : 0.45))
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Color.primary.opacity(showRecent ? 0.14 : 0)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .help(showRecent ? "Back to Now Playing" : "Recently played")
+                .accessibilityLabel(showRecent ? "Back to Now Playing" : "Recently played")
+            }
+        }
+        .onDisappear { showRecent = false }
+    }
+
+    /// The last few things played, newest first; click one to play it again.
+    private var recentList: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            PageLabel("Recently played")
+            ForEach(media.recent.prefix(fit == .large ? 5 : 3), id: \.self) { item in
+                Button { media.play(item) } label: {
+                    HStack(spacing: 8) {
+                        appIcon(item.bundleID).frame(width: 20, height: 20)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                            Text([item.artist, item.app, PageFormat.ago(item.ended)].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.system(size: 9, weight: .medium)).foregroundStyle(.primary.opacity(0.5)).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.bundleID == "com.apple.Music" ? "Play it again" : "Open \(item.app)")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 2)
+        .frame(width: tileSize?.width ?? 271, height: tileSize?.height ?? 130, alignment: .topLeading)
+    }
+
+    private func appIcon(_ bundleID: String) -> some View {
+        Group {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().interpolation(.high)
+            } else {
+                PageIcon(symbol: "music.note", tint: PKTint.red, size: 20)
+            }
+        }
+    }
+
+    /// Headphones with a battery Perch can read (AirPods, Beats), for the line under the artist.
+    private var headphones: KnownDevice? {
+        devices.devices.first { d in
+            let n = d.name.lowercased()
+            return n.contains("airpods") || n.contains("beats") || d.symbol.contains("airpods") || d.symbol.contains("headphones")
+        }
+    }
+
+    @ViewBuilder
+    private var main: some View {
         if media.hasTrack && fit == .small {
             // Small: the cover, with play/pause under it.
             VStack(spacing: 8) {
@@ -134,12 +202,21 @@ struct MediaWidget: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         VStack(alignment: .leading, spacing: 2) {
-                            MarqueeText(text: media.now.title, font: .system(size: 13, weight: .semibold))
+                            MarqueeText(text: media.shownTitle, font: .system(size: 13, weight: .semibold))
                                 .frame(height: 16)
-                            Text(media.now.artist.isEmpty ? media.now.app : media.now.artist)
+                            Text(media.shownArtist.isEmpty ? media.now.app : media.shownArtist)
                                 .islandLabel(.medium, size: 11)
                                 .foregroundStyle(.primary.opacity(0.6))
                                 .lineLimit(1)
+                            if let h = headphones {
+                                let low = h.batteries.map(\.percent).min() ?? 100
+                                Label("\(h.name) · \(h.batteries.count > 1 ? h.batteries.map { "\($0.label) \($0.percent)%" }.joined(separator: " ") : "\(low)%")",
+                                      systemImage: h.symbol)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(low <= 20 ? PKTint.red : .primary.opacity(0.5))
+                                    .lineLimit(1)
+                                    .padding(.top, 1)
+                            }
                         }
                         .opensPlayer(media)
                         if prefs.showVisualizer {
@@ -167,13 +244,12 @@ struct MediaWidget: View {
             .frame(maxWidth: tileSize == nil ? 271 : .infinity)
             .frame(width: tileSize == nil ? 271 : nil)
         } else {
-            VStack(spacing: 6) {
-                Image(systemName: "music.note.list")
-                    .font(.system(size: 20, weight: .light))
-                    .foregroundStyle(.primary.opacity(0.35))
-                Text("Nothing playing")
-                    .islandLabel(.medium, size: 11)
-                    .foregroundStyle(.primary.opacity(0.4))
+            Group {
+                if let last = media.lastPlayed { LastPlayedView(last: last, compact: fit == .small) }
+                else {
+                    PageEmpty(symbol: "music.note.list", title: "Nothing playing",
+                              detail: fit == .small ? nil : "Play something in Music, Spotify or a browser")
+                }
             }
             .frame(width: tileSize?.width ?? 271, height: tileSize?.height ?? 130)
         }
@@ -236,6 +312,60 @@ struct MediaWidget: View {
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityLabel(SpokenName.of(symbol))
+    }
+}
+
+/// What the Media page shows when nothing is playing: the last thing that played, and a
+/// way to pick it up again, so the page is never just empty.
+private struct LastPlayedView: View {
+    let last: MediaController.LastPlayed
+    let compact: Bool
+    @EnvironmentObject var media: MediaController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : 9) {
+            HStack(spacing: 10) {
+                cover.frame(width: compact ? 40 : 54, height: compact ? 40 : 54)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Last played · \(PageFormat.ago(last.ended))".uppercased())
+                        .font(.system(size: 8.5, weight: .bold)).tracking(0.3).foregroundStyle(.primary.opacity(0.45)).lineLimit(1)
+                    Text(last.title).font(.system(size: 12.5, weight: .bold)).lineLimit(1)
+                    Text([last.artist, last.app].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            if !compact {
+                HStack(spacing: 8) {
+                    PagePill(title: canPlay ? "Resume" : "Open \(last.app)", symbol: canPlay ? "play.fill" : nil,
+                             tint: Color.primary.opacity(0.9), text: Color(white: 0.08), height: 24) {
+                        canPlay ? media.resumeLast() : media.openLastApp()
+                    }
+                    if canPlay {
+                        PagePill(title: "Open \(last.app)", height: 24) { media.openLastApp() }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var canPlay: Bool { ["com.apple.Music", "com.spotify.client"].contains(last.bundleID) }
+
+    @ViewBuilder
+    private var cover: some View {
+        if let art = media.lastArtwork {
+            Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .opacity(0.85)
+        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: last.bundleID) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().interpolation(.high)
+        } else {
+            PageIcon(symbol: "music.note", tint: PKTint.red, size: 40)
+        }
     }
 }
 
@@ -307,9 +437,10 @@ struct CalendarWidget: View {
         // content toward the shared divider) so the duo view balances left/right.
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Up next")
+                Text(headline)
                     .islandLabel(.semibold, size: 10)
-                    .foregroundStyle(.primary.opacity(0.4))
+                    .foregroundStyle(soon ? Color.orange : .primary.opacity(0.45))
+                    .lineLimit(1)
                 if !calendar.accessGranted {
                     Text("Grant calendar access in System Settings › Privacy & Security › Calendars.")
                         .islandLabel(.medium, size: 10)
@@ -320,7 +451,7 @@ struct CalendarWidget: View {
                         .islandLabel(.medium, size: 11)
                         .foregroundStyle(.primary.opacity(0.4))
                 } else {
-                    ForEach(calendar.events.prefix(4)) { event in
+                    ForEach(calendar.events.prefix(3)) { event in
                         HStack(alignment: .top, spacing: 6) {
                             RoundedRectangle(cornerRadius: 1.5)
                                 .fill(Color(hex: event.colorHex))
@@ -337,6 +468,18 @@ struct CalendarWidget: View {
                             }
                         }
                     }
+                    if let e = calendar.events.first(where: { $0.joinURL != nil && $0.start.timeIntervalSinceNow < 15 * 60 && $0.end > Date() }),
+                       let url = e.joinURL {
+                        Button { NSWorkspace.shared.open(url) } label: {
+                            Label("Join", systemImage: "video.fill")
+                                .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 10).frame(height: 20)
+                                .background(Capsule().fill(Color.green.gradient))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(ScaleButtonStyle())
+                        .help("Join \(e.title)")
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -345,6 +488,19 @@ struct CalendarWidget: View {
                 .frame(width: 128)
         }
         .frame(height: 132)
+    }
+
+    /// Counts down to the next event when it's today, the way the Lock Screen does.
+    private var headline: String {
+        guard let next = calendar.events.first(where: { !$0.isAllDay && $0.end > Date() }) else { return "Up next" }
+        if next.isNow { return "Now · ends \(PageFormat.until(next.end))" }
+        guard Calendar.current.isDateInToday(next.start) else { return "Up next" }
+        return "Next \(PageFormat.until(next.start))"
+    }
+
+    private var soon: Bool {
+        guard let next = calendar.events.first(where: { !$0.isAllDay && $0.end > Date() }) else { return false }
+        return next.isNow || next.start.timeIntervalSinceNow < 15 * 60
     }
 
     private func subtitle(for event: CalendarService.Item) -> String {
@@ -458,7 +614,7 @@ struct ShelfWidget: View {
             if showingClips && prefs.clipboardHistory {
                 clips
             } else if shelf.items.isEmpty {
-                empty("tray.and.arrow.down", "Drop files or screenshots on the notch to park them here")
+                ShelfSuggestions(fallback: empty("tray.and.arrow.down", "Drop files or screenshots on the notch to park them here"))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
@@ -518,6 +674,98 @@ struct ShelfWidget: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The empty Shelf offers what you just made: the newest screenshot, download and copied
+/// link from the last half hour, each one click from being parked.
+private struct ShelfSuggestions<Fallback: View>: View {
+    let fallback: Fallback
+    @ObservedObject private var recent = RecentFiles.shared
+    @EnvironmentObject var shelf: ShelfStore
+
+    var body: some View {
+        Group {
+            if recent.suggestions.isEmpty {
+                fallback
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    PageLabel("Just made on this Mac · drop anything on the notch to park it")
+                        .padding(.top, 2)
+                    ForEach(recent.suggestions.prefix(3)) { s in row(s) }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .onAppear { recent.attach() }
+        .onDisappear { recent.detach() }
+    }
+
+    private func row(_ s: RecentFiles.Suggestion) -> some View {
+        HStack(spacing: 8) {
+            icon(s).frame(width: 22, height: 22).clipped()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(s.name).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(detail(s)).font(.system(size: 9, weight: .medium)).foregroundStyle(.primary.opacity(0.5)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PagePill(title: "Park", symbol: "plus", height: 20) {
+                withAnimation(.islandFast) { RecentFiles.park(s, on: shelf) }
+            }
+            .help(s.kind == .link ? "Keep this link on the Shelf" : "Keep it on the Shelf; the file stays where it is")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { NSWorkspace.shared.open(s.url) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Park") { RecentFiles.park(s, on: shelf) }
+    }
+
+    @ViewBuilder
+    private func icon(_ s: RecentFiles.Suggestion) -> some View {
+        switch s.kind {
+        case .link: PageIcon(symbol: "link", tint: PKTint.blue, size: 22)
+        default: FileThumbnail(url: s.url)
+        }
+    }
+
+    private func detail(_ s: RecentFiles.Suggestion) -> String {
+        let when = PageFormat.ago(s.date)
+        switch s.kind {
+        case .link: return "Copied · \(when)"
+        case .screenshot, .download:
+            let folder = FileManager.default.displayName(atPath: s.url.deletingLastPathComponent().path)
+            var parts = [folder, when]
+            if s.kind == .download, let size = try? s.url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                parts.append(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+            }
+            return parts.joined(separator: " · ")
+        }
+    }
+}
+
+/// A file's Quick Look thumbnail (a screenshot shows as itself), its icon until that's ready.
+private struct FileThumbnail: View {
+    let url: URL
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
+            } else {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().interpolation(.high)
+            }
+        }
+        .task(id: url) {
+            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 40, height: 40),
+                                                       scale: NSScreen.main?.backingScaleFactor ?? 2, representationTypes: .thumbnail)
+            if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) {
+                image = rep.nsImage
+            }
+        }
     }
 }
 

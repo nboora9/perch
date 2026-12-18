@@ -1,13 +1,8 @@
 import SwiftUI
 import AppKit
 
-private enum VTint {
-    static let green = Color(red: 0.30, green: 0.85, blue: 0.39)
-    static let orange = Color(red: 1.0, green: 0.62, blue: 0.20)
-    static let red = Color(red: 1.0, green: 0.27, blue: 0.23)
-    static let blue = Color(red: 0.24, green: 0.56, blue: 1.0)
-    static let purple = Color(red: 0.75, green: 0.35, blue: 0.95)
-}
+/// Vitals' colours are the Page Kit's.
+private typealias VTint = PKTint
 
 /// The Vitals page: what's eating memory, battery or CPU, ranked for the power source
 /// you're on, and for each app its day, what closes with it, and a safe way out.
@@ -17,9 +12,11 @@ struct VitalsTile: View {
     @ObservedObject private var m = VitalsMonitor.shared
     @EnvironmentObject var prefs: Preferences
     @State private var lens: VitalsLens?
+    /// The tab last picked here, for Opens on: Last used.
+    @AppStorage("vitalsLastLens") private var lastLens: VitalsLens?
     @State private var selected: String?
 
-    private var activeLens: VitalsLens { lens ?? prefs.vitalsOpensOn.lens(onBattery: m.context.onBattery) }
+    private var activeLens: VitalsLens { lens ?? prefs.vitalsOpensOn.lens(onBattery: m.context.onBattery, last: lastLens) }
 
     var body: some View {
         Group {
@@ -79,7 +76,7 @@ struct VitalsTile: View {
             Spacer(minLength: 6)
             HStack(spacing: 2) {
                 ForEach(VitalsLens.allCases) { l in
-                    Button { lens = l } label: {
+                    Button { lens = l; lastLens = l } label: {
                         Text(l.title).font(.system(size: 10, weight: l == activeLens ? .bold : .semibold))
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Capsule().fill(l == activeLens ? Color.primary.opacity(0.18) : .clear))

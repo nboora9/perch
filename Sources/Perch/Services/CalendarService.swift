@@ -14,8 +14,12 @@ final class CalendarService: ObservableObject {
         let isAllDay: Bool
         let colorHex: String
         let location: String?
+        /// A Zoom, Meet, Teams or Webex link found in the event, for a one-click Join.
+        var meetingURL: URL? = nil
 
         var isNow: Bool { Date() >= start && Date() <= end }
+        /// The link to offer as Join: only while the Meetings feature is on.
+        var joinURL: URL? { Preferences.shared.isOn(.meetings) ? meetingURL : nil }
     }
 
     @Published private(set) var events: [Item] = []
@@ -81,8 +85,23 @@ final class CalendarService: ObservableObject {
             end: event.endDate,
             isAllDay: event.isAllDay,
             colorHex: hex(from: event.calendar?.cgColor),
-            location: location
+            location: location,
+            meetingURL: meetingLink(in: [event.url?.absoluteString, event.location, event.notes].compactMap { $0 })
         )
+    }
+
+    /// The first video-call link in these texts.
+    static func meetingLink(in texts: [String]) -> URL? {
+        let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "facetime.apple.com", "whereby.com"]
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
+        for text in texts {
+            for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                if let url = match.url, let host = url.host?.lowercased(), hosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+                    return url
+                }
+            }
+        }
+        return nil
     }
 
     private static func busyDays(in store: EKEventStore, calendar: Calendar, reference: Date) -> Set<Int> {

@@ -1,7 +1,8 @@
 import SwiftUI
 import Charts
 
-/// Perch Settings, laid out like System Settings: a sidebar of panes, each a grouped form.
+/// Perch Settings, laid out like System Settings: a grouped sidebar of panes, each a grouped form.
+/// Every setting has exactly one home; where another pane needs it, that pane links here instead.
 struct SettingsView: View {
     @EnvironmentObject var prefs: Preferences
     @EnvironmentObject var time: TimeService
@@ -16,10 +17,12 @@ struct SettingsView: View {
     @ObservedObject private var reports = ReportService.shared
     @State private var phoneShortcutStatus: String?
 
-    /// Opens on this pane instead of the default.
+    /// Opens on this pane instead of the last one used.
     var initialPane: Pane? = nil
     /// Opens with this already typed in the search field (used to check search on screen).
     var initialQuery: String = ""
+    /// Opens scrolled to this setting, lit up as if search had jumped there.
+    var initialAnchor: String? = nil
     var onRequestAccessibility: () -> Void = {}
     var onRestartKeyTap: () -> Void = {}
     var onPreview: () -> Void = {}
@@ -32,82 +35,150 @@ struct SettingsView: View {
     var onEditMoment: (Moment) -> Void = { _ in }
     var onPlayMoment: (Moment) -> Void = { _ in }
 
+    /// The sidebar's four groups, in the order people need them.
+    enum PaneGroup: String, CaseIterable {
+        case essentials, island, features, you
+        var title: String? {
+            switch self {
+            case .essentials: return nil
+            case .island: return "Island"
+            case .features: return "Features"
+            case .you: return "You"
+            }
+        }
+        var panes: [Pane] { Pane.allCases.filter { $0.group == self } }
+    }
+
     enum Pane: String, CaseIterable, Identifiable {
-        case general, appearance, island, live, hover, moments, shelf, gestures, voice, insights, vitals, clock, media, alerts, feedback
+        case general, features, appearance, motion
+        case layout, pointer, alerts
+        case live, media, shelf, vitals, agents, voice, phone
+        case insights, privacy, about
         var id: String { rawValue }
+
+        var group: PaneGroup {
+            switch self {
+            case .general, .features, .appearance, .motion: return .essentials
+            case .layout, .pointer, .alerts: return .island
+            case .live, .media, .shelf, .vitals, .agents, .voice, .phone: return .features
+            case .insights, .privacy, .about: return .you
+            }
+        }
         var title: String {
             switch self {
             case .general: return "General"
+            case .features: return "Features"
             case .appearance: return "Appearance"
-            case .island: return "Island & Widgets"
-            case .hover: return "Hover"
-            case .shelf: return "Shelf & Drops"
-            case .moments: return "Lock & Unlock"
+            case .motion: return "Motion"
+            case .layout: return "Layout"
+            case .pointer: return "Pointer & Gestures"
+            case .alerts: return "Alerts & Quiet"
             case .live: return "Live Activities"
-            case .gestures: return "Gestures"
-            case .voice: return "Voice & Claude"
-            case .insights: return "Insights"
+            case .media: return "Media"
+            case .shelf: return "Shelf & Clipboard"
             case .vitals: return "Vitals"
-            case .clock: return "Clock"
-            case .media: return "Media & HUDs"
-            case .alerts: return "Alerts"
-            case .feedback: return "Feedback"
+            case .agents: return "AI Agents"
+            case .voice: return "Voice & Claude"
+            case .phone: return "iPhone & Health"
+            case .insights: return "Insights"
+            case .privacy: return "Privacy & Data"
+            case .about: return "About & Help"
+            }
+        }
+        /// One sentence under the pane's name: what lives here.
+        var subtitle: String {
+            switch self {
+            case .general: return "Startup, keyboard shortcuts and updates."
+            case .features: return "Switch \(Brand.name)'s tools on or off, and choose which may interrupt you."
+            case .appearance: return "The island's material, skin, colours and clock face."
+            case .motion: return "How the island moves: hover, unlock, lock and page changes."
+            case .layout: return "What sits on the island, page by page, and how long it stays open."
+            case .pointer: return "When the island opens under the pointer, and what your trackpad does there."
+            case .alerts: return "What may interrupt you on the island, and when \(Brand.name) steps aside."
+            case .live: return "Timers, recordings and downloads beside the camera while they run."
+            case .media: return "Now Playing, the visualizer, and the volume and brightness HUDs."
+            case .shelf: return "Drop files on the notch to keep them close, and recent copies."
+            case .vitals: return "Which apps cost memory, battery and CPU, and when to tell you."
+            case .agents: return "Know when Claude Code or Codex is done or needs you."
+            case .voice: return "Talk to \(Brand.name), and let Claude handle what it doesn't understand."
+            case .phone: return "Your iPhone's battery and Health rings on the island."
+            case .insights: return "How you use your Mac, and the patterns \(Brand.name) has learned."
+            case .privacy: return "Everything \(Brand.name) keeps stays on this Mac. Here is all of it."
+            case .about: return "Version, diagnostics, feedback and quitting."
             }
         }
         var symbol: String {
             switch self {
             case .general: return "gearshape.fill"
+            case .features: return "star.square.on.square.fill"
             case .appearance: return "paintbrush.fill"
-            case .island: return "square.grid.2x2.fill"
-            case .hover: return "cursorarrow.motionlines"
-            case .shelf: return "tray.full.fill"
-            case .moments: return "lock.fill"
-            case .live: return "dot.radiowaves.left.and.right"
-            case .gestures: return "hand.draw.fill"
-            case .voice: return "mic.fill"
-            case .insights: return "chart.bar.xaxis"
-            case .vitals: return "waveform.path.ecg"
-            case .clock: return "clock.fill"
-            case .media: return "play.rectangle.fill"
+            case .motion: return "sparkles"
+            case .layout: return "square.grid.2x2.fill"
+            case .pointer: return "hand.point.up.left.fill"
             case .alerts: return "bell.badge.fill"
-            case .feedback: return "waveform.circle.fill"
+            case .live: return "dot.radiowaves.left.and.right"
+            case .media: return "play.rectangle.fill"
+            case .shelf: return "tray.full.fill"
+            case .vitals: return "waveform.path.ecg"
+            case .agents: return "wand.and.stars"
+            case .voice: return "mic.fill"
+            case .phone: return "iphone"
+            case .insights: return "chart.bar.xaxis"
+            case .privacy: return "hand.raised.fill"
+            case .about: return "questionmark.circle.fill"
             }
         }
-        /// The coloured rounded-square icons System Settings uses.
+        /// The coloured rounded-square icons System Settings uses; no two panes share one.
         var tint: Color {
             switch self {
-            case .general: return .gray
-            case .appearance: return .indigo
-            case .island: return .blue
-            case .hover: return .cyan
-            case .shelf: return .brown
-            case .moments: return .green
-            case .live: return .orange
-            case .gestures: return .orange
-            case .voice: return .purple
-            case .insights: return .teal
-            case .vitals: return .green
-            case .clock: return .black
-            case .media: return .pink
-            case .alerts: return .red
-            case .feedback: return .indigo
+            case .general: return Color(hex: "8E8E93")
+            case .features: return Color(hex: "FF6482")
+            case .appearance: return Color(hex: "5E5CE6")
+            case .motion: return Color(hex: "FF375F")
+            case .layout: return Color(hex: "0A84FF")
+            case .pointer: return Color(hex: "40C8E0")
+            case .alerts: return Color(hex: "FF453A")
+            case .live: return Color(hex: "FF9F0A")
+            case .media: return Color(hex: "E6A700")
+            case .shelf: return Color(hex: "AC8E68")
+            case .vitals: return Color(hex: "30D158")
+            case .agents: return Color(hex: "D97757")
+            case .voice: return Color(hex: "BF5AF2")
+            case .phone: return Color(hex: "48C2B8")
+            case .insights: return Color(hex: "30B0C7")
+            case .privacy: return Color(hex: "3A5CCC")
+            case .about: return Color(hex: "636366")
             }
         }
     }
 
-    @State private var pane: Pane? = MediaKeyTap.hasAccessibility ? .appearance : .general
+    @AppStorage("settingsLastPane") private var lastPane = Pane.general.rawValue
+    @AppStorage(ScreenTimeStyle.key) private var screenTimeStyle: ScreenTimeStyle = .summary
+    @State private var pane: Pane? = nil
     @State private var query = ""
     @State private var accessibilityGranted = MediaKeyTap.hasAccessibility
     @State private var editingWidget: CustomWidget?
     @State private var siriStatus: String?
     @State private var installingShortcut = false
+    @State private var confirmClearUsage = false
+    @State private var confirmClearVitals = false
+    @State private var confirmClearShelf = false
+    /// The row search last jumped to; it stays lit briefly so the eye finds it.
+    @State private var target: String?
+    @State private var jumps = 0
 
     var body: some View {
         NavigationSplitView {
-            Group {
+            SwiftUI.Group {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    List(Pane.allCases, selection: $pane) { pane in
-                        paneLabel(pane).tag(pane)
+                    List(selection: $pane) {
+                        ForEach(PaneGroup.allCases, id: \.self) { group in
+                            if let title = group.title {
+                                Section(title) { ForEach(group.panes) { paneLabel($0).tag($0) } }
+                            } else {
+                                Section { ForEach(group.panes) { paneLabel($0).tag($0) } }
+                            }
+                        }
                     }
                 } else {
                     searchResults
@@ -116,17 +187,30 @@ struct SettingsView: View {
             .searchable(text: $query, placement: .sidebar, prompt: "Search settings")
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
         } detail: {
-            Form { detail }
+            ScrollViewReader { proxy in
+                Form {
+                    PaneHeader(pane: pane ?? .general)
+                    detail
+                }
                 .formStyle(.grouped)
                 .labelStyle(SettingsLabelStyle())
-                .navigationTitle(pane?.title ?? "\(Brand.name)")
+                .environment(\.settingsTarget, target)
+                .onChange(of: jumps) { _, _ in
+                    guard let target else { return }
+                    withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(target, anchor: .center) }
+                }
+            }
+            .navigationTitle(pane?.title ?? "\(Brand.name)")
         }
         .frame(minWidth: 720, minHeight: 560)
         .onAppear {
             accessibilityGranted = MediaKeyTap.hasAccessibility
-            if let initialPane { pane = initialPane }
+            // Reopen where people left off (Apple HIG); a missing permission takes priority.
+            pane = initialPane ?? (accessibilityGranted ? Pane(rawValue: lastPane) ?? .general : .general)
             if !initialQuery.isEmpty { query = initialQuery }
+            if let initialAnchor { jump(to: initialAnchor) }
         }
+        .onChange(of: pane) { _, new in if let new, initialPane == nil { lastPane = new.rawValue } }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             let now = MediaKeyTap.hasAccessibility
             if now != accessibilityGranted { accessibilityGranted = now }
@@ -147,11 +231,7 @@ struct SettingsView: View {
         Label {
             Text(pane.title)
         } icon: {
-            Image(systemName: pane.symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(pane.tint.gradient))
+            PaneIcon(pane: pane, size: 22)
         }
     }
 
@@ -168,10 +248,12 @@ struct SettingsView: View {
                         Button {
                             pane = p
                             query = ""
+                            if let anchor = hit.anchor { jump(to: anchor) }
                         } label: {
                             Text(hit.label).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(hit.label)
                     }
                 } header: {
                     paneLabel(p)
@@ -180,8 +262,19 @@ struct SettingsView: View {
         }
     }
 
+    /// Scrolls to a setting once its pane has drawn, and lights it up for a moment.
+    private func jump(to anchor: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            target = anchor
+            jumps += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                if target == anchor { target = nil }
+            }
+        }
+    }
+
     /// Every word typed must appear in the setting's label or its pane's name.
-    static func search(_ query: String) -> [(pane: Pane, label: String)] {
+    static func search(_ query: String) -> [(pane: Pane, label: String, anchor: String?)] {
         let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return [] }
         let labels = searchIndex.filter { entry in
@@ -193,64 +286,57 @@ struct SettingsView: View {
             !labels.contains { $0.pane == pane }
                 && words.allSatisfy { (pane.title + " " + pane.keywords).lowercased().contains($0) }
         }
-        return labels + covered.map { (pane: $0, label: $0.title) }
+        return labels + covered.map { (pane: $0, label: $0.title, anchor: nil) }
     }
 
     @ViewBuilder
     private var detail: some View {
         switch pane ?? .general {
-        case .general: general
-        case .appearance: appearance
-        case .island: island
-        case .hover: hoverPane
-        case .shelf: shelfPane
-        case .moments: momentsPane
+        case .general: generalPane
+        case .features: featuresPane
+        case .appearance: appearancePane
+        case .motion: motionPane
+        case .layout: layoutPane
+        case .pointer: pointerPane
+        case .alerts: alertsPane
         case .live: livePane
-        case .gestures: gestures
-        case .voice: voicePane
-        case .insights: insightsPane
+        case .media: mediaPane
+        case .shelf: shelfPane
         case .vitals: vitalsPane
-        case .clock: clock
-        case .media: media
-        case .alerts: alerts
-        case .feedback: feedbackPane
+        case .agents: agentsPane
+        case .voice: voicePane
+        case .phone: phonePane
+        case .insights: insightsPane
+        case .privacy: privacyPane
+        case .about: aboutPane
         }
+    }
+
+    /// "Change in X" — the one link that replaces a second copy of a setting.
+    private func goTo(_ target: Pane, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Text(text).foregroundStyle(.secondary)
+            Button(target.title) { pane = target }.buttonStyle(.link)
+            Spacer()
+        }
+        .font(.callout)
     }
 
     // MARK: General
 
     @ViewBuilder
-    private var general: some View {
-        Section {
-            HStack(spacing: 14) {
-                if let skin = Skin.find(prefs.skinID) {
-                    SkinArtIcon(skin: skin, size: 66).frame(width: 54, height: 54)
-                } else {
-                    PerchMarkIcon(size: 66).frame(width: 54, height: 54)
+    private var generalPane: some View {
+        if !accessibilityGranted {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: "keyboard.badge.exclamationmark").font(.system(size: 22)).foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Volume & brightness keys need Accessibility").font(.headline)
+                        Text("Turn \(Brand.name) on in Privacy & Security › Accessibility. \(Brand.name) notices the moment you do — no relaunch needed.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Brand.name)").font(.title2.bold())
-                    Text("Your notch, doing something useful.").foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 4)
-        }
-        Section {
-            HStack(spacing: 12) {
-                Image(systemName: accessibilityGranted ? "checkmark.shield.fill" : "keyboard.badge.exclamationmark")
-                    .font(.system(size: 22))
-                    .foregroundStyle(accessibilityGranted ? .green : .orange)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(accessibilityGranted ? "Volume & brightness keys are on" : "Volume & brightness keys need Accessibility")
-                        .font(.headline)
-                    Text(accessibilityGranted
-                         ? "\(Brand.name) draws its own HUD in the island when you press them."
-                         : "Turn \(Brand.name) on in Privacy & Security › Accessibility. \(Brand.name) notices the moment you do — no relaunch needed.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if !accessibilityGranted {
                 Button {
                     onRequestAccessibility()
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
@@ -260,13 +346,42 @@ struct SettingsView: View {
                     Label("Open Accessibility Settings", systemImage: "lock.open.fill")
                 }
                 .buttonStyle(.borderedProminent)
+                .setting("Open Accessibility Settings")
                 Text("If \(Brand.name) is already listed and switched on but this still says off, it's a leftover from an older build: select it, click −, then come back and press the button again.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Permissions")
             }
+        }
+        if !reports.pending.isEmpty { crashReportSection }
+        Section("Startup") {
+            Toggle(isOn: $prefs.launchAtLogin) {
+                HStack(spacing: 6) {
+                    Text("Start \(Brand.name) at login")
+                    if !prefs.launchAtLogin { RecommendedBadge() }
+                }
+                Text(prefs.launchAtLogin ? "The island is there as soon as you log in." : "Off until you choose, because macOS expects apps to ask first.")
+            }
+            .setting("Start \(Brand.name) at login")
+            Toggle("Show an island on screens without a notch", isOn: $prefs.virtualIslandOnAllScreens)
+            .setting("Show an island on screens without a notch")
+            Toggle(isOn: $prefs.hapticFeedback) {
+                Text("Haptic feedback")
+                Text("A light tap on the trackpad when the island snaps or turns a page.")
+            }
+            .setting("Haptic feedback")
+        }
+        Section {
+            Toggle("⌃⌥Space starts listening", isOn: $prefs.voiceHotkey)
+            .setting("⌃⌥Space starts listening")
+            Toggle("⌃⌥C opens Controls, ⌃⌥I opens the island", isOn: $prefs.controlsHotkey)
+            .setting("⌃⌥C opens Controls, ⌃⌥I opens the island")
         } header: {
-            Text("Permissions")
+            Text("Keyboard shortcuts")
+        } footer: {
+            Footnote("They work from any app, on the screen you're using. Then ← → change page (in Controls: volume), ↑ ↓ change brightness, Space plays or pauses, and Esc closes.")
         }
         Section {
             HStack(spacing: 12) {
@@ -283,60 +398,41 @@ struct SettingsView: View {
                         .disabled(updates.phase == .checking || updates.phase == .downloading)
                 }
             }
+            .setting("Check Now")
             Toggle("Check for updates automatically", isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
+            .setting("Check for updates automatically")
         } header: {
             Text("Updates")
         } footer: {
-            Footnote("\(Brand.name) looks for a new version about once a day. Updates are signed; \(Brand.name) installs only ones it can verify, using the same installer you used.")
-        }
-        if !reports.pending.isEmpty {
-            Section {
-                HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.bubble.fill").font(.system(size: 20)).foregroundStyle(.yellow)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(Brand.name) quit unexpectedly").font(.headline)
-                        Text("Sending the report helps fix it. It opens an email you can read before sending.")
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    Button("Not Now") { reports.dismissReports() }
-                    Button("Send Report") { reports.sendReports() }.buttonStyle(.borderedProminent)
-                }
-            } header: {
-                Text("Crash report")
-            }
-        }
-        Section {
-            ForEach(FeatureHealth.items(nowPlayingLive: mediaModel.nowPlayingLive)) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: item.status == .ok ? "checkmark.circle.fill" : "arrow.uturn.down.circle.fill")
-                        .foregroundStyle(item.status == .ok ? .green : .orange)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.name)
-                        if case .fallback(let why) = item.status {
-                            Text(why).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        } header: {
-            Text("Feature Health")
-        } footer: {
-            Footnote("\(Brand.name) uses a few parts of macOS that Apple doesn't officially offer. If an update removes one, that feature falls back as shown here instead of breaking.")
-        }
-        Section("Behaviour") {
-            Toggle("Start \(Brand.name) at login", isOn: $prefs.launchAtLogin)
-            Toggle("Show an island on screens without a notch", isOn: $prefs.virtualIslandOnAllScreens)
-            Toggle("Haptic feedback", isOn: $prefs.hapticFeedback)
+            Footnote("Updates are signed; \(Brand.name) installs only ones it can verify.")
         }
         Section {
             HStack {
                 Button("Preview the Island", action: onPreview)
+                .setting("Preview the Island")
                 Button("Show the Welcome Tour") { Onboarding.shared.start(rerun: true) }
+                .setting("Show the Welcome Tour")
                 Spacer()
-                Button("Quit \(Brand.name)", role: .destructive) { NSApp.terminate(nil) }
             }
+        }
+    }
+
+    private var crashReportSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.bubble.fill").font(.system(size: 20)).foregroundStyle(.yellow)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(Brand.name) quit unexpectedly").font(.headline)
+                    Text("Sending the report helps fix it. It opens an email you can read before sending.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("Not Now") { reports.dismissReports() }
+                Button("Send Report") { reports.sendReports() }.buttonStyle(.borderedProminent)
+                .setting("Send Report")
+            }
+        } header: {
+            Text("Crash report")
         }
     }
 
@@ -370,7 +466,7 @@ struct SettingsView: View {
     // MARK: Appearance
 
     @ViewBuilder
-    private var appearance: some View {
+    private var appearancePane: some View {
         Section {
             AppearancePreview()
                 .frame(height: 120)
@@ -383,17 +479,10 @@ struct SettingsView: View {
         }
         Section {
             SkinPicker()
-            Toggle(isOn: $prefs.skinMoments) {
-                Text("Skin animations")
-                if prefs.motionReduced {
-                    Text("Off while Reduce motion is on (Appearance › Motion).")
-                }
-            }
-            .disabled(prefs.motionReduced)
         } header: {
             Text("Skin")
         } footer: {
-            Footnote("A skin colours the island in whichever material and appearance you pick: Liquid Glass takes its tint, Solid and Tinted its colours, Clear its rim. Light appearance uses a pale version. Skin animations play a short moment from the skin's world when the island opens or brings news; Reduce Motion turns them off.")
+            Footnote("A skin colours the island in whichever material you pick. Its animations are in Motion.")
         }
         if prefs.background == .glass || prefs.background == .tinted {
             Section {
@@ -406,6 +495,7 @@ struct SettingsView: View {
                         Slider(value: $prefs.glassTint, in: 0...0.9)
                             .frame(maxWidth: 240)
                     }
+                    .setting("Tint strength")
                 }
             }
         }
@@ -414,37 +504,151 @@ struct SettingsView: View {
                 ForEach(IslandTheme.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            .setting("Appearance")
             LabeledContent("Corner radius") {
                 HStack {
                     Slider(value: $prefs.cornerRadius, in: 6...24)
                         .frame(maxWidth: 220)
-                    Text("\(Int(prefs.cornerRadius))").monospacedDigit().foregroundStyle(.secondary).frame(width: 24)
+                    Text("\(Int(prefs.cornerRadius)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 40)
                 }
             }
+            .setting("Corner radius")
             Toggle("Edge highlight", isOn: $prefs.showBorder)
+            .setting("Edge highlight")
             Toggle("Shadow when open", isOn: $prefs.showShadow)
+            .setting("Shadow when open")
         }
-        Section("Motion") {
-            Picker("Animation", selection: $prefs.motion) {
-                ForEach(MotionStyle.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .disabled(prefs.motionReduced)
-            Toggle(isOn: $prefs.reduceMotion) {
-                Text("Reduce motion")
-                Text("Every animation becomes a short fade: Animation, hover styles, Unlock and Lock styles, page effects and skin animations.")
-            }
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                ReducedMotionNote(text: "Reduce Motion is on in System Settings › Accessibility › Display, so animations play as a short fade.")
-            }
-            Button("Play a Preview", action: onPreview)
+        Section("Clock face") {
+            ClockFacePicker()
+                .frame(height: 194)
+                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+            Toggle("Show seconds", isOn: $prefs.showSeconds)
+            .setting("Show seconds")
         }
     }
 
-    // MARK: Island
+    // MARK: Motion
 
     @ViewBuilder
-    private var island: some View {
+    private var motionPane: some View {
+        Section {
+            Toggle(isOn: $prefs.reduceMotion) {
+                Text("Reduce motion")
+                Text("Every animation becomes a short fade.")
+            }
+            .setting("Reduce motion")
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                ReducedMotionNote(text: "Reduce Motion is on in System Settings › Accessibility › Display, so animations play as a short fade.")
+            }
+            Picker(selection: $prefs.motion) {
+                ForEach(MotionStyle.allCases) { Text($0.title).tag($0) }
+            } label: { InfoLabel("Feel") }
+            .pickerStyle(.segmented)
+            .disabled(prefs.motionReduced)
+            .setting("Feel")
+            Toggle("Skin animations", isOn: $prefs.skinMoments)
+                .disabled(prefs.motionReduced)
+            .setting("Skin animations")
+            Button("Play a Preview", systemImage: "play.fill", action: onPreview)
+            .setting("Play a Preview")
+        } header: {
+            Text("Everywhere")
+        } footer: {
+            if prefs.motionReduced {
+                Footnote("While motion is reduced, the styles below are kept but play as fades.")
+            }
+        }
+
+        Section {
+            StylePicker(selection: $prefs.hoverStyle)
+                .disabled(prefs.motionReduced)
+            Text(prefs.hoverStyle.blurb).font(.caption).foregroundStyle(.secondary)
+            LabeledContent {
+                Slider(value: Binding(get: { 2.3 - prefs.hoverSpeed }, set: { prefs.hoverSpeed = 2.3 - $0 }), in: 0.3...2) {
+                    EmptyView()
+                } minimumValueLabel: {
+                    Text("Calm").font(.caption).foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Text("Snappy").font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: 280)
+            } label: { InfoLabel("Hover speed") }
+            .disabled(prefs.hoverStyle == .instant || prefs.motionReduced)
+            .setting("Hover speed")
+            Button("Play the Hover", systemImage: "play.fill", action: onPreviewHover)
+            .setting("Play the Hover")
+        } header: {
+            Text("When the pointer arrives")
+        } footer: {
+            Footnote("When it opens, and for how long it waits, is in Pointer & Gestures.")
+        }
+
+        momentSection(.unlock, enabled: $prefs.idlePresence, style: $prefs.unlockStyle, duration: $prefs.unlockDuration,
+                      footer: "Plays the moment you unlock: the padlock springs open, then the time and battery cascade in beside the camera.")
+        momentSection(.lock, enabled: $prefs.lockMoment, style: $prefs.lockStyle, duration: $prefs.lockDuration,
+                      footer: "Plays when you lock from \(Brand.name) (the Lock button, a gesture or “lock the Mac”). Locking from the keyboard or the Apple menu can't show it: the lock screen covers the island first.")
+        Section {
+            LabeledContent("Unlock and lock speed") {
+                Slider(value: Binding(get: { 2.3 - prefs.momentSpeed }, set: { prefs.momentSpeed = 2.3 - $0 }), in: 0.3...2) {
+                    EmptyView()
+                } minimumValueLabel: {
+                    Text("Calm").font(.caption).foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Text("Snappy").font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: 280)
+            }
+            .setting("Unlock and lock speed")
+            Picker("Page change", selection: $prefs.pageEffect) {
+                ForEach(PageEffect.allCases) { Text($0.title).tag($0) }
+            }
+            .disabled(!prefs.swipeToChangePage || prefs.motionReduced)
+            .setting("Page change")
+        } header: {
+            Text("Timing and pages")
+        } footer: {
+            Footnote("Every change here plays on the island so you can see it. Lock previews never lock the Mac. Their layouts are arranged in Layout.")
+        }
+
+        Section {
+            RestoreRecommended(pane: "Motion", changes: prefs.motionChanges) { prefs.restoreMotionDefaults() }
+        }
+    }
+
+    @ViewBuilder
+    private func momentSection(_ moment: Moment, enabled: Binding<Bool>, style: Binding<HoverStyle>,
+                               duration: Binding<Double>, footer: String) -> some View {
+        Section {
+            Toggle(isOn: enabled) {
+                Label("Play the \(moment.title) animation", systemImage: moment == .unlock ? "lock.open.fill" : "lock.fill")
+            }
+            SwiftUI.Group {
+                StylePicker(selection: style)
+                    .disabled(prefs.motionReduced)
+                LabeledContent("Shows for") {
+                    HStack {
+                        Slider(value: duration, in: 0.6...6).frame(maxWidth: 220)
+                        Text(String(format: "%.1f s", duration.wrappedValue)).monospacedDigit()
+                            .foregroundStyle(.secondary).frame(width: 44)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Play", systemImage: "play.fill") { onPlayMoment(moment) }
+                }
+            }
+            .disabled(!enabled.wrappedValue)
+        } header: {
+            Text(moment == .unlock ? "When you unlock" : "When you lock")
+        } footer: {
+            Footnote(footer)
+        }
+    }
+
+    // MARK: Layout
+
+    @ViewBuilder
+    private var layoutPane: some View {
         Section {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: "hand.draw.fill")
@@ -452,7 +656,7 @@ struct SettingsView: View {
                     .foregroundStyle(.blue)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Arrange the island right on your notch").font(.headline)
-                    Text("Drag any icon or widget anywhere, drag the corner dot to resize, ⊖ to remove. The island reshapes around what you build, on every screen. Or right-click the island › Edit Island.")
+                    Text("Drag any icon or widget anywhere, drag the corner dot to resize, ⊖ to remove. Or right-click the island › Edit Island.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -465,25 +669,95 @@ struct SettingsView: View {
             }
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
-            Button {
-                onEditControls()
-            } label: {
-                Label("Arrange the Controls panel", systemImage: "switch.2")
-                    .frame(maxWidth: .infinity)
+            .setting("Edit Island")
+        }
+        if UserDefaults.standard.data(forKey: "designBeforeTour") != nil {
+            Section {
+                Button("Put Back the Layout from Before the Tour") {
+                    if let data = UserDefaults.standard.data(forKey: "designBeforeTour"),
+                       let before = try? JSONDecoder().decode(IslandDesign.self, from: data) {
+                        prefs.design = before
+                        UserDefaults.standard.removeObject(forKey: "designBeforeTour")
+                    }
+                }
+                .setting("Put Back the Layout from Before the Tour")
+            } footer: {
+                Footnote("Undoes the style picked in the welcome tour, with every page as you had it.")
             }
-            .controlSize(.large)
+        }
+        Section("Other layouts") {
+            LabeledContent("Controls panel") { Button("Arrange…", action: onEditControls) }
+            .setting("Controls panel")
+            LabeledContent("Controls style") {
+                let modules = prefs.design.controls.contains(.tile(.controls))
+                Button(modules ? "Use the Classic Controls" : "Use the Modules") {
+                    if modules {
+                        let before = UserDefaults.standard.data(forKey: "controlsBeforeModules")
+                            .flatMap { try? JSONDecoder().decode(IslandCanvas.self, from: $0) }
+                        prefs.design.controls = before ?? CanvasGeometry.classicControls()
+                    } else {
+                        if let data = try? JSONEncoder().encode(prefs.design.controls) {
+                            UserDefaults.standard.set(data, forKey: "controlsBeforeModules")
+                        }
+                        prefs.design.controls = CanvasGeometry.defaultControls()
+                    }
+                }
+            }
+            .setting("Controls style")
+            LabeledContent("Hover glance") { Button("Arrange…", action: onEditHover) }
+            .setting("Hover glance")
+            LabeledContent("Unlock moment") { Button("Arrange…") { onEditMoment(.unlock) } }
+            .setting("Unlock moment")
+            LabeledContent("Lock moment") { Button("Arrange…") { onEditMoment(.lock) } }
+            .setting("Lock moment")
+            LabeledContent {
+                HStack {
+                    Slider(value: $prefs.glanceWidth, in: EditIslandView.glanceRange)
+                        .frame(maxWidth: 220)
+                    Text("\(Int(prefs.glanceWidth)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
+                }
+            } label: { InfoLabel("Glance width") }
+            .setting("Glance width")
         }
         Section {
-            Picker("When the island opens", selection: $prefs.openToLastPage) {
+            Picker(selection: $prefs.openToLastPage) {
                 Text("Show the last page").tag(true)
                 Text("Always start on page 1").tag(false)
-            }
+            } label: { InfoLabel("When the island opens") }
+            .setting("When the island opens")
+            LabeledContent {
+                HStack {
+                    Slider(value: $prefs.lingerTime, in: 0.3...6)
+                        .frame(maxWidth: 220)
+                    Text(String(format: "%.1f s", prefs.lingerTime)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
+                }
+            } label: { InfoLabel("Stay open after the pointer leaves") }
+            .setting("Stay open after the pointer leaves")
+        } header: {
+            Text("Opening and closing")
         } footer: {
-            Footnote("Widgets you flip through, like the Smart Stack, always stay on the card you left them on.")
+            Footnote("Widgets you flip through, like the Smart Stack, always stay on the card you left them on. The stay-open time applies to pages with the items below on them.")
+        }
+        Section {
+            ForEach(lingerChoices, id: \.token) { choice in
+                Toggle(isOn: Binding(
+                    get: { prefs.lingerItems.contains(choice.token) },
+                    set: { on in
+                        if on { if !prefs.lingerItems.contains(choice.token) { prefs.lingerItems.append(choice.token) } }
+                        else { prefs.lingerItems.removeAll { $0 == choice.token } }
+                    }
+                )) {
+                    Label(choice.name, systemImage: choice.symbol)
+                }
+            }
+        } header: {
+            Text("Keep open longer for")
+        } footer: {
+            Footnote("Pages with these on them don't fold away the moment the pointer slips off — handy for things you work with, like the Shelf or the Controls sliders.")
         }
         Section {
             if prefs.customWidgets.isEmpty {
-                Text("Notes, world clocks, countdowns, app and link launchers, and shell commands. Once made they appear in the island's edit bar, as a small icon or a full widget.")
+                Text("Notes, world clocks, countdowns, app and link launchers, and shell commands. Once made they appear in the island's edit bar.")
                     .foregroundStyle(.secondary)
             }
             ForEach(prefs.customWidgets) { widget in
@@ -501,6 +775,7 @@ struct SettingsView: View {
                     Button(role: .destructive) {
                         prefs.customWidgets.removeAll { $0.id == widget.id }
                     } label: { Image(systemName: "trash") }
+                    .accessibilityLabel("Delete \(widget.name)")
                 }
                 .buttonStyle(.borderless)
             }
@@ -520,374 +795,8 @@ struct SettingsView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .setting("Build Your Own")
             }
-        }
-    }
-
-    // MARK: Hover
-
-    @ViewBuilder
-    private var hoverPane: some View {
-        Section {
-            Toggle(isOn: $prefs.expandOnHover) {
-                Label("React when the pointer rests on the island", systemImage: "cursorarrow.rays")
-            }
-            Picker(selection: Binding(
-                get: { prefs.action(for: .hover) },
-                set: { prefs.gestureMap[GestureKind.hover.rawValue] = $0.rawValue }
-            )) {
-                ForEach(GestureKind.hover.choices) { action in
-                    Label(action.title, systemImage: action.symbol).tag(action)
-                }
-            } label: {
-                Label("Resting the pointer", systemImage: "hand.point.up.left")
-            }
-            .disabled(!prefs.expandOnHover)
-        } header: {
-            Text("Behaviour")
-        } footer: {
-            Footnote("“Swell (peek)” shows the Glance: the Hover layout, or — while music plays — the Hover ♪ layout with the artwork, previous · play · next and a volume slider. Both are arranged in Edit Island. The other choices open the full island or the Controls panel instead.")
-        }
-
-        Section {
-            if prefs.motionReduced { ReducedMotionNote() }
-            StylePicker(selection: $prefs.hoverStyle)
-                .disabled(prefs.motionReduced)
-            Text(prefs.hoverStyle.blurb).font(.caption).foregroundStyle(.secondary)
-            LabeledContent("Speed") {
-                Slider(value: Binding(get: { 2.3 - prefs.hoverSpeed }, set: { prefs.hoverSpeed = 2.3 - $0 }), in: 0.3...2) {
-                    EmptyView()
-                } minimumValueLabel: {
-                    Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
-                } maximumValueLabel: {
-                    Image(systemName: "hare.fill").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 260)
-            }
-            .disabled(prefs.hoverStyle == .instant || prefs.motionReduced)
-            Button("Play the Hover", systemImage: "play.fill", action: onPreviewHover)
-        } header: {
-            Text("Animation")
-        } footer: {
-            Footnote("Every change plays the hover on the island so you can see it straight away.")
-        }
-
-        Section {
-            LabeledContent("Glance width") {
-                HStack {
-                    Slider(value: $prefs.glanceWidth, in: EditIslandView.glanceRange)
-                        .frame(maxWidth: 220)
-                    Text("\(Int(prefs.glanceWidth)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
-                }
-            }
-            Picker("Hover area", selection: $prefs.hoverReach) {
-                ForEach(HoverReach.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            LabeledContent("Rest before showing") {
-                HStack {
-                    Slider(value: $prefs.hoverDelay, in: 0...0.8)
-                        .frame(maxWidth: 220)
-                    Text(String(format: "%.2fs", prefs.hoverDelay)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
-                }
-            }
-            LabeledContent("Stay after leaving") {
-                HStack {
-                    Slider(value: $prefs.hoverGrace, in: 0...1.5)
-                        .frame(maxWidth: 220)
-                    Text(String(format: "%.2fs", prefs.hoverGrace)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
-                }
-            }
-            Button {
-                onEditHover()
-            } label: {
-                Label("Arrange the Hover layout", systemImage: "slider.horizontal.3")
-                    .frame(maxWidth: .infinity)
-            }
-            .controlSize(.large)
-            .buttonStyle(.borderedProminent)
-        } header: {
-            Text("Size & timing")
-        } footer: {
-            Footnote("Hover area: when the island is just the notch, with nothing showing, Near and Wide also count resting just beside or below it; Island only needs the pointer on it. Clicks there still reach the menu bar. In the editor's Hover tab, drag anything onto the Glance area — time, battery, music buttons, widgets — move and resize it, or drag the bar on the Glance's right edge to change its width.")
-        }
-    }
-
-    // MARK: Live Activities
-
-    @ViewBuilder
-    private var livePane: some View {
-        Section {
-            Toggle("Take over the resting island while something runs", isOn: $prefs.liveActivitiesTakeOver)
-            ForEach(LiveActivity.Kind.allCases) { kind in
-                Toggle(isOn: Binding(
-                    get: { prefs.liveActivityKinds.contains(kind.rawValue) },
-                    set: { on in
-                        if on { if !prefs.liveActivityKinds.contains(kind.rawValue) { prefs.liveActivityKinds.append(kind.rawValue) } }
-                        else { prefs.liveActivityKinds.removeAll { $0 == kind.rawValue } }
-                    }
-                )) { Label(kind.title, systemImage: kind.symbol) }
-            }
-        } header: {
-            Text("On the island")
-        } footer: {
-            Footnote("Like the Dynamic Island: what's running shows beside the camera — its progress on the left, its time or amount on the right. Click or rest on it for its controls. Rather place it yourself? Turn off taking over and drag the Live Activity piece anywhere in Edit Island.")
-        }
-
-        Section {
-            LabeledContent("Focus") {
-                HStack(spacing: 6) {
-                    Text("\(Int(prefs.pomodoroFocusMinutes)) min").monospacedDigit().foregroundStyle(.secondary)
-                    Stepper("", value: $prefs.pomodoroFocusMinutes, in: 5...90, step: 5).labelsHidden()
-                }
-            }
-            LabeledContent("Break") {
-                HStack(spacing: 6) {
-                    Text("\(Int(prefs.pomodoroBreakMinutes)) min").monospacedDigit().foregroundStyle(.secondary)
-                    Stepper("", value: $prefs.pomodoroBreakMinutes, in: 1...30).labelsHidden()
-                }
-            }
-            Toggle("Play a sound when a timer ends", isOn: $prefs.activitySounds)
-            HStack {
-                Button("5-minute Timer", systemImage: "timer") { activityCenter.startTimer(minutes: 5) }
-                Button("Start Pomodoro", systemImage: "brain.head.profile") { activityCenter.startPomodoro() }
-            }
-        } header: {
-            Text("Timers & Pomodoro")
-        } footer: {
-            Footnote("Start one by voice (“set a timer for 10 minutes”, “start a pomodoro”), from the island's right-click menu, or with the Timer button you can add to Controls in Edit Island.")
-        }
-
-        Section {
-            Toggle("Charging animation", isOn: $prefs.chargingAnimation)
-            Toggle("AirPods and accessories connecting, with their batteries", isOn: $prefs.deviceAnimation)
-            // Phones have their own section below.
-            let accessories = deviceBatteries.devices.filter { $0.symbol != "iphone" && $0.symbol != "ipad" }
-            if !accessories.isEmpty {
-                ForEach(accessories) { d in
-                    LabeledContent {
-                        Text(d.batteries.map { ($0.label.isEmpty ? "" : $0.label + " ") + "\($0.percent)%" }.joined(separator: "  "))
-                            .monospacedDigit().foregroundStyle(.secondary)
-                    } label: {
-                        Label(d.name, systemImage: d.symbol)
-                    }
-                }
-            }
-        } header: {
-            Text("Charging & devices")
-        } footer: {
-            Footnote("Batteries come straight from AirPods, Beats and Magic keyboards, mice and trackpads. Add the Device batteries piece in Edit Island for a Batteries-widget view on the island.")
-        }
-
-        Section {
-            LabeledContent("iPhone") {
-                if let phone = deviceBatteries.devices.first(where: { $0.symbol == "iphone" || $0.symbol == "ipad" }) {
-                    Text("\(phone.batteries.first?.percent ?? 0)% · \(phone.updated.formatted(.relative(presentation: .named)))")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Not set up").foregroundStyle(.secondary)
-                }
-            }
-            HStack {
-                Button("Add the \(Brand.name) Battery Shortcut", systemImage: "plus.circle") {
-                    phoneShortcutStatus = "Preparing…"
-                    deviceBatteries.installShortcut { error in
-                        phoneShortcutStatus = error ?? "Added — now set up the automation on your iPhone (below)."
-                    }
-                }
-                Spacer()
-                Button("Show Folder") {
-                    try? FileManager.default.createDirectory(at: DeviceBatteries.inbox, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(DeviceBatteries.inbox)
-                }
-            }
-            if let phoneShortcutStatus { Text(phoneShortcutStatus).font(.caption).foregroundStyle(.secondary) }
-        } header: {
-            Text("iPhone battery")
-        } footer: {
-            Footnote("Apple doesn't share the iPhone's battery with Mac apps, so a small shortcut does it: it saves your iPhone's level to iCloud Drive, and \(Brand.name) shows it here and on the island. 1) Click Add — it syncs to your iPhone. 2) On the iPhone: Shortcuts › Automation › New › Battery Level (or Charger) › Run “Perch Battery” › Run Immediately. Apple Watch battery isn't available to shortcuts.")
-        }
-
-        Section {
-            LabeledContent("Today's activity") {
-                if let t = healthSync.today {
-                    Text([t.steps.map { "\($0.formatted()) steps" }, t.move.map { "\(Int($0)) kcal" }]
-                        .compactMap { $0 }.joined(separator: " · ") + " · " + t.updated.formatted(date: .omitted, time: .shortened))
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Not set up").foregroundStyle(.secondary)
-                }
-            }
-            HStack {
-                Button("Copy the File Format") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("steps=8421\nmove=412\nmoveGoal=500\nexercise=24\nexerciseGoal=30\nstand=9\nstandGoal=12\nheart=72", forType: .string)
-                }
-                Spacer()
-                Button("Show Folder") {
-                    try? FileManager.default.createDirectory(at: DeviceBatteries.inbox, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(DeviceBatteries.inbox)
-                }
-            }
-        } header: {
-            Text("Health from iPhone")
-        } footer: {
-            Footnote("Health data stays on your iPhone unless you send it, so the Activity widget gets it from a shortcut you make once. On the iPhone, in Shortcuts: 1) Find Health Samples for Steps, Active Energy, Exercise Minutes and Stand Hours, today. 2) Put the totals in a Text action, one per line: steps=, move=, exercise=, stand= (goals and heart= are optional). 3) Save File to Shortcuts › Perch › health.txt, replacing it. 4) Add an automation that runs it every hour. \(Brand.name) reads only that file, and only today's numbers.")
-        }
-    }
-
-    // MARK: Lock & Unlock
-
-    @ViewBuilder
-    private var momentsPane: some View {
-        momentSection(.unlock, enabled: $prefs.idlePresence, style: $prefs.unlockStyle, duration: $prefs.unlockDuration,
-                      footer: "Plays the moment you unlock: by default the padlock springs open, then the time and battery cascade in beside the camera.")
-        momentSection(.lock, enabled: $prefs.lockMoment, style: $prefs.lockStyle, duration: $prefs.lockDuration,
-                      footer: "Plays when you lock from \(Brand.name) — the Lock button, a gesture or “lock the Mac” — and the Mac locks once it finishes. Locking from the keyboard or the Apple menu can't show it yet: the lock screen covers the island first.")
-        Section {
-            Toggle(isOn: $prefs.showOnLockScreen) {
-                Text("Show on Lock Screen")
-                Text("Now Playing, charging, AirPods and timers stay on the notch while the Mac is locked.")
-            }
-            .disabled(!SkyLight.isAvailable)
-        } header: {
-            Text("Lock Screen")
-        } footer: {
-            Footnote("Anyone can see a locked Mac, so only what macOS shows there itself appears: no alert text, Shelf, calendar or personal widgets.")
-        }
-        Section {
-            LabeledContent("Animation speed") {
-                Slider(value: Binding(get: { 2.3 - prefs.momentSpeed }, set: { prefs.momentSpeed = 2.3 - $0 }), in: 0.3...2) {
-                    EmptyView()
-                } minimumValueLabel: {
-                    Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
-                } maximumValueLabel: {
-                    Image(systemName: "hare.fill").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 260)
-            }
-        } footer: {
-            Footnote("Every change here plays that moment on the island so you can see it. Lock previews never lock the Mac.")
-        }
-    }
-
-    @ViewBuilder
-    private func momentSection(_ moment: Moment, enabled: Binding<Bool>, style: Binding<HoverStyle>,
-                               duration: Binding<Double>, footer: String) -> some View {
-        Section {
-            Toggle(isOn: enabled) {
-                Label("Play the \(moment.title) animation", systemImage: moment == .unlock ? "lock.open.fill" : "lock.fill")
-            }
-            if prefs.motionReduced { ReducedMotionNote() }
-            Group {
-                StylePicker(selection: style)
-                    .disabled(prefs.motionReduced)
-                LabeledContent("Shows for") {
-                    HStack {
-                        Slider(value: duration, in: 0.6...6).frame(maxWidth: 220)
-                        Text(String(format: "%.1fs", duration.wrappedValue)).monospacedDigit()
-                            .foregroundStyle(.secondary).frame(width: 44)
-                    }
-                }
-                HStack {
-                    Button("Arrange the \(moment.title) layout", systemImage: "slider.horizontal.3") { onEditMoment(moment) }
-                        .buttonStyle(.borderedProminent)
-                    Spacer()
-                    Button("Play", systemImage: "play.fill") { onPlayMoment(moment) }
-                }
-            }
-            .disabled(!enabled.wrappedValue)
-        } header: {
-            Text(moment.title)
-        } footer: {
-            Footnote(footer)
-        }
-    }
-
-    // MARK: Shelf
-
-    @ViewBuilder
-    private var shelfPane: some View {
-        Section {
-            Toggle(isOn: $prefs.dropAnywhere) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Drop files anywhere on the island")
-                    Text("Drag a file toward the notch and the island opens to catch it, whatever it's showing. No need to open the Shelf page first.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            LabeledContent("Opens when the file is within") {
-                HStack {
-                    Slider(value: $prefs.dragCatchDistance, in: 20...400)
-                        .frame(maxWidth: 220)
-                    Text("\(Int(prefs.dragCatchDistance)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
-                }
-            }
-            .disabled(!prefs.dropAnywhere)
-            Toggle("Show the Shelf after dropping", isOn: $prefs.openShelfAfterDrop)
-            Toggle(isOn: $prefs.shelfRemoveAfterDrop) {
-                Text("Remove items after dragging them out")
-                Text("Drop them in a folder, an email or a chat and they leave the Shelf. Dropping back on the island keeps them.")
-            }
-            LabeledContent("Shelf holds up to") {
-                HStack(spacing: 6) {
-                    Text("\(prefs.shelfLimit) items").monospacedDigit().foregroundStyle(.secondary)
-                    Stepper("", value: $prefs.shelfLimit, in: 3...40).labelsHidden()
-                }
-            }
-            HStack {
-                Button("Show the Drop Target", systemImage: "tray.and.arrow.down", action: onTryDropZone)
-                Spacer()
-                Button("Clear the Shelf", role: .destructive, action: onClearShelf)
-            }
-        } header: {
-            Text("Dropping")
-        } footer: {
-Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a range; drag any selected item to take them all. The island stays open for as long as you're dragging, and the Shelf never closes while a mouse button is held — so dragging files out of it works too. Files from Finder stay where they are — the Shelf just remembers them. Screenshots and images dropped from apps are kept by \(Brand.name) until you remove them.")
-        }
-
-        Section {
-            Toggle(isOn: $prefs.clipboardHistory) {
-                Text("Keep recent copies in the Shelf")
-                Text("The Shelf's Clipboard shows what you copied last. Click one to copy it again, or drag it out.")
-            }
-            LabeledContent("Remember") {
-                HStack(spacing: 6) {
-                    Text("\(prefs.clipboardLimit) copies").monospacedDigit().foregroundStyle(.secondary)
-                    Stepper("", value: $prefs.clipboardLimit, in: 1...20).labelsHidden()
-                }
-            }
-            .disabled(!prefs.clipboardHistory)
-        } header: {
-            Text("Clipboard")
-        } footer: {
-            Footnote("Never passwords: anything a password manager or macOS marks as private, anything copied in a password app, and anything shaped like a password is left out. Copies are kept in memory only and are gone when \(Brand.name) quits.")
-        }
-
-
-        Section {
-            LabeledContent("Stay open after the pointer leaves") {
-                HStack {
-                    Slider(value: $prefs.lingerTime, in: 0.3...6)
-                        .frame(maxWidth: 220)
-                    Text(String(format: "%.1fs", prefs.lingerTime)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
-                }
-            }
-            ForEach(lingerChoices, id: \.token) { choice in
-                Toggle(isOn: Binding(
-                    get: { prefs.lingerItems.contains(choice.token) },
-                    set: { on in
-                        if on { if !prefs.lingerItems.contains(choice.token) { prefs.lingerItems.append(choice.token) } }
-                        else { prefs.lingerItems.removeAll { $0 == choice.token } }
-                    }
-                )) {
-                    Label(choice.name, systemImage: choice.symbol)
-                }
-            }
-        } header: {
-            Text("Keep open longer")
-        } footer: {
-            Footnote("Pages with these on them don't fold away the moment the pointer slips off — handy for things you work with, like the Shelf or the Controls sliders. Everything else uses the Hover timing.")
         }
     }
 
@@ -901,12 +810,54 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
         return out.map { (token: $0.0, name: $0.1, symbol: $0.2) }
     }
 
-    // MARK: Gestures
+    // MARK: Pointer & Gestures
 
     @ViewBuilder
-    private var gestures: some View {
+    private var pointerPane: some View {
         Section {
-            ForEach(GestureKind.allCases) { kind in
+            Toggle("Open when the pointer rests on the island", isOn: $prefs.expandOnHover)
+            .setting("Open when the pointer rests on the island")
+            SwiftUI.Group {
+                Picker(selection: Binding(
+                    get: { prefs.action(for: .hover) },
+                    set: { prefs.gestureMap[GestureKind.hover.rawValue] = $0.rawValue }
+                )) {
+                    ForEach(GestureKind.hover.choices) { action in
+                        Label(action.title, systemImage: action.symbol).tag(action)
+                    }
+                } label: { InfoLabel("Resting the pointer shows") }
+                .setting("Resting the pointer shows")
+                Picker(selection: $prefs.hoverReach) {
+                    ForEach(HoverReach.allCases) { Text($0.title).tag($0) }
+                } label: { InfoLabel("Hover area") }
+                .pickerStyle(.segmented)
+                .setting("Hover area")
+                LabeledContent {
+                    HStack {
+                        Slider(value: $prefs.hoverDelay, in: 0...0.8)
+                            .frame(maxWidth: 220)
+                        Text(String(format: "%.2f s", prefs.hoverDelay)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
+                    }
+                } label: { InfoLabel("Rest before opening") }
+                .setting("Rest before opening")
+                LabeledContent {
+                    HStack {
+                        Slider(value: $prefs.hoverGrace, in: 0...1.5)
+                            .frame(maxWidth: 220)
+                        Text(String(format: "%.2f s", prefs.hoverGrace)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
+                    }
+                } label: { InfoLabel("Stay after leaving") }
+                .setting("Stay after leaving")
+            }
+            .disabled(!prefs.expandOnHover)
+        } header: {
+            Text("Hover")
+        } footer: {
+            Footnote("Clicks beside the notch always reach the menu bar.")
+        }
+
+        Section {
+            ForEach(GestureKind.allCases.filter { $0 != .hover }) { kind in
                 Picker(selection: Binding(
                     get: { prefs.action(for: kind) },
                     set: { prefs.gestureMap[kind.rawValue] = $0.rawValue }
@@ -918,69 +869,323 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                     Label(kind.title, systemImage: kind.symbol)
                 }
             }
-            HStack {
-                Spacer()
-                Button("Restore Defaults") { prefs.gestureMap = [:] }
-            }
         } header: {
             Text("What each gesture does")
         } footer: {
-            Footnote("Right-click always opens the island's menu. Click-dragging with a mouse counts as a swipe. Hover only ever does something gentle, so sweeping past the menu bar can't trigger anything.")
+            Footnote("Right-click always opens the island's menu. Click-dragging with a mouse counts as a swipe.")
         }
 
         Section {
-            Picker(selection: $prefs.optionScrollTarget) {
-                ForEach(AdjustTarget.allCases) { Text($0.title).tag($0) }
-            } label: {
-                Text("⌥ + two-finger scroll adjusts")
-            }
-            LabeledContent("Swipe sensitivity") {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Slider(value: $prefs.swipeSensitivity, in: 0...1) {
-                        EmptyView()
-                    } minimumValueLabel: {
-                        Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
-                    } maximumValueLabel: {
-                        Image(systemName: "hare.fill").foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: 260)
-                    Text(sensitivityHint).font(.caption).foregroundStyle(.secondary)
-                }
-            }
             Toggle("Swipes can change page", isOn: $prefs.swipeToChangePage)
+            .setting("Swipes can change page")
             Picker("Next page", selection: $prefs.swipeRightForNext) {
                 Text("Swipe right").tag(true)
                 Text("Swipe left").tag(false)
             }
             .pickerStyle(.segmented)
             .disabled(!prefs.swipeToChangePage)
-            Picker(selection: $prefs.pageEffect) {
-                ForEach(PageEffect.allCases) { Text($0.title).tag($0) }
-            } label: {
-                Text("Page effect")
-                if prefs.motionReduced {
-                    Text("Fade while Reduce motion is on (Appearance › Motion).")
-                }
-            }
-            .disabled(!prefs.swipeToChangePage || prefs.motionReduced)
+            .setting("Next page")
             Toggle(isOn: $prefs.continuousSwipe) {
-                Text("Continuous swipe")
-                Text("Keep swiping across the open island to run through every page, with a tick for each.")
+                InfoLabel("Continuous swipe")
+                Text("Keep swiping across the open island to run through every page.")
             }
             .disabled(!prefs.swipeToChangePage)
+            .setting("Continuous swipe")
+            LabeledContent {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Slider(value: $prefs.swipeSensitivity, in: 0...1) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Text("Deliberate").font(.caption).foregroundStyle(.secondary)
+                    } maximumValueLabel: {
+                        Text("Light").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: 280)
+                    Text(sensitivityHint).font(.caption).foregroundStyle(.secondary)
+                }
+            } label: { InfoLabel("Swipe sensitivity") }
+            .setting("Swipe sensitivity")
             Toggle("Swipe up and down over the island", isOn: $prefs.scrollToOpen)
+            .setting("Swipe up and down over the island")
+            Picker(selection: $prefs.optionScrollTarget) {
+                ForEach(AdjustTarget.allCases) { Text($0.title).tag($0) }
+            } label: { InfoLabel("⌥ + two-finger scroll adjusts") }
+            .setting("⌥ + two-finger scroll adjusts")
         } header: {
             Text("Trackpad")
         } footer: {
-            Footnote("One swipe is one action, however long it is. Pull down on the island's right end (its last third) for Controls, anywhere else to open the island — like Control Center and notifications on iPhone. Hold ⌥ and scroll over the island to turn it into a dial.")
+            Footnote("Pull down on the island's right end for Controls, anywhere else to open it. Page animations are in Motion; keyboard shortcuts in General.")
         }
 
         Section {
-            Toggle("⌃⌥C opens Controls, ⌃⌥I opens the island", isOn: $prefs.controlsHotkey)
+            RestoreRecommended(pane: "Pointer & Gestures", changes: prefs.pointerChanges) { prefs.restorePointerDefaults() }
+        }
+    }
+
+    private var sensitivityHint: String {
+        let distance = Int(140 - 120 * prefs.swipeSensitivity)
+        switch prefs.swipeSensitivity {
+        case ..<0.3: return "Deliberate — about \(distance) pt of swipe"
+        case ..<0.7: return "Balanced — about \(distance) pt of swipe"
+        default: return "Light — about \(distance) pt of swipe"
+        }
+    }
+
+    // MARK: Alerts & Quiet
+
+    @ViewBuilder
+    private var alertsPane: some View {
+        Section {
+            Toggle("Charging and battery warnings", isOn: $prefs.batteryAlerts)
+            .setting("Charging and battery warnings")
+            Toggle("Charging animation", isOn: $prefs.chargingAnimation)
+            .setting("Charging animation")
+            Toggle("AirPods and accessories connecting, with their batteries", isOn: $prefs.deviceAnimation)
+            .setting("AirPods and accessories connecting, with their batteries")
+            Toggle("Other Bluetooth devices connecting", isOn: $prefs.bluetoothAlerts)
+            .setting("Other Bluetooth devices connecting")
+            Toggle("Focus mode changes", isOn: $prefs.focusAlerts)
+            .setting("Focus mode changes")
+            let accessories = deviceBatteries.devices.filter { $0.symbol != "iphone" && $0.symbol != "ipad" }
+            ForEach(accessories) { d in
+                LabeledContent {
+                    Text(d.batteries.map { ($0.label.isEmpty ? "" : $0.label + " ") + "\($0.percent)%" }.joined(separator: "  "))
+                        .monospacedDigit().foregroundStyle(.secondary)
+                } label: {
+                    Label(d.name, systemImage: d.symbol)
+                }
+            }
         } header: {
-            Text("Keyboard")
+            Text("Show on the island")
         } footer: {
-            Footnote("Works from any app, on the screen you're using. Then ← → change page (in Controls: volume), ↑ ↓ change brightness in Controls, Space plays or pauses, and Esc closes, without leaving the app you're in. The voice shortcut, ⌃⌥Space, is in Voice & Claude.")
+            Footnote("Each appears briefly beside the camera, then folds away. Batteries come straight from AirPods, Beats and Magic accessories.")
+        }
+        Section {
+            Toggle("Step aside while an app is full screen", isOn: $prefs.quietInFullScreen)
+            .setting("Step aside while an app is full screen")
+            Toggle("Step aside while the screen is shared or recorded", isOn: $prefs.quietWhileSharing)
+            .setting("Step aside while the screen is shared or recorded")
+            if prefs.quietInFullScreen {
+                ForEach(prefs.quietExceptions, id: \.self) { id in
+                    LabeledContent {
+                        Button("Remove") { prefs.quietExceptions.removeAll { $0 == id } }
+                    } label: {
+                        Label(Self.appName(id), systemImage: "macwindow")
+                    }
+                }
+                Button("Keep the Island in an App's Full Screen…") { addQuietException() }
+                .setting("Keep the Island in an App's Full Screen…")
+            }
+        } header: {
+            Text("Step aside")
+        } footer: {
+            Footnote("While \(Brand.name) steps aside, alerts wait and appear as one summary when you're back. Volume and brightness still show when you change them, and ⌃⌥C still opens Controls.")
+        }
+        Section {
+            Toggle(isOn: $prefs.showOnLockScreen) {
+                Text("Show on the Lock Screen")
+                Text("Now Playing, charging, AirPods and timers stay on the notch while the Mac is locked.")
+            }
+            .disabled(!SkyLight.isAvailable)
+            .setting("Show on the Lock Screen")
+        } header: {
+            Text("Lock Screen")
+        } footer: {
+            Footnote("Anyone can see a locked Mac, so only what macOS shows there itself appears: no alert text, Shelf, calendar or personal widgets.")
+        }
+        Section {
+            goTo(.vitals, "Alerts about apps using memory, battery or CPU are in")
+        }
+    }
+
+    private static func appName(_ bundleID: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
+    }
+
+    private func addQuietException() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.prompt = "Keep the Island"
+        guard panel.runModal() == .OK, let url = panel.url,
+              let id = Bundle(url: url)?.bundleIdentifier, !prefs.quietExceptions.contains(id) else { return }
+        prefs.quietExceptions.append(id)
+    }
+
+    // MARK: Live Activities
+
+    @ViewBuilder
+    private var livePane: some View {
+        Section {
+            Toggle(isOn: $prefs.liveActivitiesTakeOver) { InfoLabel("Take over the resting island while something runs") }
+            .setting("Take over the resting island while something runs")
+            ForEach(LiveActivity.Kind.allCases) { kind in
+                Toggle(isOn: Binding(
+                    get: { prefs.liveActivityKinds.contains(kind.rawValue) },
+                    set: { on in
+                        if on { if !prefs.liveActivityKinds.contains(kind.rawValue) { prefs.liveActivityKinds.append(kind.rawValue) } }
+                        else { prefs.liveActivityKinds.removeAll { $0 == kind.rawValue } }
+                    }
+                )) { Label(kind.title, systemImage: kind.symbol) }
+            }
+        } header: {
+            Text("On the island")
+        } footer: {
+            Footnote("Its progress shows left of the camera, its time on the right.")
+        }
+
+        Section {
+            LabeledContent("Focus") {
+                HStack(spacing: 6) {
+                    Text("\(Int(prefs.pomodoroFocusMinutes)) min").monospacedDigit().foregroundStyle(.secondary)
+                    Stepper("", value: $prefs.pomodoroFocusMinutes, in: 5...90, step: 5).labelsHidden()
+                }
+            }
+            .setting("Focus")
+            LabeledContent("Break") {
+                HStack(spacing: 6) {
+                    Text("\(Int(prefs.pomodoroBreakMinutes)) min").monospacedDigit().foregroundStyle(.secondary)
+                    Stepper("", value: $prefs.pomodoroBreakMinutes, in: 1...30).labelsHidden()
+                }
+            }
+            .setting("Break")
+            Toggle("Play a sound when a timer ends", isOn: $prefs.activitySounds)
+            .setting("Play a sound when a timer ends")
+            HStack {
+                Button("5-minute Timer", systemImage: "timer") { activityCenter.startTimer(minutes: 5) }
+                .setting("5-minute Timer")
+                Button("Start Pomodoro", systemImage: "brain.head.profile") { activityCenter.startPomodoro() }
+                .setting("Start Pomodoro")
+            }
+        } header: {
+            Text("Timers & Pomodoro")
+        } footer: {
+            Footnote("Start one by voice (“set a timer for 10 minutes”, “start a pomodoro”) or from the island's right-click menu.")
+        }
+    }
+
+    // MARK: Media
+
+    @ViewBuilder
+    private var mediaPane: some View {
+        Section {
+            Picker("Show what's playing from", selection: $prefs.nowPlayingSources) {
+                ForEach(NowPlayingSources.allCases) { Text($0.title).tag($0) }
+            }
+            .setting("Show what's playing from")
+            Toggle("Hide Now Playing while the player is full screen", isOn: $prefs.hideNowPlayingInFullScreen)
+            .setting("Hide Now Playing while the player is full screen")
+            Toggle("Keep music controls while paused", isOn: $prefs.keepMusicWhenPaused)
+            .setting("Keep music controls while paused")
+            LabeledContent("Right now") {
+                Text(nowPlayingStatus).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            .setting("Right now")
+        } header: {
+            Text("Now Playing")
+        } footer: {
+            Footnote("Music, also in browsers: YouTube Music, Spotify, SoundCloud and other music sites show; YouTube, Netflix and other videos don't. Everything adds videos. Full screen hides any of them while you watch.")
+        }
+        Section {
+            Toggle("Audio visualizer", isOn: $prefs.showVisualizer)
+            .setting("Audio visualizer")
+            Picker(selection: $prefs.liveVisualizer) {
+                Text("Rhythm — no permission needed").tag(false)
+                Text("Real audio — asks once").tag(true)
+            } label: { InfoLabel("Visualizer source") }
+            .disabled(!prefs.showVisualizer)
+            .setting("Visualizer source")
+        } header: {
+            Text("Visualizer")
+        } footer: {
+            Footnote("Real audio hears sound only, never the screen, and nothing is stored or sent.")
+        }
+        Section {
+            Toggle("Replace the volume HUD", isOn: $prefs.replaceVolumeHUD)
+            .setting("Replace the volume HUD")
+            Toggle("Replace the brightness HUD", isOn: $prefs.replaceBrightnessHUD)
+            .setting("Replace the brightness HUD")
+            if !BrightnessService.isAvailable {
+                Text("Brightness control isn't available on this Mac, so the system HUD stays.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Volume and brightness")
+        }
+    }
+
+    private var nowPlayingStatus: String {
+        if let reason = mediaModel.hiddenReason { return "Hidden — \(reason)" }
+        if mediaModel.hasTrack {
+            return (mediaModel.isPlaying ? "" : "Paused · ") + "\(mediaModel.now.title) · \(mediaModel.now.app)"
+        }
+        return "Nothing playing"
+    }
+
+    // MARK: Shelf & Clipboard
+
+    @ViewBuilder
+    private var shelfPane: some View {
+        Section {
+            Toggle(isOn: $prefs.dropAnywhere) {
+                Text("Drop files anywhere on the island")
+                Text("Drag a file toward the notch and the island opens to catch it, whatever it's showing.")
+            }
+            .setting("Drop files anywhere on the island")
+            LabeledContent {
+                HStack {
+                    Slider(value: $prefs.dragCatchDistance, in: 20...400)
+                        .frame(maxWidth: 220)
+                    Text("\(Int(prefs.dragCatchDistance)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52)
+                }
+            } label: { InfoLabel("Opens when the file is within") }
+            .disabled(!prefs.dropAnywhere)
+            .setting("Opens when the file is within")
+            Toggle("Show the Shelf after dropping", isOn: $prefs.openShelfAfterDrop)
+            .setting("Show the Shelf after dropping")
+            Toggle(isOn: $prefs.shelfRemoveAfterDrop) {
+                Text("Remove items after dragging them out")
+                Text("Drop them in a folder, an email or a chat and they leave the Shelf.")
+            }
+            .setting("Remove items after dragging them out")
+            LabeledContent("Shelf holds up to") {
+                HStack(spacing: 6) {
+                    Text("\(prefs.shelfLimit) items").monospacedDigit().foregroundStyle(.secondary)
+                    Stepper("", value: $prefs.shelfLimit, in: 3...40).labelsHidden()
+                }
+            }
+            .setting("Shelf holds up to")
+            HStack {
+                Button("Show the Drop Target", systemImage: "tray.and.arrow.down", action: onTryDropZone)
+                .setting("Show the Drop Target")
+                Spacer()
+            }
+        } header: {
+            Text("Shelf")
+        } footer: {
+            Footnote("Click to select, ⌘-click to add more, ⇧-click for a range, then drag any of them to take them all. Files from Finder stay where they are; the Shelf just remembers them.")
+        }
+
+        Section {
+            Toggle(isOn: $prefs.clipboardHistory) {
+                Text("Keep recent copies in the Shelf")
+                Text("Click one to copy it again, or drag it out.")
+            }
+            .setting("Keep recent copies in the Shelf")
+            LabeledContent("Remember") {
+                HStack(spacing: 6) {
+                    Text("\(prefs.clipboardLimit) copies").monospacedDigit().foregroundStyle(.secondary)
+                    Stepper("", value: $prefs.clipboardLimit, in: 1...20).labelsHidden()
+                }
+            }
+            .disabled(!prefs.clipboardHistory)
+            .setting("Remember")
+        } header: {
+            Text("Clipboard")
+        } footer: {
+            Footnote("Never passwords, and kept in memory only. What's kept, and clearing it, is in Privacy & Data.")
         }
     }
 
@@ -997,13 +1202,13 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                 VoiceOrb(level: 0.3, active: false, thinking: true).frame(width: 34, height: 34)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Talk to \(Brand.name)").font(.headline)
-                    Text("Press and hold the island or press ⌃⌥Space, then speak: “volume 40”, “turn on glass”, “next song”, “open Safari”, “what's my battery”, “keep the Mac awake”, “show controls”. \(Brand.name) understands these instantly, offline.")
+                    Text("Press and hold the island or press ⌃⌥Space, then speak: “volume 40”, “next song”, “open Safari”, “what's my battery”. \(Brand.name) understands these instantly, offline.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Toggle("⌃⌥Space starts listening", isOn: $prefs.voiceHotkey)
             Toggle("Speak replies aloud", isOn: $prefs.spokenReplies)
+            .setting("Speak replies aloud")
             HStack {
                 Button {
                     installingCommandShortcut = true
@@ -1013,43 +1218,51 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                     }
                 } label: { Label("Add “Ask Perch” to Siri", systemImage: "plus.circle.fill") }
                 .disabled(installingCommandShortcut)
+                .setting("Add “Ask Perch” to Siri")
                 if installingCommandShortcut { ProgressView().controlSize(.small) }
             }
             if let siriStatus { Text(siriStatus).font(.caption).foregroundStyle(.secondary) }
         } header: {
             Text("Voice")
+        } footer: {
+            Footnote("The ⌃⌥Space shortcut is in General.")
         }
 
         Section {
             Toggle("Use Claude for anything \(Brand.name) doesn't understand", isOn: $prefs.claudeEnabled)
+            .setting("Use Claude for anything \(Brand.name) doesn't understand")
             LabeledContent("Claude API key") {
                 HStack(spacing: 8) {
-                SecureField("", text: $apiKeyDraft,
-                            prompt: Text(keySaved ? "Saved in your keychain" : "sk-ant-…"))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
-                    .labelsHidden()
-                Button(keySaved && apiKeyDraft.isEmpty ? "Remove" : "Save") {
-                    ClaudeKey.save(apiKeyDraft)
-                    keySaved = ClaudeKey.load() != nil
-                    apiKeyDraft = ""
-                }
-                .disabled(!keySaved && apiKeyDraft.isEmpty)
+                    SecureField("", text: $apiKeyDraft,
+                                prompt: Text(keySaved ? "Saved in your keychain" : "sk-ant-…"))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 220)
+                        .labelsHidden()
+                    Button(keySaved && apiKeyDraft.isEmpty ? "Remove" : "Save") {
+                        ClaudeKey.save(apiKeyDraft)
+                        keySaved = ClaudeKey.load() != nil
+                        apiKeyDraft = ""
+                    }
+                    .disabled(!keySaved && apiKeyDraft.isEmpty)
                 }
             }
+            .setting("Claude API key")
             Picker("Model", selection: $prefs.claudeModel) {
                 Text("Claude Opus 5.5").tag("claude-opus-5-5")
                 Text("Claude Sonnet 5.5").tag("claude-sonnet-5-5")
                 Text("Claude Fable 5.1").tag("claude-fable-5-1")
                 Text("Claude Haiku 4.5").tag("claude-haiku-4-5")
             }
+            .setting("Model")
             Picker("Effort", selection: $prefs.claudeEffort) {
                 Text("Low — quickest replies").tag("low")
                 Text("Medium").tag("medium")
                 Text("High — most thorough").tag("high")
             }
             .disabled(prefs.claudeModel == "claude-haiku-4-5")
+            .setting("Effort")
             Toggle("Let Claude run AppleScript and shell commands", isOn: $prefs.claudeAllowScripts)
+            .setting("Let Claude run AppleScript and shell commands")
             if prefs.claudeAllowScripts {
                 Label("Every script waits for you to click Allow on the island, and is refused if you don't answer within 30 seconds.", systemImage: "hand.raised.fill")
                     .font(.caption)
@@ -1058,7 +1271,72 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
         } header: {
             Text("Claude")
         } footer: {
-            Footnote("Requests \(Brand.name) can't handle itself are sent to Anthropic's API with your key, together with what \(Brand.name) can do. Your key is stored in the macOS keychain. Claude can change \(Brand.name)'s settings, adjust volume and brightness, open apps and links, and read the island's status.")
+            Footnote("Requests \(Brand.name) can't handle itself are sent to Anthropic's API with your key, which is stored in the macOS keychain. Claude can change \(Brand.name)'s settings, adjust volume and brightness, open apps and links, and read the island's status.")
+        }
+    }
+
+    // MARK: iPhone & Health
+
+    @ViewBuilder
+    private var phonePane: some View {
+        Section {
+            LabeledContent("iPhone") {
+                if let phone = deviceBatteries.devices.first(where: { $0.symbol == "iphone" || $0.symbol == "ipad" }) {
+                    Text("\(phone.batteries.first?.percent ?? 0)% · \(phone.updated.formatted(.relative(presentation: .named)))")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Not set up").foregroundStyle(.secondary)
+                }
+            }
+            .setting("iPhone")
+            HStack {
+                Button("Add the \(Brand.name) Battery Shortcut", systemImage: "plus.circle") {
+                    phoneShortcutStatus = "Preparing…"
+                    deviceBatteries.installShortcut { error in
+                        phoneShortcutStatus = error ?? "Added — now set up the automation on your iPhone (below)."
+                    }
+                }
+                .setting("Add the \(Brand.name) Battery Shortcut")
+                Spacer()
+                Button("Show Folder") {
+                    try? FileManager.default.createDirectory(at: DeviceBatteries.inbox, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(DeviceBatteries.inbox)
+                }
+            }
+            if let phoneShortcutStatus { Text(phoneShortcutStatus).font(.caption).foregroundStyle(.secondary) }
+        } header: {
+            Text("iPhone battery")
+        } footer: {
+            Footnote("Apple doesn't share the iPhone's battery with Mac apps, so a small shortcut saves it to iCloud Drive. 1) Click Add — it syncs to your iPhone. 2) On the iPhone: Shortcuts › Automation › New › Battery Level (or Charger) › Run “Perch Battery” › Run Immediately.")
+        }
+
+        Section {
+            LabeledContent("Today's activity") {
+                if let t = healthSync.today {
+                    Text([t.steps.map { "\($0.formatted()) steps" }, t.move.map { "\(Int($0)) kcal" }]
+                        .compactMap { $0 }.joined(separator: " · ") + " · " + t.updated.formatted(date: .omitted, time: .shortened))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Not set up").foregroundStyle(.secondary)
+                }
+            }
+            .setting("Today's activity")
+            HStack {
+                Button("Copy the File Format") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("steps=8421\nmove=412\nmoveGoal=500\nexercise=24\nexerciseGoal=30\nstand=9\nstandGoal=12\nheart=72", forType: .string)
+                }
+                .setting("Copy the File Format")
+                Spacer()
+                Button("Show Folder") {
+                    try? FileManager.default.createDirectory(at: DeviceBatteries.inbox, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(DeviceBatteries.inbox)
+                }
+            }
+        } header: {
+            Text("Health from iPhone")
+        } footer: {
+            Footnote("Health data stays on your iPhone unless you send it. In Shortcuts on the iPhone: 1) Find Health Samples for Steps, Active Energy, Exercise Minutes and Stand Hours, today. 2) Put the totals in a Text action, one per line: steps=, move=, exercise=, stand=. 3) Save File to Shortcuts › Perch › health.txt, replacing it. 4) Run it every hour with an automation.")
         }
     }
 
@@ -1078,11 +1356,23 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                 statTile("Patterns found", "\(usage.insights.count)", "sparkles")
             }
             .padding(.vertical, 2)
+            LabeledContent("Daily screen-time goal (Mac Rings)") {
+                HStack(spacing: 6) {
+                    Text("\(Int(prefs.screenTimeGoal)) h").monospacedDigit().foregroundStyle(.secondary)
+                    Stepper("", value: $prefs.screenTimeGoal, in: 1...16).labelsHidden()
+                }
+            }
+            .setting("Daily screen-time goal (Mac Rings)")
+            Picker("Screen Time widget", selection: $screenTimeStyle) {
+                ForEach(ScreenTimeStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .setting("Screen Time widget")
         }
 
-        Section("Learned patterns") {
+        Section {
             if usage.insights.isEmpty {
-                Text("\(Brand.name) is still learning. Patterns appear after a few days of normal use.").foregroundStyle(.secondary)
+                Text(prefs.learnFromUsage ? "\(Brand.name) is still learning. Patterns appear after a few days of normal use."
+                                          : "Learning is off.").foregroundStyle(.secondary)
             }
             ForEach(usage.insights) { insight in
                 HStack(alignment: .top, spacing: 10) {
@@ -1104,6 +1394,10 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                     }
                 }
             }
+        } header: {
+            Text("Learned patterns")
+        } footer: {
+            Footnote("Learning, and clearing what's been learned, are in Privacy & Data.")
         }
 
         Section("Most used apps · last 7 days") {
@@ -1152,24 +1446,6 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                 }
             }
         }
-
-        Section {
-            Toggle("Learn from how I use this Mac", isOn: $prefs.learnFromUsage)
-            LabeledContent("Daily screen-time goal (Mac Rings)") {
-                HStack(spacing: 6) {
-                    Text("\(Int(prefs.screenTimeGoal)) h").monospacedDigit().foregroundStyle(.secondary)
-                    Stepper("", value: $prefs.screenTimeGoal, in: 1...16).labelsHidden()
-                }
-            }
-            HStack {
-                Text("Everything stays on this Mac, in ~/Library/Application Support/Perch/Usage.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Clear History", role: .destructive) { usage.clear() }
-            }
-        } header: {
-            Text("Privacy")
-        }
     }
 
     private func statTile(_ title: String, _ value: String, _ symbol: String) -> some View {
@@ -1182,177 +1458,169 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
     }
 
-    private var sensitivityHint: String {
-        let distance = Int(140 - 120 * prefs.swipeSensitivity)
-        switch prefs.swipeSensitivity {
-        case ..<0.3: return "Deliberate — about \(distance) pt of swipe"
-        case ..<0.7: return "Balanced — about \(distance) pt of swipe"
-        default: return "Light — about \(distance) pt of swipe"
+    // MARK: Privacy & Data
+
+    @ViewBuilder
+    private var privacyPane: some View {
+        Section {
+            LabeledContent {
+                Button("Clear…") { confirmClearUsage = true }
+            } label: {
+                Text("Usage patterns")
+                Text("App time and \(Brand.name) actions, for Insights and suggestions")
+            }
+            .setting("Usage patterns")
+            LabeledContent {
+                HStack(spacing: 8) {
+                    Picker("Keep Vitals history for", selection: $prefs.vitalsHistoryDays) {
+                        ForEach([1, 3, 7, 14, 30], id: \.self) { Text($0 == 1 ? "1 day" : "\($0) days").tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Button("Clear…") { confirmClearVitals = true }
+                }
+            } label: {
+                Text("Vitals history")
+                Text("Each app's memory, CPU and battery readings, so Vitals knows what's usual")
+            }
+            .setting("Vitals history")
+            LabeledContent {
+                Text(prefs.clipboardHistory ? "Last \(prefs.clipboardLimit)" : "Off").foregroundStyle(.secondary)
+            } label: {
+                Text("Clipboard copies")
+                Text("In memory only, never passwords; gone when \(Brand.name) quits")
+            }
+            .setting("Clipboard copies")
+            LabeledContent {
+                Button("Clear…") { confirmClearShelf = true }
+            } label: {
+                Text("Shelf")
+                Text("Links to files you dropped, and screenshots kept until you remove them")
+            }
+            .setting("Shelf")
+            LabeledContent {
+                Text(keySaved ? "In your keychain" : "None").foregroundStyle(.secondary)
+            } label: {
+                Text("Claude API key")
+                Text("Change or remove it in Voice & Claude")
+            }
+            .setting("Claude API key")
+        } header: {
+            Text("What \(Brand.name) keeps")
+        } footer: {
+            Footnote("Nothing here leaves this Mac. Claude, when you turn it on, sends only the request you make.")
+        }
+        Section("Learning") {
+            Toggle(isOn: $prefs.learnFromUsage) {
+                Text("Learn from how I use this Mac")
+                Text("Finds patterns for Insights and suggestions.")
+            }
+            .setting("Learn from how I use this Mac")
+        }
+        .confirmationDialog("Clear usage history?", isPresented: $confirmClearUsage) {
+            Button("Clear History", role: .destructive) { usage.clear() }
+            .setting("Clear History")
+        } message: {
+            Text("Insights and learned patterns start again from today.")
+        }
+        .confirmationDialog("Clear the Shelf?", isPresented: $confirmClearShelf) {
+            Button("Clear the Shelf", role: .destructive, action: onClearShelf)
+            .setting("Clear the Shelf")
+        } message: {
+            Text("Everything on the Shelf is removed. Files from Finder stay where they are.")
+        }
+        .confirmationDialog("Clear Vitals history?", isPresented: $confirmClearVitals) {
+            Button("Clear History", role: .destructive) { VitalsMonitor.shared.clearHistory() }
+        } message: {
+            Text("Vitals forgets every app's usual size and starts learning again.")
         }
     }
 
-    // MARK: Clock
+    // MARK: About & Help
 
     @ViewBuilder
-    private var clock: some View {
-        Section("Time zone") {
-            let zone = time.timeZone
-            LabeledContent("Zone", value: "\(zone.localizedName(for: .standard, locale: .current) ?? zone.identifier)")
-            LabeledContent("Identifier", value: "\(zone.identifier) · \(TimeZone.gmtOffsetString(zone.secondsFromGMT()))")
-            Text("macOS sets this from your location when “Set time zone automatically” is on in System Settings › General › Date & Time.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private var aboutPane: some View {
+        Section {
+            HStack(spacing: 14) {
+                if let skin = Skin.find(prefs.skinID) {
+                    SkinArtIcon(skin: skin, size: 66).frame(width: 54, height: 54)
+                } else {
+                    PerchMarkIcon(size: 66).frame(width: 54, height: 54)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(Brand.name) \(UpdateService.currentVersion) (build \(UpdateService.currentBuild))").font(.title3.bold())
+                    Text("Your notch, doing something useful.").foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
         }
-        Section("Apple time") {
+        Section {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "envelope.circle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Send feedback").font(.headline)
+                    Text("It opens an email with your \(Brand.name) version, macOS and Mac model already filled in.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("Send Feedback…") { reports.sendFeedback() }.buttonStyle(.borderedProminent)
+                .setting("Send Feedback…")
+            }
+        } header: {
+            Text("Feedback")
+        }
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: accessibilityGranted ? "checkmark.shield.fill" : "keyboard.badge.exclamationmark")
+                    .foregroundStyle(accessibilityGranted ? .green : .orange)
+                Text(accessibilityGranted ? "Accessibility: volume and brightness keys are on" : "Accessibility is off — see General")
+            }
+            ForEach(FeatureHealth.items(nowPlayingLive: mediaModel.nowPlayingLive)) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: item.status == .ok ? "checkmark.circle.fill" : "arrow.uturn.down.circle.fill")
+                        .foregroundStyle(item.status == .ok ? .green : .orange)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name)
+                        if case .fallback(let why) = item.status {
+                            Text(why).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Feature Health")
+        } footer: {
+            Footnote("\(Brand.name) uses a few parts of macOS that Apple doesn't officially offer. If an update removes one, that feature falls back as shown here instead of breaking.")
+        }
+        Section {
+            let zone = time.timeZone
+            LabeledContent("Time zone", value: "\(zone.localizedName(for: .standard, locale: .current) ?? zone.identifier) · \(TimeZone.gmtOffsetString(zone.secondsFromGMT()))")
+            .setting("Time zone")
             if let sync = time.sync {
                 LabeledContent("Server", value: "\(sync.server)\(sync.address.map { " (\($0))" } ?? "")")
+                .setting("Server")
                 LabeledContent("Mac clock vs Apple", value: ClockTile.offsetString(-sync.offset))
+                .setting("Mac clock vs Apple")
                 LabeledContent("Last synced", value: sync.at.formatted(date: .omitted, time: .standard))
+                .setting("Last synced")
             } else if let error = time.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             } else {
                 Label("Syncing with \(time.server)…", systemImage: "clock.arrow.circlepath")
             }
             Button("Sync Now") { time.refresh() }
-        }
-        Section("Clock face") {
-            ClockFacePicker()
-                .frame(height: 194)
-                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        }
-        Section {
-            Toggle("Show seconds", isOn: $prefs.showSeconds)
-        } footer: {
-            Footnote("Faces after iPhone StandBy. Click the Clock widget on the island to flip through them.")
-        }
-    }
-
-    // MARK: Media & HUDs
-
-    @ViewBuilder
-    private var media: some View {
-        Section("HUDs") {
-            Toggle("Replace the volume HUD", isOn: $prefs.replaceVolumeHUD)
-            Toggle("Replace the brightness HUD", isOn: $prefs.replaceBrightnessHUD)
-            if !BrightnessService.isAvailable {
-                Text("Brightness control isn't available on this Mac, so the system HUD stays.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        Section {
-            Picker("Show what's playing from", selection: $prefs.nowPlayingSources) {
-                ForEach(NowPlayingSources.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("Stay quiet while the player is full screen", isOn: $prefs.hideNowPlayingInFullScreen)
-            Toggle("Keep music controls while paused", isOn: $prefs.keepMusicWhenPaused)
-            Toggle("Audio visualizer", isOn: $prefs.showVisualizer)
-            Picker("Visualizer", selection: $prefs.liveVisualizer) {
-                Text("Rhythm — no permission needed").tag(false)
-                Text("Real audio — asks once").tag(true)
-            }
-            .disabled(!prefs.showVisualizer)
-            LabeledContent("Right now") {
-                Text(nowPlayingStatus).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
+            .setting("Sync Now")
         } header: {
-            Text("Now Playing")
+            Text("Apple time")
         } footer: {
-            Footnote("Works with every app — Music, Spotify, Podcasts, and songs in Safari, Chrome or any browser (YouTube Music, Spotify and Apple Music on the web). Videos stay off the island unless you choose Everything, and nothing appears over a full-screen film. Rhythm draws a beat-locked pattern for each song and needs no permission. Real audio follows the actual sound: macOS asks once for “System Audio Recording Only” (sound, never the screen); it's turned into bar heights on this Mac and never stored or sent.")
-        }
-    }
-
-    private var nowPlayingStatus: String {
-        if let reason = mediaModel.hiddenReason { return "Hidden — \(reason)" }
-        if mediaModel.hasTrack {
-            return (mediaModel.isPlaying ? "" : "Paused · ") + "\(mediaModel.now.title) · \(mediaModel.now.app)"
-        }
-        return "Nothing playing"
-    }
-
-    // MARK: Alerts
-
-    @ViewBuilder
-    private var alerts: some View {
-        Section {
-            Toggle("Charging and battery warnings", isOn: $prefs.batteryAlerts)
-            Toggle("Bluetooth devices connecting", isOn: $prefs.bluetoothAlerts)
-            Toggle("Focus mode changes", isOn: $prefs.focusAlerts)
-        } header: {
-            Text("Show on the island")
-        } footer: {
-            Footnote("Each appears briefly beside the camera, then folds away. The unlock and lock animations live in Lock & Unlock.")
-        }
-        Section {
-            Toggle("Step aside while an app is full screen", isOn: $prefs.quietInFullScreen)
-            Toggle("Step aside while the screen is shared or recorded", isOn: $prefs.quietWhileSharing)
-            if prefs.quietInFullScreen {
-                ForEach(prefs.quietExceptions, id: \.self) { id in
-                    LabeledContent {
-                        Button("Remove") { prefs.quietExceptions.removeAll { $0 == id } }
-                    } label: {
-                        Label(Self.appName(id), systemImage: "macwindow")
-                    }
-                }
-                Button("Keep the Island in an App's Full Screen…") { addQuietException() }
-            }
-        } header: {
-            Text("Quiet")
-        } footer: {
-            Footnote("While \(Brand.name) steps aside, alerts wait and appear as one summary when you're back. Volume and brightness still show when you change them, and ⌃⌥C still opens Controls.")
-        }
-    }
-
-    private static func appName(_ bundleID: String) -> String {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-            .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? bundleID
-    }
-
-    private func addQuietException() {
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.allowedContentTypes = [.application]
-        panel.prompt = "Keep the Island"
-        guard panel.runModal() == .OK, let url = panel.url,
-              let id = Bundle(url: url)?.bundleIdentifier, !prefs.quietExceptions.contains(id) else { return }
-        prefs.quietExceptions.append(id)
-    }
-
-    // MARK: Siri & Feedback
-
-    @ViewBuilder
-    private var feedbackPane: some View {
-        Section {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "envelope.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(.blue)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Send feedback").font(.headline)
-                    Text("Tell us what you expected and what happened. It opens an email with your \(Brand.name) version, macOS and Mac model already filled in.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            HStack {
-                Button("Send Feedback…") { reports.sendFeedback() }.buttonStyle(.borderedProminent)
-                Spacer()
-                Text(Brand.feedbackEmail).foregroundStyle(.secondary).textSelection(.enabled)
-            }
+            Footnote("The Clock widget checks the Mac's clock against Apple's time servers. macOS sets the time zone from your location when “Set time zone automatically” is on.")
         }
         #if DEBUG
         Section {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "waveform.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(LinearGradient(colors: [.purple, .pink, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Tell Claude what to change").font(.headline)
-                    Text("Say “Hey Siri, \(FeedbackService.shortcutName)”, then speak. Perch confirms on the island and saves it to an inbox that Claude reads every time you talk to it in this project.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
             HStack {
                 Button {
                     installingShortcut = true
@@ -1362,32 +1630,69 @@ Footnote("Click an item to select it, ⌘-click to add more, ⇧-click for a ran
                         siriStatus = error ?? "Shortcuts opened — click Add Shortcut, then try “Hey Siri, \(FeedbackService.shortcutName)”."
                     }
                 } label: {
-                    Label("Add to Siri", systemImage: "plus.circle.fill")
+                    Label("Add “\(FeedbackService.shortcutName)” to Siri", systemImage: "plus.circle.fill")
                 }
-                .buttonStyle(.borderedProminent)
                 .disabled(installingShortcut)
-                if installingShortcut { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Show Inbox") { feedback.revealInbox() }
-            }
-            if let siriStatus {
-                Text(siriStatus).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        Section("Recent") {
-            if feedback.recent.isEmpty {
-                Text("Nothing yet.").foregroundStyle(.secondary)
+                .setting("Show Inbox")
             }
             ForEach(feedback.recent.reversed()) { entry in
-                HStack(alignment: .top) {
-                    Image(systemName: entry.source == "siri" ? "waveform" : "text.bubble")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18)
-                    Text(entry.text)
-                }
+                Text(entry.text).foregroundStyle(.secondary)
             }
+        } header: {
+            Text("Tell Claude what to change (Debug builds)")
         }
         #endif
+        Section {
+            HStack {
+                Spacer()
+                Button("Quit \(Brand.name)", role: .destructive) { NSApp.terminate(nil) }
+                .setting("Quit \(Brand.name)")
+            }
+        }
+    }
+}
+
+/// Icon, name and one sentence at the top of every pane, so you always know where you are.
+struct PaneHeader: View {
+    let pane: SettingsView.Pane
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                PaneIcon(pane: pane, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pane.title).font(.system(size: 17, weight: .semibold))
+                    Text(pane.subtitle).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+struct PaneIcon: View {
+    let pane: SettingsView.Pane
+    let size: CGFloat
+    var body: some View {
+        Image(systemName: pane.symbol)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).fill(pane.tint.gradient))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Shown only where the default differs from what we recommend, because Perch must ask first.
+struct RecommendedBadge: View {
+    var body: some View {
+        Text("Recommended")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+            .foregroundStyle(Color.accentColor)
     }
 }
 
@@ -1630,7 +1935,7 @@ private struct ClockFacePicker: View {
 
 /// Said wherever an animation choice is overridden, so nothing looks selectable but does nothing.
 struct ReducedMotionNote: View {
-    var text = "Reduce motion is on, so this plays as a short fade. Turn it off in Appearance › Motion to see each style."
+    var text = "Reduce motion is on, so this plays as a short fade. Turn it off in Motion to see each style."
     var body: some View {
         Label(text, systemImage: "figure.walk.motion")
             .font(.caption)

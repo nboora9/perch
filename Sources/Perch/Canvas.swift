@@ -39,7 +39,7 @@ enum Item: Hashable, Codable {
             return CGSize(width: Preferences.shared.glanceWidth, height: 40)
         case .part(.trackInfo): return CGSize(width: 210, height: 30)
         case .part(let p): return CGSize(width: PartPlugin.info(for: p, customs: customs).width, height: 22)
-        case .tile(.vitals): return VitalsTile.size
+        case .tile(let t) where t.fixedSize != nil: return t.fixedSize!
         case .tile(let t): return CGSize(width: IslandLayout.width(of: t, customs: customs), height: 132)
         }
     }
@@ -89,6 +89,9 @@ struct Placement: Identifiable, Codable, Equatable {
 struct IslandCanvas: Codable, Equatable, Identifiable {
     var id = UUID()
     var placements: [Placement] = []
+    /// Hidden from the open island (the eye in the editor's page strip); kept, arranged,
+    /// ready to bring back. Nil in older saves: shown.
+    var hidden: Bool? = nil
 
     func contains(_ item: Item) -> Bool { placements.contains { $0.item == item } }
 }
@@ -112,6 +115,27 @@ struct IslandDesign: Codable, Equatable {
         self.pages = pages
         self.controls = controls
         self.hover = hover
+    }
+
+    /// Where a new page goes: at the end, but in front of an empty page there. An empty
+    /// page is waiting to be filled, so it always stays last.
+    var newPageIndex: Int {
+        var i = pages.count
+        while i > 0, pages[i - 1].placements.isEmpty { i -= 1 }
+        return i
+    }
+
+    /// Adds a page in front of any empty page at the end; returns where it went.
+    @discardableResult
+    mutating func addPage(_ page: IslandCanvas) -> Int {
+        let i = newPageIndex
+        pages.insert(page, at: i)
+        return i
+    }
+
+    /// Pages in the same order, empty ones moved to the end.
+    static func emptyLast(_ pages: [IslandCanvas]) -> [IslandCanvas] {
+        pages.filter { !$0.placements.isEmpty } + pages.filter { $0.placements.isEmpty }
     }
 
     // Older saves have no `controls`; decoding must not throw the whole design away.
@@ -328,15 +352,74 @@ enum CanvasGeometry {
     }
 
     /// The Vitals page: one tall widget, centred under the camera.
-    static func vitalsPage() -> IslandCanvas {
-        let size = VitalsTile.size
-        return IslandCanvas(placements: [Placement(item: .tile(.vitals), x: 0, y: barHeight + 6 + size.height / 2,
+    static func vitalsPage() -> IslandCanvas { fullPage(.vitals) }
+
+    /// A page holding one full-page widget (Vitals, Your Mac, Today), centred under the camera.
+    static func fullPage(_ tile: Tile) -> IslandCanvas {
+        let size = tile.fixedSize ?? Item.tile(tile).baseSize(customs: [])
+        return IslandCanvas(placements: [Placement(item: .tile(tile), x: 0, y: barHeight + 6 + size.height / 2,
                                                    w: size.width, h: size.height)])
     }
 
-    /// Control Center, notch-sized: three sliders stacked under the camera, a row of
+    /// The page refresh: a page holding just System and Network becomes Your Mac; one holding
+    /// just Clock and Battery Health (with any of the Timer, Keep Awake and Lock buttons, which
+    /// Today has built in) becomes Today. Pages arranged any other way are left alone.
+    /// A full page still at an earlier version's size (Today grew rows for your devices)
+    /// takes its current size. Pages someone resized to anything else keep their size.
+    static func resizedFullPages(_ pages: [IslandCanvas], earlier: [Tile: [CGSize]]) -> [IslandCanvas] {
+        pages.map { page in
+            guard page.placements.count == 1, case .tile(let t) = page.placements[0].item,
+                  t.fixedSize != nil, let old = earlier[t],
+                  let w = page.placements[0].w, let h = page.placements[0].h,
+                  old.contains(CGSize(width: w, height: h)) else { return page }
+            var p = fullPage(t)
+            p.id = page.id
+            p.placements[0].id = page.placements[0].id
+            return p
+        }
+    }
+
+    /// Screen Time grew into a page: a page holding only the Rings tile at its old standard
+    /// size becomes the full Screen Time page. Anything arranged otherwise is left alone.
+    static func screenTimePages(_ pages: [IslandCanvas]) -> [IslandCanvas] {
+        pages.map { page in
+            guard page.placements.count == 1, page.placements[0].item == .tile(.rings),
+                  page.placements[0].w == nil || page.placements[0].h == nil else { return page }
+            let size = ScreenTimePage.size
+            var p = page
+            p.placements[0].x = 0
+            p.placements[0].y = barHeight + 6 + size.height / 2
+            p.placements[0].scale = 1
+            p.placements[0].w = size.width
+            p.placements[0].h = size.height
+            return p
+        }
+    }
+
+    static func refreshedPages(_ pages: [IslandCanvas]) -> [IslandCanvas] {
+        pages.map { page in
+            var tiles = Set<Tile>(), parts = Set<Part>()
+            for p in page.placements {
+                switch p.item {
+                case .tile(let t): tiles.insert(t)
+                case .part(let part): parts.insert(part)
+                }
+            }
+            if tiles == [.system, .network], parts.isEmpty { return fullPage(.mac) }
+            if tiles == [.clock, .batteryHealth], parts.isSubset(of: [.timerButton, .awakeButton, .lockButton]) {
+                return fullPage(.today)
+            }
+            return page
+        }
+    }
+
+    /// The Controls panel in modules: tiles that follow what you're doing, quick actions,
+    /// and the sliders, with Edit small in the corner.
+    static func defaultControls() -> IslandCanvas { fullPage(.controls) }
+
+    /// The Controls before modules: three sliders stacked under the camera, a row of
     /// round toggles beneath them.
-    static func defaultControls() -> IslandCanvas {
+    static func classicControls() -> IslandCanvas {
         let top = barHeight + 8
         var placements: [Placement] = []
         for (i, part) in [Part.brightnessSlider, .volumeSlider, .keyboardSlider].enumerated() {
@@ -352,9 +435,16 @@ enum CanvasGeometry {
         return IslandCanvas(placements: placements)
     }
 
-    /// The Glance, centred just under the camera.
+    /// Resting while music plays: the cover and play/pause either side of the camera, slim,
+    /// so the menu bar stays clear. The title and the skip buttons are a hover away.
+    static func defaultResting() -> IslandCanvas {
+        IslandCanvas(placements: balanced(left: [.part(.artwork)], right: [.part(.playPause)]))
+    }
+
+    /// Hovering: the date and the time either side of the camera, calm and small. (The
+    /// Glance strip is in the palette for anyone who wants more.)
     static func defaultHover() -> IslandCanvas {
-        IslandCanvas(placements: [Placement(item: .part(.glance), x: 0, y: barHeight + 4 + 20)])
+        IslandCanvas(placements: balanced(left: [.part(.date)], right: [.part(.clock)]))
     }
 
     /// Where an item sits beside the camera: `side` -1 is left, 1 right; `slot` counts
@@ -404,9 +494,9 @@ enum CanvasGeometry {
         ])
     }
 
-    /// Locking: the lock snaps shut opposite the time.
+    /// Locking: the lock snaps shut beside the battery, opposite the time.
     static func defaultLock() -> IslandCanvas {
-        IslandCanvas(placements: balanced(left: [.part(.lockGlyph)], right: [.part(.clock)]))
+        IslandCanvas(placements: balanced(left: [.part(.lockGlyph), .part(.battery)], right: [.part(.clock)]))
     }
 
     static func design(compact: CompactLayout, layout: IslandLayout, customs: [CustomWidget]) -> IslandDesign {
@@ -527,5 +617,131 @@ enum Magnet {
             top += height + gap
         }
         return out
+    }
+}
+
+// MARK: - Page arrangements
+
+/// Ready-made ways to lay out what's on a page, offered while editing it: pick one and
+/// everything moves into place with the standard spacing, centred under the camera.
+enum PageArrangement: String, CaseIterable, Identifiable {
+    case centred, row, column, mainSide, grid
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .centred: return "Centred"
+        case .row: return "Side by side"
+        case .column: return "Stacked"
+        case .mainSide: return "Main + side"
+        case .grid: return "Grid"
+        }
+    }
+
+    /// Whether it makes sense for this many widgets.
+    func applies(to count: Int) -> Bool {
+        switch self {
+        case .centred: return count == 1
+        case .row, .column: return count >= 2
+        case .mainSide: return count >= 2
+        case .grid: return count >= 3
+        }
+    }
+
+    /// The page laid out this way, or nil if it doesn't apply. Small parts on the menu bar
+    /// row stay where they are.
+    func arranged(_ canvas: IslandCanvas, customs: [CustomWidget], bar: CGFloat) -> IslandCanvas? {
+        let gap = Magnet.gap
+        let movable = canvas.placements.indices.filter {
+            canvas.placements[$0].isTile || canvas.placements[$0].frame(customs: customs).minY >= bar - 1
+        }
+        guard applies(to: movable.count) else { return nil }
+        // Reading order, as Tidy uses.
+        let ordered = movable.sorted { a, b in
+            let fa = canvas.placements[a].frame(customs: customs), fb = canvas.placements[b].frame(customs: customs)
+            if abs(fa.minY - fb.minY) > min(fa.height, fb.height) / 2 { return fa.minY < fb.minY }
+            return fa.minX < fb.minX
+        }
+        let sizes = Dictionary(uniqueKeysWithValues: ordered.map { ($0, canvas.placements[$0].size(customs: customs)) })
+        let top = bar + 6
+        var frames: [Int: CGRect] = [:]
+
+        switch self {
+        case .centred:
+            let i = ordered[0], s = sizes[i]!
+            frames[i] = CGRect(x: -s.width / 2, y: top, width: s.width, height: s.height)
+        case .row:
+            let width = ordered.map { sizes[$0]!.width }.reduce(0, +) + gap * CGFloat(ordered.count - 1)
+            var x = -width / 2
+            for i in ordered {
+                let s = sizes[i]!
+                frames[i] = CGRect(x: x, y: top, width: s.width, height: s.height)
+                x += s.width + gap
+            }
+        case .column:
+            var y = top
+            for i in ordered {
+                let s = sizes[i]!
+                frames[i] = CGRect(x: -s.width / 2, y: y, width: s.width, height: s.height)
+                y += s.height + gap
+            }
+        case .mainSide:
+            // The biggest widget leads; the rest stack beside it, centred against it.
+            let main = ordered.max { sizes[$0]!.width * sizes[$0]!.height < sizes[$1]!.width * sizes[$1]!.height }!
+            let side = ordered.filter { $0 != main }
+            let m = sizes[main]!
+            let sideW = side.map { sizes[$0]!.width }.max() ?? 0
+            let sideH = side.map { sizes[$0]!.height }.reduce(0, +) + gap * CGFloat(max(side.count - 1, 0))
+            let width = m.width + gap + sideW
+            let left = -width / 2
+            let height = max(m.height, sideH)
+            frames[main] = CGRect(x: left, y: top + (height - m.height) / 2, width: m.width, height: m.height)
+            var y = top + (height - sideH) / 2
+            for i in side {
+                let s = sizes[i]!
+                frames[i] = CGRect(x: left + m.width + gap + (sideW - s.width) / 2, y: y, width: s.width, height: s.height)
+                y += s.height + gap
+            }
+        case .grid:
+            let columns = 2
+            let rows = stride(from: 0, to: ordered.count, by: columns).map { Array(ordered[$0..<min($0 + columns, ordered.count)]) }
+            var colW = [CGFloat](repeating: 0, count: columns)
+            for row in rows { for (c, i) in row.enumerated() { colW[c] = max(colW[c], sizes[i]!.width) } }
+            let width = colW.reduce(0, +) + gap * CGFloat(columns - 1)
+            var y = top
+            for row in rows {
+                var x = -width / 2
+                let h = row.map { sizes[$0]!.height }.max() ?? 0
+                for (c, i) in row.enumerated() {
+                    let s = sizes[i]!
+                    frames[i] = CGRect(x: x + (colW[c] - s.width) / 2, y: y, width: s.width, height: s.height)
+                    x += colW[c] + gap
+                }
+                y += h + gap
+            }
+        }
+
+        var out = canvas
+        for (i, f) in frames {
+            out.placements[i].x = f.midX
+            out.placements[i].y = f.midY
+        }
+        return out
+    }
+
+    /// The arrangements that fit inside `bounds` (x from the centre line, y from the top),
+    /// with the one that suits the page best first: the most compact, favouring wide over
+    /// tall, as the island grows sideways more gracefully than down.
+    static func options(for canvas: IslandCanvas, customs: [CustomWidget], bar: CGFloat,
+                        maxWidth: CGFloat, maxBottom: CGFloat) -> [(PageArrangement, IslandCanvas)] {
+        let fitting: [(PageArrangement, IslandCanvas, CGFloat)] = allCases.compactMap { a in
+            guard let laid = a.arranged(canvas, customs: customs, bar: bar) else { return nil }
+            let frames = laid.placements.map { $0.frame(customs: customs) }
+            let minX = frames.map(\.minX).min() ?? 0, maxX = frames.map(\.maxX).max() ?? 0
+            let bottom = frames.map(\.maxY).max() ?? 0
+            guard maxX - minX <= maxWidth, bottom <= maxBottom else { return nil }
+            return (a, laid, (maxX - minX) + (bottom - bar) * 1.8)
+        }
+        return fitting.sorted { $0.2 < $1.2 }.map { ($0.0, $0.1) }
     }
 }

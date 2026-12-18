@@ -243,3 +243,14 @@ struct VitalsDetectorTests {
         }
     }
 }
+
+@Suite("Vitals remembers its tab")
+struct VitalsLastUsedTests {
+    @Test func lastUsedOpensOnThePickedTab() {
+        #expect(VitalsOpensOn.lastUsed.lens(onBattery: true, last: .cpu) == .cpu)
+        #expect(VitalsOpensOn.lastUsed.lens(onBattery: true, last: nil) == .energy)
+        #expect(VitalsOpensOn.lastUsed.lens(onBattery: false, last: nil) == .memory)
+        #expect(VitalsOpensOn.energy.lens(onBattery: false, last: .cpu) == .energy)
+        #expect(VitalsOpensOn.lastUsed.title == "Last used")
+    }
+}

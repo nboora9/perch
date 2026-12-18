@@ -2,6 +2,21 @@ import SwiftUI
 import AppKit
 import Combine
 
+/// "The Agents page isn't on your island — add it?": shown when a click leads to a page you
+/// don't have (or have hidden).
+struct PagePrompt: Identifiable, Equatable {
+    let id = UUID()
+    let tile: Tile
+    let name: String
+    let symbol: String
+    /// The page is there but hidden: the button shows it instead of adding one.
+    let hidden: Bool
+
+    static func size(notch: CGSize) -> CGSize {
+        CGSize(width: max(notch.width + 300, 490), height: max(notch.height, 32) + 54)
+    }
+}
+
 /// What the island is currently doing.
 enum IslandMode: Equatable {
     case collapsed      // matches the notch exactly
@@ -9,6 +24,7 @@ enum IslandMode: Equatable {
     case expanded       // full widget surface
     case controls       // the Control Center panel
     case activity       // a Live Activity, opened up with its controls
+    case agents         // AI agents, opened up: who's working, waiting, done
 }
 
 /// One battery on a device: AirPods have three (left, right, case).
@@ -52,6 +68,25 @@ struct Transient: Equatable, Identifiable {
     let id = UUID()
     let kind: Kind
     var duration: TimeInterval = 1.7
+    /// Where clicking it goes: an alert you can act on opens the place to act.
+    var target: Target? = nil
+
+    enum Target: Equatable {
+        /// The Vitals page, on one app's details (or just the page).
+        case vitals(app: String?)
+        /// A link: a meeting's Join.
+        case open(URL)
+    }
+
+    /// The marker an alert you can click carries after its title.
+    static let opensMarker = " ›"
+
+    /// An alert that opens somewhere when clicked; its title says so with a ›.
+    static func actionable(symbol: String, title: String, detail: String?, tint: TintColor,
+                           target: Target, duration: TimeInterval) -> Transient {
+        Transient(kind: .alert(symbol: symbol, title: title + opensMarker, detail: detail, tint: tint),
+                  duration: duration, target: target)
+    }
 
     static func == (a: Transient, b: Transient) -> Bool { a.id == b.id }
 
@@ -111,6 +146,7 @@ final class IslandState: ObservableObject {
         didSet {
             guard oldValue != mode else { return }
             previousMode = oldValue
+            MediaLog.note("mode \(oldValue) -> \(mode)")
             // Settings › Island: start on page 1 each time, unless it should remember.
             if mode == .collapsed, !Preferences.shared.openToLastPage, page != 0 { page = 0 }
         }
@@ -141,6 +177,13 @@ final class IslandState: ObservableObject {
     static let unlockPage = -3
     static let lockPage = -4
     static let hoverMusicPage = -5
+    /// You clicked through to a page that isn't on the island: offer to add it.
+    @Published var pagePrompt: PagePrompt?
+    private var pagePromptWork: DispatchWorkItem?
+
+    /// An agent finished or needs you: its card, in place of the resting island.
+    @Published var agentCard: AgentCard?
+    private var agentCardWork: DispatchWorkItem?
     /// The lock or unlock moment playing right now.
     @Published var moment: Moment?
     /// A file is being dragged near this island: it opens into a drop target to catch it.
@@ -173,7 +216,7 @@ final class IslandState: ObservableObject {
 
     /// Items on a canvas that have something to show right now, where they sit on this screen.
     func shown(_ canvas: IslandCanvas, prefs: Preferences, live: LiveContext) -> [Placement] {
-        CanvasGeometry.resolved(canvas.placements.filter { live.isVisible($0.item, customs: prefs.customWidgets) },
+        CanvasGeometry.resolved(canvas.placements.filter { live.isVisible($0.item, customs: prefs.customWidgets) && prefs.isAvailable($0.item) },
                                 notch: notchSize, physical: hasPhysicalNotch, customs: prefs.customWidgets)
     }
 
@@ -194,11 +237,14 @@ final class IslandState: ObservableObject {
     func musicGlance(prefs: Preferences, live: LiveContext) -> [Placement]? {
         guard live.showMusic, !prefs.design.hoverMusic.placements.isEmpty else { return nil }
         let items = shown(prefs.design.hoverMusic, prefs: prefs, live: live)
-        return items.isEmpty ? nil : items
+        if items.isEmpty { return nil }
+        // Agents at work stay in sight while you look at the music.
+        guard live.hasAgents, !editing, !prefs.design.hoverMusic.contains(.part(.agents)) else { return items }
+        return items + [agentsBadge(beside: items, prefs: prefs)]
     }
 
     func currentPage(prefs: Preferences) -> IslandCanvas? {
-        let pages = prefs.design.pages
+        let pages = prefs.shownPages
         guard !pages.isEmpty else { return nil }
         return pages[min(page, pages.count - 1)]
     }
@@ -264,15 +310,20 @@ final class IslandState: ObservableObject {
             }
             return CGSize(width: notchSize.width + 190, height: max(notchSize.height, 36))
         }
+        if pagePrompt != nil, !isOpenPanel { return PagePrompt.size(notch: notchSize) }
+        if let agentCard, !isOpenPanel { return AgentStyle.cardSize(agentCard.kind, notch: notchSize) }
         let customs = prefs.customWidgets
         if let moment {
             let items = shown(moment.canvas(prefs.design), prefs: prefs, live: live)
             return CanvasGeometry.size(of: items, notch: notchSize, physical: hasPhysicalNotch, customs: customs, open: false)
         }
-        let resting = shown(prefs.design.resting, prefs: prefs, live: live)
+        let resting = restingShown(prefs: prefs, live: live)
         let rest = CanvasGeometry.size(of: resting, notch: notchSize, physical: hasPhysicalNotch, customs: customs, open: false)
         switch mode {
         case .collapsed:
+            if agentsTakeOver(prefs: prefs, live: live) {
+                return CGSize(width: notchSize.width + 2 * (AgentStyle.takeoverWing(prefs.agentsWing) + Transient.alertChrome), height: max(notchSize.height, 32))
+            }
             if let a = takeover(prefs: prefs) {
                 return CGSize(width: notchSize.width + 2 * (Self.activityWing(a) + Transient.alertChrome),
                               height: max(notchSize.height, 32))
@@ -280,6 +331,8 @@ final class IslandState: ObservableObject {
             return rest
         case .activity:
             return CGSize(width: max(notchSize.width + 200, 380), height: max(notchSize.height, 32) + 112)
+        case .agents:
+            return AgentStyle.listSize(rows: AgentCenter.shared.ledger.sessions.count, notch: notchSize)
         case .peek:
             // While music plays, the music Glance; otherwise the resting island plus
             // whatever is arranged on the Hover canvas.
@@ -308,7 +361,7 @@ final class IslandState: ObservableObject {
 
     /// The island is open as a panel (a page, Controls, an activity): transients show
     /// inside it, along the camera row, instead of replacing it.
-    var isOpenPanel: Bool { [.expanded, .controls, .activity].contains(mode) && !editing }
+    var isOpenPanel: Bool { [.expanded, .controls, .activity, .agents].contains(mode) && !editing }
 
     // MARK: live activities
 
@@ -318,6 +371,149 @@ final class IslandState: ObservableObject {
         // Placed on the resting island as a part instead? Then it lives there, not here.
         if prefs.design.resting.contains(.part(.liveActivity)) { return nil }
         return ActivityCenter.shared.top
+    }
+
+    /// How things share the resting island: nothing hides anything else.
+    /// - Agents alone: their count takes both wings (working on the left, waiting or done on the right).
+    /// - Agents with music, a timer or anything you placed: a small agents badge joins them, on
+    ///   the side with more room. Music keeps its place.
+    /// - Needing you still opens a card over everything, unless it's a quiet time.
+    func agentsTakeOver(prefs: Preferences, live: LiveContext, resting: IslandCanvas? = nil) -> Bool {
+        let resting = resting ?? prefs.design.resting
+        guard live.hasAgents, !editing, !resting.contains(.part(.agents)) else { return false }
+        return shown(resting, prefs: prefs, live: live).isEmpty && takeover(prefs: prefs) == nil
+    }
+
+    /// The badge's identity stays the same, so it doesn't re-animate on every change.
+    static let agentsBadgeID = UUID(uuidString: "A6E17500-0000-4000-8000-000000000001")!
+
+    /// The resting island's items, plus the agents badge when agents are active beside
+    /// something else.
+    func restingShown(prefs: Preferences, live: LiveContext, resting: IslandCanvas? = nil) -> [Placement] {
+        let resting = resting ?? prefs.design.resting
+        let items = shown(resting, prefs: prefs, live: live)
+        guard live.hasAgents, !editing, !items.isEmpty, !resting.contains(.part(.agents)) else { return items }
+        if live.showMusic, let music = musicWithAgents(items, prefs: prefs) { return music }
+        return items + [agentsBadge(beside: items, prefs: prefs)]
+    }
+
+    static let previousID = UUID(uuidString: "A6E17500-0000-4000-8000-000000000002")!
+    static let nextID = UUID(uuidString: "A6E17500-0000-4000-8000-000000000003")!
+
+    /// Music on the resting island and agents at work: the island has to grow for the agents'
+    /// ring, so the room is used. The ring sits beside the album art; the other side gets
+    /// previous · play/pause · next. Only for a resting island of plain music controls; any
+    /// other arrangement keeps itself and gains the badge.
+    private func musicWithAgents(_ items: [Placement], prefs: Preferences) -> [Placement]? {
+        let music: Set<Item> = [.part(.artwork), .part(.playPause), .part(.previous), .part(.next)]
+        guard items.allSatisfy({ music.contains($0.item) }),
+              let art = items.first(where: { $0.item == .part(.artwork) }) else { return nil }
+        let artSide: CGFloat = art.x < 0 ? -1 : 1
+        func id(_ item: Item, _ fallback: UUID) -> UUID { items.first { $0.item == item }?.id ?? fallback }
+
+        // Each wing is listed from the camera outward.
+        var near = CanvasGeometry.wing([.part(.artwork), .part(.agents)], side: artSide, notch: notchSize)
+        let controls: [Item] = artSide < 0 ? [.part(.previous), .part(.playPause), .part(.next)]
+                                           : [.part(.next), .part(.playPause), .part(.previous)]
+        var far = CanvasGeometry.wing(controls, side: -artSide, notch: notchSize)
+        // Outer edges line up, so neither side ends in an empty strip: the ring and the last
+        // control are pinned to the outside.
+        let nearEdge = near.map { abs($0.x) + $0.size(customs: []).width / 2 }.max() ?? 0
+        let farEdge = far.map { abs($0.x) + $0.size(customs: []).width / 2 }.max() ?? 0
+        let outer = max(nearEdge, farEdge)
+        if farEdge < outer { for i in far.indices { far[i].x -= artSide * (outer - farEdge) } }
+        // The album art sits midway between the camera and the ring, not pushed up against it.
+        if let r = near.firstIndex(where: { $0.item == .part(.agents) }),
+           let a = near.firstIndex(where: { $0.item == .part(.artwork) }) {
+            let ringWidth = near[r].size(customs: []).width
+            near[r].x = artSide * (outer - ringWidth / 2)
+            let camera = notchSize.width / 2 + CanvasGeometry.cameraClearance
+            near[a].x = artSide * ((camera + outer - ringWidth) / 2)
+        }
+
+        let bar = CanvasGeometry.bar(notchSize)
+        var all = near + far
+        for i in all.indices {
+            all[i].y = bar / 2
+            switch all[i].item {
+            case .part(.artwork): all[i].id = art.id
+            case .part(.agents): all[i].id = Self.agentsBadgeID
+            case .part(.playPause): all[i].id = id(.part(.playPause), UUID())
+            case .part(.previous): all[i].id = id(.part(.previous), Self.previousID)
+            case .part(.next): all[i].id = id(.part(.next), Self.nextID)
+            default: break
+            }
+        }
+        return CanvasGeometry.resolved(all, notch: notchSize, physical: hasPhysicalNotch, customs: prefs.customWidgets)
+    }
+
+    /// The agents badge, in the top row just outside `items`, on the side with more room.
+    private func agentsBadge(beside items: [Placement], prefs: Preferences) -> Placement {
+        let customs = prefs.customWidgets
+        let left = items.map { -$0.frame(customs: customs).minX }.max() ?? 0
+        let right = items.map { $0.frame(customs: customs).maxX }.max() ?? 0
+        let side: CGFloat = left < right ? -1 : 1
+        let width = Item.part(.agents).baseSize(customs: customs).width
+        var badge = Placement(item: .part(.agents), x: side * (max(left, right, notchSize.width / 2) + 8 + width / 2),
+                              y: CanvasGeometry.bar(notchSize) / 2)
+        badge.id = Self.agentsBadgeID
+        return badge
+    }
+
+    /// Shows an agent's card; results go by themselves, a request stays until it's answered.
+    func showAgentCard(_ card: AgentCard) {
+        agentCardWork?.cancel()
+        withAnimation(.island) { agentCard = card }
+        let stay: TimeInterval? = card.kind == .approval ? nil : (card.kind == .done ? 9 : 14)
+        guard let stay else { return }
+        scheduleCardDismiss(card.id, after: stay)
+    }
+
+    private func scheduleCardDismiss(_ id: UUID, after delay: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.agentCard?.id == id else { return }
+            // Not while you're reading it.
+            if self.pointerInside() { self.scheduleCardDismiss(id, after: 2); return }
+            withAnimation(.island) { self.agentCard = nil }
+        }
+        agentCardWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func showPagePrompt(_ prompt: PagePrompt) {
+        pagePromptWork?.cancel()
+        withAnimation(.island) {
+            mode = .collapsed
+            pagePrompt = prompt
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pagePrompt?.id == prompt.id else { return }
+            if self.pointerInside() { self.showPagePromptLater(prompt); return }
+            withAnimation(.island) { self.pagePrompt = nil }
+        }
+        pagePromptWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+
+    private func showPagePromptLater(_ prompt: PagePrompt) {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pagePrompt?.id == prompt.id else { return }
+            if self.pointerInside() { self.showPagePromptLater(prompt); return }
+            withAnimation(.island) { self.pagePrompt = nil }
+        }
+        pagePromptWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    func dismissPagePrompt() {
+        pagePromptWork?.cancel()
+        withAnimation(.island) { pagePrompt = nil }
+    }
+
+    func dismissAgentCard(_ id: UUID? = nil) {
+        guard let card = agentCard, id == nil || card.id == id || card.approvalID == id else { return }
+        agentCardWork?.cancel()
+        withAnimation(.island) { agentCard = nil }
     }
 
     /// Wing width for an activity's compact view: room for its value, nothing more.
@@ -380,7 +576,9 @@ final class IslandState: ObservableObject {
         guard NSWorkspace.shared.isVoiceOverEnabled else { return }
         let text: String
         switch t.kind {
-        case .alert(_, let title, let detail, _): text = [title, detail].compactMap { $0 }.joined(separator: ", ")
+        case .alert(_, let title, let detail, _):
+            let name = t.target == nil ? title : String(title.dropLast(Transient.opensMarker.count))
+            text = [name, detail].compactMap { $0 }.joined(separator: ", ") + (t.target == nil ? "" : ". Click the island to see more.")
         case .device(let name, _, let batteries):
             text = ([name + " connected"] + batteries.map { "\($0.label.isEmpty ? "" : $0.label + " ")\($0.percent) percent" }).joined(separator: ", ")
         case .charging(let percent, _): text = "Charging, \(percent) percent"
@@ -399,7 +597,7 @@ final class IslandState: ObservableObject {
     var swipeEdge: Edge?
 
     func cyclePage(forward: Bool, prefs: Preferences = .shared) {
-        let count = prefs.design.pages.count
+        let count = prefs.shownPages.count
         guard count > 1 else { return }
         let next = forward ? (page + 1) % count : (page - 1 + count) % count
         pageEdge = swipeEdge ?? (forward ? .trailing : .leading)
@@ -416,7 +614,7 @@ final class IslandState: ObservableObject {
 
     /// Keeps the shown page legal after the layout changes.
     func clampPage(prefs: Preferences) {
-        let count = prefs.design.pages.count
+        let count = prefs.shownPages.count
         if page >= count { withAnimation(.island) { page = max(count - 1, 0) } }
     }
 }

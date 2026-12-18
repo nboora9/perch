@@ -4,10 +4,16 @@ import Foundation
 enum Tile: Hashable, Codable {
     case media, calendar, clock, battery, shelf, rings, smartStack
     case system, network, speedTest, batteryHealth, storage, health, vitals
+    /// Full pages built from the Page Kit: Your Mac (System + Network), Today (Clock + Battery).
+    case mac, today
+    /// The Controls panel, in modules that follow what you're doing.
+    case controls
+    /// AI Agents: who's working, who needs you, what finished.
+    case agents
     case custom(UUID)
 
     static let builtIns: [Tile] = [.media, .calendar, .clock, .battery, .shelf, .rings, .smartStack,
-                                   .system, .network, .speedTest, .batteryHealth, .storage, .health, .vitals]
+                                   .system, .network, .speedTest, .batteryHealth, .storage, .health, .vitals, .mac, .today, .agents]
 
     /// Round-trips through a plain string so tiles can travel through drag and drop.
     var token: String {
@@ -26,6 +32,10 @@ enum Tile: Hashable, Codable {
         case .storage: return "storage"
         case .health: return "health"
         case .vitals: return "vitals"
+        case .mac: return "mac"
+        case .today: return "today"
+        case .controls: return "controls"
+        case .agents: return "agents"
         case .custom(let id): return "custom:\(id.uuidString)"
         }
     }
@@ -46,9 +56,27 @@ enum Tile: Hashable, Codable {
         case "storage": self = .storage
         case "health": self = .health
         case "vitals": self = .vitals
+        case "mac": self = .mac
+        case "today": self = .today
+        case "controlsPanel", "controls": self = .controls
+        case "agents": self = .agents
         default:
             guard token.hasPrefix("custom:"), let id = UUID(uuidString: String(token.dropFirst(7))) else { return nil }
             self = .custom(id)
+        }
+    }
+}
+
+extension Tile {
+    /// Pages that have a size of their own, rather than the standard 132-point-high tile.
+    var fixedSize: CGSize? {
+        switch self {
+        case .vitals: return VitalsTile.size
+        case .mac: return MacTile.size
+        case .today: return TodayTile.size
+        case .controls: return ControlsPanel.size
+        case .agents: return AgentsTile.size
+        default: return nil
         }
     }
 }
@@ -120,6 +148,10 @@ struct IslandLayout: Codable, Equatable {
         case .storage: return 200
         case .health: return 240
         case .vitals: return VitalsTile.size.width
+        case .mac: return MacTile.size.width
+        case .today: return TodayTile.size.width
+        case .controls: return ControlsPanel.size.width
+        case .agents: return AgentsTile.size.width
         case .custom(let id): return customs.first { $0.id == id }?.size.width ?? 160
         }
     }

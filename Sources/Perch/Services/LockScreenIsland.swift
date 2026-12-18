@@ -197,8 +197,8 @@ struct LockIslandView: View {
     private var nowPlaying: some View {
         VStack(spacing: 8) {
             VStack(spacing: 1) {
-                Text(media.now.title).islandLabel(.semibold, size: 13).lineLimit(1)
-                Text(media.now.artist).islandLabel(.medium, size: 11).foregroundStyle(.secondary).lineLimit(1)
+                Text(media.shownTitle).islandLabel(.semibold, size: 13).lineLimit(1)
+                Text(media.shownArtist).islandLabel(.medium, size: 11).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack(spacing: 28) {
                 button("backward.fill", label: "Previous", action: media.previous)

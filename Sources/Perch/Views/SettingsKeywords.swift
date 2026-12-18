@@ -1,22 +1,25 @@
 extension SettingsView.Pane {
-    /// Words people search for that a pane covers without using them in a label.
+    /// Words people search for that a pane covers without using them in a label,
+    /// including the names of the panes these settings used to live in.
     var keywords: String {
         switch self {
-        case .general: return "permissions accessibility login startup update version crash report quit welcome tour notch"
-        case .appearance: return "look theme dark light glass tint color colour corner radius shadow animation motion material"
-        case .island: return "layout edit arrange widgets pages controls panel buttons custom widget"
-        case .live: return "timer pomodoro download airdrop recording charging airpods iphone battery health activity"
-        case .hover: return "glance peek pointer hover delay width timing area zone near reach sensitivity"
-        case .moments: return "lock unlock animation moment lock screen locked"
-        case .shelf: return "drop drag files screenshot shelf clipboard copy paste history select multiple remove"
-        case .gestures: return "trackpad swipe scroll pinch click gesture keyboard shortcut hotkey volume brightness continuous pages haptic effect transition animation slide flip direction reverse natural"
-        case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
-        case .insights: return "usage screen time privacy patterns"
+        case .features: return "features tools switch on off enable disable important interrupt star vitals your mac today meetings join markets stocks ai agents claude code codex coming soon background"
+        case .general: return "login startup launch keyboard shortcut hotkey update version haptic welcome tour notch screens displays"
+        case .appearance: return "look theme dark light glass tint color colour corner radius shadow material skin clock face seconds"
+        case .motion: return "animation motion reduce speed unlock lock moment hover style bounce fade page effect transition skin animations"
+        case .layout: return "layout edit arrange widgets pages controls panel island widgets custom widget glance linger keep open"
+        case .pointer: return "hover pointer cursor delay timing area zone near reach glance peek trackpad swipe scroll pinch click gesture gestures continuous direction sensitivity"
+        case .alerts: return "notifications charging battery bluetooth airpods focus quiet full screen sharing recording do not disturb"
+        case .live: return "timer pomodoro download airdrop recording live activity"
+        case .media: return "music now playing spotify youtube video visualizer volume brightness hud huds"
+        case .shelf: return "drop drag files screenshot shelf clipboard copy paste history select multiple remove drops"
         case .vitals: return "memory battery cpu energy performance slow hot fan drain leak sleep awake activity monitor process quit force restart app rules low power"
-        case .clock: return "time zone clock face seconds apple time sync"
-        case .media: return "music now playing spotify youtube video visualizer volume brightness hud"
-        case .alerts: return "notifications charging bluetooth focus quiet full screen sharing do not disturb"
-        case .feedback: return "feedback email bug report contact"
+        case .agents: return "ai agents claude code codex chatgpt cursor hooks approve allow deny permission done finished notify script terminal vs code"
+        case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
+        case .phone: return "iphone ipad phone battery health steps rings activity shortcut"
+        case .insights: return "usage screen time patterns charts goal rings"
+        case .privacy: return "privacy data history clear delete erase keep usage learning keychain"
+        case .about: return "about help feedback email bug report crash diagnostics feature health permissions accessibility time sync server clock quit version"
         }
     }
 }

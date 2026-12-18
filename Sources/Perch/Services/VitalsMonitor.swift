@@ -29,7 +29,11 @@ final class VitalsMonitor: ObservableObject {
     /// A finding worth saying on the island (the controller decides whether now is a good time).
     var onFinding: ((VitalsFinding) -> Void)?
     /// The Mac woke from a long sleep that cost battery (morning report).
-    var onOvernight: ((_ lostPercent: Int, _ hours: Double, _ darkWakes: Int?) -> Void)?
+    var onOvernight: ((_ lostPercent: Int, _ hours: Double, _ report: SleepReport?) -> Void)?
+    /// Memory is running out, or the Mac is hot: said once per episode.
+    var onAlert: ((VitalsAlert) -> Void)?
+    private var memoryWarned = false
+    private var heatWarned = false
     /// The battery passed the Low Power Mode threshold (Settings › Vitals) with Low Power Mode off.
     var onLowPower: ((_ percent: Int, _ biggestDrain: String?) -> Void)?
     private var suggestedLowPower = false
@@ -63,6 +67,9 @@ final class VitalsMonitor: ObservableObject {
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         nc.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+        // Heat arrives as an event too: check at once instead of waiting for the next sample.
+        NotificationCenter.default.addObserver(self, selector: #selector(thermalChanged),
+                                               name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
         reschedule()
         sampleSoon()
     }
@@ -86,6 +93,8 @@ final class VitalsMonitor: ObservableObject {
 
     var interval: TimeInterval {
         if viewers > 0 { return 5 }
+        // Switched off in Settings › Features: a slow check keeps battery estimates alive, nothing more.
+        if !prefs.isOn(.vitals) { return 300 }
         return (context.onBattery ? prefs.vitalsSamplingBattery : prefs.vitalsSamplingPower).interval
     }
 
@@ -119,6 +128,7 @@ final class VitalsMonitor: ObservableObject {
                 self.learn(apps, keepDays: historyDays)
                 self.detect(rules: rules, gap: gap)
                 self.checkLowPower()
+                self.checkMemoryAndHeat()
                 completion?()
             }
         }
@@ -150,6 +160,28 @@ final class VitalsMonitor: ObservableObject {
         if threshold <= 20, prefs.vitalsMomentLowBattery, prefs.batteryAlerts { suggestedLowPower = true; return }
         suggestedLowPower = true
         onLowPower?(context.percent, batterySummary(top: 1)?.names.first)
+    }
+
+    /// Each warning is said once, then not again until the condition has cleared.
+    private func checkMemoryAndHeat() {
+        let mine = Bundle.main.bundlePath
+        let others = apps.filter { $0.id != mine }
+        if let alert = VitalsEngine.memoryWarning(pressure: context.pressure, diskFree: diskFree, apps: others) {
+            if !memoryWarned, prefs.vitalsWarnMemory { onAlert?(alert) }
+            memoryWarned = true
+        } else if context.pressure == 0 {
+            memoryWarned = false
+        }
+        if let alert = VitalsEngine.heatWarning(thermal: context.thermal, apps: others) {
+            if !heatWarned, prefs.vitalsWarnHeat { onAlert?(alert) }
+            heatWarned = true
+        } else if context.thermal == .nominal || context.thermal == .fair {
+            heatWarned = false
+        }
+    }
+
+    @objc private func thermalChanged() {
+        DispatchQueue.main.async { self.sampleSoon() }
     }
 
     /// Daily medians for "unusual for that app". Saved now and then, never more than a day's worth per app per day.
@@ -315,6 +347,39 @@ final class VitalsMonitor: ObservableObject {
             .sorted { $0.seconds > $1.seconds }
     }
 
+    #if DEBUG
+    /// What one sample costs Perch itself, measured on this Mac: CPU time and energy for a run of
+    /// background samples and of page-open samples, plus reading the power log once.
+    func measureCost(samples n: Int = 20, done: @escaping (String) -> Void) {
+        let ctx = context
+        queue.async {
+            func usage() -> (cpu: Double, energy: Double) {
+                var ri = rusage_info_v4()
+                _ = withUnsafeMutablePointer(to: &ri) {
+                    $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+                }
+                return (Double(ri.ri_user_time + ri.ri_system_time) * self.timebase / 1e6, Double(ri.ri_billed_energy) / 1e6)
+            }
+            func run(_ label: String, _ body: () -> Void) -> (ms: Double, mJ: Double) {
+                let a = usage(); body(); let b = usage()
+                return ((b.cpu - a.cpu) / Double(n), (b.energy - a.energy) / Double(n))
+            }
+            let background = run("background") { for _ in 0..<n { _ = Self.readContext(); _ = self.sample(detailed: false, context: ctx); _ = Self.swapUsed(); _ = Self.diskFree() } }
+            let detailed = run("detailed") { for _ in 0..<n { _ = Self.readContext(); _ = self.sample(detailed: true, context: ctx); _ = Self.swapUsed(); _ = Self.diskFree() } }
+            let a = usage(); _ = Self.powerLog().map { VitalsEngine.sleepReport(log: $0, since: Date().addingTimeInterval(-36_000)) }; let b = usage()
+            var out = "samples=\(n)\n"
+            out += String(format: "background_ms_per_sample=%.2f mJ=%.1f\n", background.ms, background.mJ)
+            out += String(format: "detailed_ms_per_sample=%.2f mJ=%.1f\n", detailed.ms, detailed.mJ)
+            out += String(format: "powerlog_ms=%.0f (child process pmset not counted)\n", b.cpu - a.cpu)
+            for (name, every) in [("lighter", 120.0), ("balanced", 60.0), ("detailed", 30.0)] {
+                out += String(format: "cpu_percent_%@=%.4f\n", name, background.ms / (every * 1000) * 100)
+            }
+            out += String(format: "cpu_percent_page_open_5s=%.3f\n", detailed.ms / 5000 * 100)
+            DispatchQueue.main.async { done(out) }
+        }
+    }
+    #endif
+
     // MARK: actions
 
     enum QuitResult { case quit, refused, notRunning }
@@ -377,9 +442,17 @@ final class VitalsMonitor: ObservableObject {
             guard let self else { return }
             let now = Self.readContext()
             let lost = start.percent - now.percent
-            let wakes = Self.darkWakeCount().flatMap { w in start.darkWakes.map { w - $0 } }
-            if start.onBattery, hours >= 3, lost >= 3 { self.onOvernight?(lost, hours, wakes) }
             self.sampleSoon()
+            guard start.onBattery, hours >= 3, lost >= 3 else { return }
+            // Why it woke: read the power log once, only for a night worth reporting (it's ~2 s of CPU).
+            self.queue.async {
+                var report = Self.powerLog().map { VitalsEngine.sleepReport(log: $0, since: start.at) }
+                if report == nil || report?.wakes == 0,
+                   let count = Self.darkWakeCount().flatMap({ w in start.darkWakes.map { w - $0 } }), count > 0 {
+                    report = SleepReport(wakes: count)
+                }
+                DispatchQueue.main.async { self.onOvernight?(lost, hours, report) }
+            }
         }
     }
 
@@ -467,6 +540,9 @@ final class VitalsMonitor: ObservableObject {
         }
         return nil
     }
+
+    /// macOS's power log: every sleep, wake and why. Read only for a morning report.
+    static func powerLog() -> String? { run("/usr/bin/pmset", ["-g", "log"]) }
 
     private static func run(_ tool: String, _ args: [String]) -> String? {
         let p = Process()

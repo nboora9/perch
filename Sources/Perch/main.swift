@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // First run: the welcome tour teaches the island and asks for permissions one at a time.
         UserDefaults.standard.set(true, forKey: "hasLaunchedBefore")
+        Onboarding.shared.onEditIsland = { [weak self] in self?.controller.editIsland() }
         if !Onboarding.hasRun {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Onboarding.shared.start() }
         }
@@ -119,6 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             controller.showSettings()   // General shows the result
         }
     }
+}
+
+// Run as an AI agent's hook (`perch-hook claude`): pass the event to the running Perch and
+// exit, before anything of the app starts.
+if let i = CommandLine.arguments.firstIndex(of: "--agent-hook") {
+    AgentHookClient.run(Array(CommandLine.arguments[(i + 1)...]))
 }
 
 let app = NSApplication.shared

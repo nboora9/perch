@@ -112,11 +112,15 @@ enum VitalsLens: String, CaseIterable, Codable, Identifiable {
 }
 
 enum VitalsOpensOn: String, CaseIterable, Codable, Identifiable {
-    case automatic, energy, memory, cpu
+    /// Last used: the tab you left it on, kept across closing the island and relaunching.
+    case lastUsed, automatic, energy, memory, cpu
     var id: String { rawValue }
-    var title: String { self == .cpu ? "CPU" : rawValue.capitalized }
-    func lens(onBattery: Bool) -> VitalsLens {
+    var title: String {
+        switch self { case .lastUsed: return "Last used"; case .cpu: return "CPU"; default: return rawValue.capitalized }
+    }
+    func lens(onBattery: Bool, last: VitalsLens? = nil) -> VitalsLens {
         switch self {
+        case .lastUsed: return last ?? (onBattery ? .energy : .memory)
         case .automatic: return onBattery ? .energy : .memory
         case .energy: return .energy
         case .memory: return .memory
@@ -238,6 +242,23 @@ struct VitalsFinding: Equatable, Identifiable {
     let title: String
     let detail: String
     let symbol: String
+}
+
+/// A one-off warning about the whole Mac (memory, heat), naming the app behind it when there is one.
+struct VitalsAlert: Equatable {
+    let id: String
+    let title: String
+    let detail: String
+    let symbol: String
+    let appID: String?
+}
+
+/// What happened while the Mac slept.
+struct SleepReport: Equatable {
+    struct Reason: Equatable { let name: String; let count: Int }
+    var wakes = 0
+    var awakeSeconds: Double = 0
+    var reasons: [Reason] = []
 }
 
 /// macOS processes Vitals can name and explain. The rest stay as their process name.
@@ -490,6 +511,84 @@ enum VitalsEngine {
             case .energy: return a.estimatedWatts > b.estimatedWatts
             }
         }
+    }
+
+    // MARK: memory running out, heat, and the night
+
+    /// Said before macOS's "Your system has run out of application memory": memory pressure is
+    /// critical, or elevated with too little disk left for swap to grow into.
+    static func memoryWarning(pressure: Int, diskFree: Double, apps: [VitalsApp]) -> VitalsAlert? {
+        let lowDisk = diskFree > 0 && diskFree < lowDiskForSwap
+        guard pressure >= 2 || (pressure >= 1 && lowDisk) else { return nil }
+        let top = apps.filter { !$0.isSystem }.max { $0.memory < $1.memory }
+        let detail: String
+        if lowDisk {
+            detail = "only \(bytes(diskFree)) of disk left"
+        } else {
+            detail = top.map { "\($0.name) uses \(bytes($0.memory))" } ?? "close what you don't need"
+        }
+        return VitalsAlert(id: "memory", title: "Memory is running out", detail: detail,
+                           symbol: "memorychip", appID: top?.id)
+    }
+
+    /// Swap needs room on the startup disk; below this, macOS starts running out of memory.
+    static let lowDiskForSwap = 10_000_000_000.0
+
+    /// Said when macOS reports the Mac as hot, naming the app doing the work: the fans and the
+    /// slowdown are the symptom, kernel_task is macOS cooling it, the app is the cause.
+    static func heatWarning(thermal: ProcessInfo.ThermalState, apps: [VitalsApp]) -> VitalsAlert? {
+        guard thermal == .serious || thermal == .critical else { return nil }
+        let top = apps.filter { !$0.isSystem && $0.cpu >= 0.5 }.max { $0.cpu < $1.cpu }
+        let detail = top.map { "\($0.name) · \(Int(($0.cpu * 100).rounded()))% CPU" } ?? "macOS is cooling it"
+        return VitalsAlert(id: "heat", title: "Your Mac is hot", detail: detail,
+                           symbol: "thermometer.high", appID: top?.id)
+    }
+
+    /// What woke the Mac while it slept, read from the power log (`pmset -g log`) after `since`.
+    static func sleepReport(log: String, since: Date) -> SleepReport {
+        var report = SleepReport()
+        var counts: [String: Int] = [:]
+        for line in log.split(separator: "\n") where line.contains(" DarkWake ") && line.contains("due to ") {
+            guard line.count > 25, let at = logDate.date(from: String(line.prefix(25))), at >= since else { continue }
+            report.wakes += 1
+            let due = line.range(of: "due to ").map { String(line[$0.upperBound...]) } ?? ""
+            let cause = due.range(of: " Using").map { String(due[..<$0.lowerBound]) } ?? due
+            counts[wakeReason(cause), default: 0] += 1
+            if let secs = line.range(of: #"(\d+) secs"#, options: .regularExpression) {
+                report.awakeSeconds += Double(line[secs].split(separator: " ")[0]) ?? 0
+            }
+        }
+        report.reasons = counts.map { SleepReport.Reason(name: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
+        return report
+    }
+
+    /// The power log's wake cause, in words.
+    static func wakeReason(_ cause: String) -> String {
+        let c = cause.lowercased()
+        if c.contains("wifibt") || c.contains("arpt") || c.contains("wlan") || c.contains("bluetooth") { return "Wi-Fi or Bluetooth" }
+        if c.contains("rtc/maintenance") { return "network upkeep" }
+        if c.contains("rtc/sleepservice") { return "background tasks" }
+        if c.contains("usb") { return "USB devices" }
+        if c.contains("rtc/") || c.contains("rtc ") { return "scheduled wakes" }
+        return "other causes"
+    }
+
+    private static let logDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
+        return f
+    }()
+
+    /// The morning report: what was lost and mostly why (under the camera), how often it woke (beside it).
+    static func sleepMessage(lost: Int, hours: Double, report: SleepReport?) -> (title: String, detail: String) {
+        let h = "\(Int(hours.rounded())) h"
+        guard let report, report.wakes > 0 else { return ("Lost \(lost)% while asleep", h) }
+        let detail = "woke \(report.wakes)× in \(h)"
+        guard let top = report.reasons.first, top.name != "other causes" else { return ("Lost \(lost)% while asleep", detail) }
+        let how = top.count * 2 > report.wakes ? "mostly" : "most often"
+        return ("Lost \(lost)% asleep · \(how) \(top.name)", detail)
     }
 
     // MARK: formatting

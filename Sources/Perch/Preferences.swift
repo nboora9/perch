@@ -179,6 +179,10 @@ final class Preferences: ObservableObject {
     @Published var vitalsMomentCharger: Bool { didSet { d.set(vitalsMomentCharger, forKey: "vitalsMomentCharger") } }
     @Published var vitalsMomentLowBattery: Bool { didSet { d.set(vitalsMomentLowBattery, forKey: "vitalsMomentLowBattery") } }
     @Published var vitalsMomentMorning: Bool { didSet { d.set(vitalsMomentMorning, forKey: "vitalsMomentMorning") } }
+    /// Warn before macOS runs out of application memory.
+    @Published var vitalsWarnMemory: Bool { didSet { d.set(vitalsWarnMemory, forKey: "vitalsWarnMemory") } }
+    /// Say when the Mac is hot, and which app is heating it.
+    @Published var vitalsWarnHeat: Bool { didSet { d.set(vitalsWarnHeat, forKey: "vitalsWarnHeat") } }
     /// The same alert waits at least this many hours before it's said again.
     @Published var vitalsRepeatHours: Double { didSet { d.set(vitalsRepeatHours, forKey: "vitalsRepeatHours") } }
     /// Bundle ID (or app name) → VitalsAppRule.
@@ -205,7 +209,7 @@ final class Preferences: ObservableObject {
 
     /// Every Vitals choice back to the recommended setup (the page itself stays as it is).
     func restoreVitalsDefaults() {
-        vitalsOpensOn = .automatic
+        vitalsOpensOn = .lastUsed
         vitalsBatteryCostLimit = 15
         vitalsMemoryLimitGB = 0
         vitalsWarnSleepBlockers = true
@@ -216,18 +220,54 @@ final class Preferences: ObservableObject {
         vitalsMomentUnplug = true
         vitalsMomentCharger = true
         vitalsMomentLowBattery = true
-        vitalsMomentMorning = false
+        vitalsMomentMorning = true
+        vitalsWarnMemory = true
+        vitalsWarnHeat = true
         vitalsRepeatHours = 1
         vitalsHistoryDays = 7
         vitalsRestartFirst = true
         vitalsAllowForceQuit = true
     }
 
+    // MARK: Restore Recommended (Motion, Pointer & Gestures)
+    // The same values `init` falls back to when nothing is saved; Settings' tests keep them in step.
+
+    /// How many Motion settings differ from their recommended value.
+    var motionChanges: Int {
+        [reduceMotion != false, motion != .smooth, skinMoments != true, hoverStyle != .swell, hoverSpeed != 1,
+         idlePresence != true, unlockStyle != .cascade, unlockDuration != 2.5,
+         lockMoment != true, lockStyle != .swell, lockDuration != 1.1, momentSpeed != 1, pageEffect != .slide]
+            .filter { $0 }.count
+    }
+
+    func restoreMotionDefaults() {
+        reduceMotion = false; motion = .smooth; skinMoments = true
+        hoverStyle = .swell; hoverSpeed = 1
+        idlePresence = true; unlockStyle = .cascade; unlockDuration = 2.5
+        lockMoment = true; lockStyle = .swell; lockDuration = 1.1
+        momentSpeed = 1; pageEffect = .slide
+    }
+
+    /// How many Pointer & Gestures settings differ from their recommended value (each changed gesture counts).
+    var pointerChanges: Int {
+        [expandOnHover != true, hoverReach != .near, hoverDelay != 0.08, hoverGrace != 0.3,
+         swipeToChangePage != true, swipeRightForNext != true, continuousSwipe != false,
+         swipeSensitivity != 0.5, scrollToOpen != true, optionScrollTarget != .volume]
+            .filter { $0 }.count + gestureMap.count
+    }
+
+    func restorePointerDefaults() {
+        expandOnHover = true; hoverReach = .near; hoverDelay = 0.08; hoverGrace = 0.3
+        gestureMap = [:]
+        swipeToChangePage = true; swipeRightForNext = true; continuousSwipe = false
+        swipeSensitivity = 0.5; scrollToOpen = true; optionScrollTarget = .volume
+    }
+
     /// Adds the Vitals page (at the end) or takes it away, to match the switch.
     private func applyVitalsPage() {
         let has = design.pageIndex(containing: .tile(.vitals)) != nil
         if vitalsPage && !has {
-            design.pages.append(CanvasGeometry.vitalsPage())
+            design.addPage(CanvasGeometry.vitalsPage())
         } else if !vitalsPage && has {
             design.pages.removeAll { $0.contains(.tile(.vitals)) }
         }
@@ -237,6 +277,20 @@ final class Preferences: ObservableObject {
     /// Pages holding any of these (item tokens, or "controls" for the Controls panel)
     /// stay open for `lingerTime` instead of folding away at once.
     @Published var lingerItems: [String] { didSet { d.set(lingerItems, forKey: "lingerItems") } }
+    /// Features switched off (Settings › Features), by `Feature` raw value. Empty: all on.
+    @Published var featuresOff: [String] { didSet { d.set(featuresOff, forKey: "featuresOff") } }
+    /// Features allowed to open the notch by themselves to alert you.
+    @Published var featuresImportant: [String] { didSet { d.set(featuresImportant, forKey: "featuresImportant") } }
+
+    // MARK: AI Agents
+    /// Allow and Deny an agent's request from the notch, instead of only in its own window.
+    @Published var agentsApproveFromNotch: Bool { didSet { d.set(agentsApproveFromNotch, forKey: "agentsApproveFromNotch") } }
+    /// Say when an agent finishes, with what it did.
+    @Published var agentsShowDone: Bool { didSet { d.set(agentsShowDone, forKey: "agentsShowDone") } }
+    /// What the island's right side shows while agents work on their own.
+    @Published var agentsWing: AgentWingStyle { didSet { d.set(agentsWing.rawValue, forKey: "agentsWing") } }
+    /// Watch the Claude and ChatGPT apps for a reply finishing.
+    @Published var agentsWatchChatApps: Bool { didSet { d.set(agentsWatchChatApps, forKey: "agentsWatchChatApps") } }
 
     // MARK: Voice & Claude
     @Published var voiceHotkey: Bool { didSet { d.set(voiceHotkey, forKey: "voiceHotkey") } }
@@ -297,11 +351,15 @@ final class Preferences: ObservableObject {
             duo: d.bool(forKey: "duoView")
         )).pruned(customs: customs)
         layout = oldLayout
-        design = (Self.load(IslandDesign.self, from: d, key: "design") ?? CanvasGeometry.design(
+        let fresh = d.object(forKey: "layout") == nil && d.object(forKey: "compactLayout") == nil
+            && d.object(forKey: "showNowPlaying") == nil
+        var startDesign = CanvasGeometry.design(
             compact: Self.load(CompactLayout.self, from: d, key: "compactLayout") ?? .standard,
             layout: oldLayout,
-            customs: customs
-        )).pruned(customs: customs)
+            customs: customs)
+        // A fresh install starts on the Standard pack: Perch as its makers use it.
+        if fresh { startDesign = Onboarding.Preset.standard.design(customs: customs) }
+        design = (Self.load(IslandDesign.self, from: d, key: "design") ?? startDesign).pruned(customs: customs)
         nowPlayingSources = NowPlayingSources(rawValue: d.string(forKey: "nowPlayingSources") ?? "") ?? .music
         hideNowPlayingInFullScreen = d.object(forKey: "hideNowPlayingInFullScreen") == nil ? true : d.bool(forKey: "hideNowPlayingInFullScreen")
         openToLastPage = d.object(forKey: "openToLastPage") == nil ? true : d.bool(forKey: "openToLastPage")
@@ -371,7 +429,13 @@ final class Preferences: ObservableObject {
         clipboardHistory = d.object(forKey: "clipboardHistory") == nil ? true : d.bool(forKey: "clipboardHistory")
         clipboardLimit = d.object(forKey: "clipboardLimit") == nil ? 4 : d.integer(forKey: "clipboardLimit")
         vitalsPage = d.object(forKey: "vitalsPage") == nil ? true : d.bool(forKey: "vitalsPage")
-        vitalsOpensOn = VitalsOpensOn(rawValue: d.string(forKey: "vitalsOpensOn") ?? "") ?? .automatic
+        // Last used arrived after Automatic, which was the default: those still on it move
+        // to Last used, once, so the tab you pick stays picked.
+        if !d.bool(forKey: "vitalsLastUsed1") {
+            if d.string(forKey: "vitalsOpensOn") == VitalsOpensOn.automatic.rawValue { d.removeObject(forKey: "vitalsOpensOn") }
+            d.set(true, forKey: "vitalsLastUsed1")
+        }
+        vitalsOpensOn = VitalsOpensOn(rawValue: d.string(forKey: "vitalsOpensOn") ?? "") ?? .lastUsed
         vitalsBatteryCostLimit = d.object(forKey: "vitalsBatteryCostLimit") == nil ? 15 : d.double(forKey: "vitalsBatteryCostLimit")
         vitalsMemoryLimitGB = d.double(forKey: "vitalsMemoryLimitGB")
         vitalsWarnSleepBlockers = d.object(forKey: "vitalsWarnSleepBlockers") == nil ? true : d.bool(forKey: "vitalsWarnSleepBlockers")
@@ -382,7 +446,10 @@ final class Preferences: ObservableObject {
         vitalsMomentUnplug = d.object(forKey: "vitalsMomentUnplug") == nil ? true : d.bool(forKey: "vitalsMomentUnplug")
         vitalsMomentCharger = d.object(forKey: "vitalsMomentCharger") == nil ? true : d.bool(forKey: "vitalsMomentCharger")
         vitalsMomentLowBattery = d.object(forKey: "vitalsMomentLowBattery") == nil ? true : d.bool(forKey: "vitalsMomentLowBattery")
-        vitalsMomentMorning = d.bool(forKey: "vitalsMomentMorning")
+        // On by default since it says why the Mac woke, not just what was lost.
+        vitalsMomentMorning = d.object(forKey: "vitalsMomentMorning") == nil ? true : d.bool(forKey: "vitalsMomentMorning")
+        vitalsWarnMemory = d.object(forKey: "vitalsWarnMemory") == nil ? true : d.bool(forKey: "vitalsWarnMemory")
+        vitalsWarnHeat = d.object(forKey: "vitalsWarnHeat") == nil ? true : d.bool(forKey: "vitalsWarnHeat")
         vitalsRepeatHours = d.object(forKey: "vitalsRepeatHours") == nil ? 1 : d.double(forKey: "vitalsRepeatHours")
         vitalsAppRules = d.dictionary(forKey: "vitalsAppRules") as? [String: String] ?? [:]
         vitalsHistoryDays = d.object(forKey: "vitalsHistoryDays") == nil ? 7 : d.integer(forKey: "vitalsHistoryDays")
@@ -390,6 +457,12 @@ final class Preferences: ObservableObject {
         vitalsAllowForceQuit = d.object(forKey: "vitalsAllowForceQuit") == nil ? true : d.bool(forKey: "vitalsAllowForceQuit")
         lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")
         lingerItems = d.stringArray(forKey: "lingerItems") ?? ["tile:shelf", "controls"]
+        featuresOff = d.stringArray(forKey: "featuresOff") ?? []
+        featuresImportant = Self.importantFeatures(d)
+        agentsApproveFromNotch = d.object(forKey: "agentsApproveFromNotch") == nil ? true : d.bool(forKey: "agentsApproveFromNotch")
+        agentsShowDone = d.object(forKey: "agentsShowDone") == nil ? true : d.bool(forKey: "agentsShowDone")
+        agentsWing = AgentWingStyle(rawValue: d.string(forKey: "agentsWing") ?? "") ?? .bird
+        agentsWatchChatApps = d.object(forKey: "agentsWatchChatApps") == nil ? true : d.bool(forKey: "agentsWatchChatApps")
         voiceHotkey = d.object(forKey: "voiceHotkey") == nil ? true : d.bool(forKey: "voiceHotkey")
         controlsHotkey = d.object(forKey: "controlsHotkey") == nil ? true : d.bool(forKey: "controlsHotkey")
         controlsTipShown = d.bool(forKey: "controlsTipShown")
@@ -412,8 +485,34 @@ final class Preferences: ObservableObject {
         launchAtLogin = d.bool(forKey: "launchAtLogin")
         // Vitals arrived as a page of its own: add it once, at the end, for everyone.
         if !d.bool(forKey: "vitalsPageAdded") {
-            if vitalsPage, design.pageIndex(containing: .tile(.vitals)) == nil { design.pages.append(CanvasGeometry.vitalsPage()) }
+            if vitalsPage, design.pageIndex(containing: .tile(.vitals)) == nil { design.addPage(CanvasGeometry.vitalsPage()) }
             d.set(true, forKey: "vitalsPageAdded")
+        }
+        // Step 1 of the page refresh: System + Network become Your Mac, Clock + Battery
+        // Health become Today. The old arrangement is kept, so it can be put back.
+        if !d.bool(forKey: "pagesRefreshed1") {
+            let refreshed = CanvasGeometry.refreshedPages(design.pages)
+            if refreshed != design.pages {
+                save(design, forKey: "designBeforePageRefresh")
+                design.pages = refreshed
+            }
+            d.set(true, forKey: "pagesRefreshed1")
+        }
+        // Screen Time grew from the Rings tile into a page.
+        if !d.bool(forKey: "screenTimePage1") {
+            design.pages = CanvasGeometry.screenTimePages(design.pages)
+            d.set(true, forKey: "screenTimePage1")
+        }
+        // Today grew rows for the next event and your devices' batteries.
+        let resized = CanvasGeometry.resizedFullPages(design.pages, earlier: [.today: [CGSize(width: 440, height: 128), CGSize(width: 440, height: 150), CGSize(width: 440, height: 196)]])
+        if resized != design.pages { design.pages = resized }
+        // Controls became a panel of modules. The arrangement before is kept, so it can be put back.
+        if !d.bool(forKey: "controlsModules1") {
+            if !design.controls.contains(.tile(.controls)) {
+                save(design.controls, forKey: "controlsBeforeModules")
+                design.controls = CanvasGeometry.defaultControls()
+            }
+            d.set(true, forKey: "controlsModules1")
         }
         // The music Glance gained the song title (layout v2); it hadn't been customised yet.
         if d.integer(forKey: "hoverMusicLayout") < 2 {
@@ -424,6 +523,20 @@ final class Preferences: ObservableObject {
 
     private func save<T: Encodable>(_ value: T, forKey key: String) {
         if let data = try? JSONEncoder().encode(value) { d.set(data, forKey: key) }
+    }
+
+    /// The features marked Important. AI Agents arrived after Important did: it starts
+    /// Important for everyone, once.
+    private static func importantFeatures(_ d: UserDefaults) -> [String] {
+        var list = d.stringArray(forKey: "featuresImportant") ?? Feature.defaultImportant.map(\.rawValue)
+        if !d.bool(forKey: "agentsImportantSeeded") {
+            d.set(true, forKey: "agentsImportantSeeded")
+            if !list.contains(Feature.agents.rawValue) {
+                list.append(Feature.agents.rawValue)
+                d.set(list, forKey: "featuresImportant")
+            }
+        }
+        return list
     }
 
     private static func load<T: Decodable>(_ type: T.Type, from d: UserDefaults, key: String) -> T? {
@@ -446,11 +559,17 @@ final class Preferences: ObservableObject {
 }
 
 enum NowPlayingSources: String, CaseIterable, Identifiable {
-    case music, everything
+    /// Music apps only (Music, Spotify, Podcasts…): nothing from a browser.
+    case musicApps
+    /// Music apps and music sites in a browser (YouTube Music, Spotify, SoundCloud…); no videos.
+    case music
+    /// Videos too (YouTube, Netflix…).
+    case everything
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .music: return "Music & audio"
+        case .musicApps: return "Music apps only"
+        case .music: return "Music, also in browsers"
         case .everything: return "Everything, including videos"
         }
     }

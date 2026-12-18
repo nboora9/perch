@@ -115,7 +115,30 @@ private struct Monitored: ViewModifier {
 
 struct SystemTile: View {
     @ObservedObject private var m = SystemMonitor.shared
+    @ObservedObject private var vitals = VitalsMonitor.shared
+    @EnvironmentObject var prefs: Preferences
+    @EnvironmentObject var state: IslandState
     private let fit = Fit()
+
+    /// How the Mac is doing, in a word or two, for the title.
+    private var verdict: (String, Color) {
+        if m.thermal == .serious || m.thermal == .critical { return ("Running hot", WidgetTint.red) }
+        if m.memoryPressure == .critical { return ("Memory low", WidgetTint.red) }
+        if m.memoryPressure == .warning { return ("Memory tight", WidgetTint.orange) }
+        if m.cpu > 0.85 { return ("Working hard", WidgetTint.orange) }
+        return ("Running well", WidgetTint.green)
+    }
+
+    /// The app doing the most, so a busy graph has a name on it.
+    private var busiest: VitalsApp? {
+        vitals.apps.filter { !$0.isSystem && $0.cpu >= 0.15 && $0.id != Bundle.main.bundlePath }.max { $0.cpu < $1.cpu }
+    }
+
+    private func openVitals() {
+        guard let page = prefs.shownPageIndex(containing: .tile(.vitals)) else { return }
+        vitals.requestedLens = .cpu
+        state.show(page: page)
+    }
 
     var body: some View {
         switch fit.value {
@@ -141,7 +164,12 @@ struct SystemTile: View {
 
     private func medium(graph: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            WidgetTitle(symbol: "cpu", title: "System", tint: WidgetTint.blue, trailing: uptime)
+            HStack(spacing: 5) {
+                WidgetTitle(symbol: "cpu", title: "System", tint: WidgetTint.blue)
+                Text(verdict.0).font(.system(size: 9.5, weight: .bold)).foregroundStyle(verdict.1)
+                    .padding(.horizontal, 6).padding(.vertical, 1.5)
+                    .background(Capsule().fill(verdict.1.opacity(0.16)))
+            }
             HStack(alignment: .center, spacing: 14) {
                 Gauge(value: m.cpu, tint: WidgetTint.blue, label: "CPU")
                 Gauge(value: m.memoryTotal > 0 ? m.memoryUsed / m.memoryTotal : 0, tint: pressureTint, label: "Memory")
@@ -153,7 +181,15 @@ struct SystemTile: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Sparkline(values: m.cpuHistory, tint: WidgetTint.blue, ceiling: 1).frame(height: graph)
+                .overlay(alignment: .topLeading) {
+                    Text(busiest.map { "\($0.name) is busiest · \(Int(($0.cpu * 100).rounded()))%" } ?? uptime)
+                        .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.primary.opacity(0.55))
+                        .lineLimit(1).offset(y: -1)
+                }
         }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: openVitals)
+        .help("See which apps use it, in Vitals")
         .padding(.top, 4)
         .modifier(Monitored())
     }
@@ -214,7 +250,7 @@ struct NetworkTile: View {
 
     private var full: some View {
         VStack(alignment: .leading, spacing: 6) {
-            WidgetTitle(symbol: m.wifi == nil ? "network" : "wifi", title: "Network", tint: WidgetTint.teal, trailing: linkLine)
+            WidgetTitle(symbol: m.wifi == nil ? "network" : "wifi", title: "Network", tint: WidgetTint.teal, trailing: linkLine ?? signalWord)
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 figure("arrow.down", SystemMonitor.rate(m.download), WidgetTint.teal)
                 figure("arrow.up", SystemMonitor.rate(m.upload), WidgetTint.secondary)
@@ -228,9 +264,11 @@ struct NetworkTile: View {
             if let w = m.wifi {
                 HStack(spacing: 6) {
                     SignalBars(bars: w.bars)
-                    Text("\(w.band) · \(Int(w.rate)) Mb/s link · \(w.rssi) dBm")
-                        .font(.system(size: 9, weight: .medium)).foregroundStyle(.primary.opacity(0.55))
+                    Text("\(w.band) · \(Int(w.rate)) Mb/s link · \(useFor(w))")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(w.rssi < -70 ? WidgetTint.orange : .primary.opacity(0.55))
                         .lineLimit(1)
+                        .help("Signal \(w.rssi) dBm")
                 }
             }
         }
@@ -239,6 +277,16 @@ struct NetworkTile: View {
     }
 
     private var linkLine: String? { m.wifi == nil ? "Ethernet" : nil }
+
+    private var signalWord: String? {
+        guard let w = m.wifi else { return nil }
+        return w.rssi >= -60 ? "Strong signal" : w.rssi >= -70 ? "Good signal" : "Weak signal"
+    }
+
+    /// What this connection is good for, which says more than a dBm figure.
+    private func useFor(_ w: SystemMonitor.WiFi) -> String {
+        w.rssi >= -60 ? "good for video calls" : w.rssi >= -70 ? "fine for most things" : "move closer for calls"
+    }
 
     private func figure(_ symbol: String, _ r: (value: String, unit: String), _ tint: Color, size: CGFloat = 24) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -283,6 +331,9 @@ struct SpeedTestTile: View {
                                                          weight: .semibold)).monospacedDigit()
                     Text("Mb/s down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary.opacity(0.5))
                 }
+                if fit.value != .small {
+                    Text(goodFor(r.download)).font(.system(size: 10, weight: .semibold)).foregroundStyle(WidgetTint.green).lineLimit(1)
+                }
                 if fit.value != .small { HStack(spacing: 12) {
                     detail("arrow.up", mbps(r.upload) + " Mb/s", WidgetTint.secondary)
                     if let rpm = r.rpm { detail("arrow.triangle.2.circlepath", responsiveness(rpm), WidgetTint.green) }
@@ -310,6 +361,15 @@ struct SpeedTestTile: View {
             .disabled(test.running)
         }
         .padding(.top, 4)
+    }
+
+    /// What the speed is good for, in words.
+    private func goodFor(_ bits: Double) -> String {
+        let m = bits / 1_000_000
+        if m >= 100 { return "Fast: 4K streams and big downloads" }
+        if m >= 25 { return "Good for HD video calls" }
+        if m >= 5 { return "OK for calls and browsing" }
+        return "Slow: video calls may break up"
     }
 
     private func mbps(_ bits: Double) -> String {
@@ -357,14 +417,24 @@ struct BatteryHealthTile: View {
         VStack(alignment: .leading, spacing: 7) {
             WidgetTitle(symbol: power.isCharging ? "battery.100percent.bolt" : "battery.100percent",
                         title: fit.value == .small ? "Battery" : "Battery Health",
-                        tint: WidgetTint.green, trailing: fit.value == .small ? nil : m.battery?.condition)
+                        tint: WidgetTint.green, trailing: fit.value == .small ? nil : healthWord)
             if let b = m.battery {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(b.health.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
                         .font(.system(size: 32, weight: .semibold)).monospacedDigit()
-                    Text(fit.value == .small ? "health" : "maximum capacity")
+                    Text(fit.value == .small ? "health" : "of its new capacity")
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(.primary.opacity(0.5))
                 }
+                // Capacity against the 80% Apple counts as healthy.
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.12))
+                        Capsule().fill((b.health ?? 1) >= 0.8 ? WidgetTint.green : WidgetTint.orange).frame(width: g.size.width * min(b.health ?? 0, 1))
+                        Rectangle().fill(Color.primary.opacity(0.5)).frame(width: 1, height: 8).offset(x: g.size.width * 0.8)
+                    }
+                }
+                .frame(height: 4)
+                .help("The mark is 80%, where Apple suggests a service")
                 if fit.value == .small {
                     stat("Cycles", b.cycles.map(String.init) ?? "—")
                 } else { HStack(spacing: 0) {
@@ -388,6 +458,11 @@ struct BatteryHealthTile: View {
             Text(value).font(.system(size: 13, weight: .semibold)).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var healthWord: String? {
+        guard let h = m.battery?.health else { return m.battery?.condition }
+        return h >= 0.8 ? "Healthy" : "Service suggested"
     }
 }
 
@@ -417,11 +492,36 @@ struct StorageTile: View {
                         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                     Text("free of \(Self.gb(m.diskTotal))").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.primary.opacity(0.5))
+                    if fit.value != .small {
+                        Text(roomLine).font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(m.diskFree < Self.updateRoom ? WidgetTint.orange : WidgetTint.green)
+                            .lineLimit(1).padding(.top, 2)
+                    }
                 }
+            }
+            if fit.value != .small {
+                Button {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage") { NSWorkspace.shared.open(url) }
+                } label: {
+                    Label("Manage storage", systemImage: "arrow.up.forward.app")
+                        .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(WidgetTint.indigo)
+                        .padding(.horizontal, 9).frame(height: 20)
+                        .background(Capsule().fill(WidgetTint.indigo.opacity(0.16)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(ScaleButtonStyle())
             }
         }
         .padding(.top, 4)
         .modifier(Monitored())
+    }
+
+    /// About what a macOS update needs free to install.
+    static let updateRoom: Double = 25_000_000_000
+
+    private var roomLine: String {
+        m.diskFree < VitalsEngine.lowDiskForSwap ? "Almost full: free some space"
+            : m.diskFree < Self.updateRoom ? "Updates need about 25 GB" : "Room for updates"
     }
 
     static func gb(_ b: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file) }
@@ -453,6 +553,7 @@ struct HealthTile: View {
                     }
                 }
                 HStack(spacing: 12) {
+                    if let left = toClose(t) { Text(left).foregroundStyle(WatchColors.move) }
                     if let s = t.steps { Label("\(s.formatted()) steps", systemImage: "figure.walk") }
                     if let h = t.heart { Label("\(h) bpm", systemImage: "heart.fill").foregroundStyle(WidgetTint.pink) }
                 }
@@ -469,6 +570,13 @@ struct HealthTile: View {
     }
 
     private func ratio(_ v: Double?, _ goal: Double) -> Double { min((v ?? 0) / max(goal, 1), 2) }
+
+    /// What's left to close the Move ring, or that it's closed.
+    private func toClose(_ t: HealthSync.Today) -> String? {
+        guard let move = t.move else { return nil }
+        let left = Int((t.moveGoal ?? 500) - move)
+        return left <= 0 ? "Move closed" : "\(left) kcal to close Move"
+    }
 
     private func line(_ label: String, _ value: String?, _ goal: String, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
