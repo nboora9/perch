@@ -4,9 +4,10 @@ import ApplicationServices
 /// The Claude and ChatGPT apps have no hooks, so Perch watches their windows instead: while a
 /// reply is being written they show a Stop button, and when it goes the reply is done.
 ///
-/// Uses the Accessibility permission Perch already has. Looks only while one of the apps is
-/// running, a couple of times a second at most, and only at buttons; it never reads your
-/// conversations.
+/// Uses the Accessibility permission Perch already has, and only looks at buttons; it never
+/// reads your conversations. A reply starts only after you send a message, so the app is
+/// watched while it's in front (and for a little while after you leave it) or while a reply
+/// is under way; an app sitting in the background costs nothing.
 final class ChatAppWatch {
     /// A reply started or finished, with the app's process.
     var onEvent: (AgentEvent, Int32) -> Void = { _, _ in }
@@ -21,8 +22,17 @@ final class ChatAppWatch {
         var startedAt: Date?
         /// Where the Stop button was last found, to look there first.
         var hint: AXUIElement?
+        /// The composer the Stop button sat in: it outlives the button, so a new reply is
+        /// usually found there without walking the whole window.
+        var area: AXUIElement?
         var title: String?
     }
+
+    /// When each app was last in front.
+    private var lastFront: [Int32: Date] = [:]
+    private var ticks = 0
+    /// How long after leaving an app a reply you just sent is still caught.
+    static let grace: TimeInterval = 4
 
     var isRunning: Bool { timer != nil }
 
@@ -38,23 +48,34 @@ final class ChatAppWatch {
         timer?.invalidate()
         timer = nil
         states = [:]
+        lastFront = [:]
     }
 
     private func poll() {
         guard AXIsProcessTrusted() else { return }
+        ticks += 1
+        let now = Date()
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let front { lastFront[front] = now }
         var alive: Set<Int32> = []
         for tool in AgentTool.chatApps {
             guard let bundle = tool.bundleID else { continue }
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundle) {
                 let pid = app.processIdentifier
                 alive.insert(pid)
-                check(app, tool: tool, pid: pid)
+                let replying = states[pid]?.replying ?? false
+                let justLeft = pid != front && lastFront[pid].map { now.timeIntervalSince($0) < Self.grace } ?? false
+                guard replying || pid == front || justLeft else { continue }
+                // In front, waiting for you to send: the composer every second, the whole
+                // window every third. Just left, or replying: the whole window if need be.
+                check(app, tool: tool, pid: pid, walk: replying || justLeft || ticks % 3 == 0)
             }
         }
         states = states.filter { alive.contains($0.key) }
+        lastFront = lastFront.filter { alive.contains($0.key) || now.timeIntervalSince($0.value) < Self.grace }
     }
 
-    private func check(_ app: NSRunningApplication, tool: AgentTool, pid: Int32) {
+    private func check(_ app: NSRunningApplication, tool: AgentTool, pid: Int32, walk: Bool) {
         var s = states[pid] ?? AppState()
         let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.25)
@@ -62,8 +83,9 @@ final class ChatAppWatch {
         if tool == .claudeApp, states[pid] == nil {
             AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         }
-        let found = stopButton(in: root, hint: s.hint)
+        let found = stopButton(in: root, hint: s.hint, area: s.area, walk: walk)
         s.hint = found
+        if let found, let parent = Self.element(found, kAXParentAttribute) { s.area = parent }
         let session = "app-\(pid)"
         if found != nil {
             s.quietPolls = 0
@@ -96,12 +118,12 @@ final class ChatAppWatch {
             .contains { l.hasPrefix($0) }
     }
 
-    private func stopButton(in root: AXUIElement, hint: AXUIElement?) -> AXUIElement? {
-        if let hint, let parent = Self.element(hint, kAXParentAttribute),
-           let found = search(parent, depth: 0, maxDepth: 4, budget: 200) {
+    private func stopButton(in root: AXUIElement, hint: AXUIElement?, area: AXUIElement?, walk: Bool) -> AXUIElement? {
+        if let near = hint.flatMap({ Self.element($0, kAXParentAttribute) }) ?? area,
+           let found = search(near, depth: 0, maxDepth: 4, budget: 200) {
             return found
         }
-        guard let windows = Self.attribute(root, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        guard walk, let windows = Self.attribute(root, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
         for w in windows {
             if let found = search(w, depth: 0, maxDepth: 40, budget: 4000) { return found }
         }

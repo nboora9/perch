@@ -38,23 +38,77 @@ enum AgentStyle {
 }
 
 /// A turning ring: something is being worked on.
+/// Spins in Core Animation, so the turning happens in the window server: a repeating SwiftUI
+/// animation would redraw the island every frame for as long as an agent works.
 struct AgentSpinner: View {
     var color: Color = AgentStyle.working
     var size: CGFloat = 14
-    @State private var turn = false
 
     var body: some View {
-        ZStack {
-            Circle().stroke(color.opacity(0.22), lineWidth: 2.2)
-            Circle().trim(from: 0, to: 0.68)
-                .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                .rotationEffect(.degrees(turn ? 270 : -90))
+        SpinnerLayer(color: NSColor(color)).frame(width: size, height: size)
+    }
+}
+
+private struct SpinnerLayer: NSViewRepresentable {
+    let color: NSColor
+    func makeNSView(context: Context) -> SpinnerNSView { SpinnerNSView() }
+    func updateNSView(_ view: SpinnerNSView, context: Context) { view.color = color }
+}
+
+final class SpinnerNSView: NSView {
+    private let track = CAShapeLayer()
+    private let arc = CAShapeLayer()
+    var color: NSColor = .white { didSet { if color != oldValue { needsLayout = true } } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for l in [track, arc] {
+            l.fillColor = nil
+            l.lineWidth = 2.2
+            l.lineCap = .round
+            layer?.addSublayer(l)
         }
-        .frame(width: size, height: size)
-        .onAppear {
-            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { turn = true }
+        arc.strokeEnd = 0.68
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let inset = bounds.insetBy(dx: 1.1, dy: 1.1)
+        for l in [track, arc] {
+            l.frame = bounds
+            // Starts at the top and runs clockwise, like the old SwiftUI one.
+            let path = CGMutablePath()
+            path.addArc(center: CGPoint(x: inset.midX, y: inset.midY), radius: inset.width / 2,
+                        startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
+            l.path = path
         }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            track.strokeColor = color.withAlphaComponent(color.alphaComponent * 0.22).cgColor
+            arc.strokeColor = color.cgColor
+        }
+        CATransaction.commit()
+        spin()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        spin()
+    }
+
+    private func spin() {
+        guard window != nil, arc.animation(forKey: "spin") == nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = 0
+        a.toValue = -2 * Double.pi
+        a.duration = 1.1
+        a.repeatCount = .infinity
+        a.isRemovedOnCompletion = false
+        arc.add(a, forKey: "spin")
     }
 }
 
@@ -549,8 +603,10 @@ struct AgentBird: View {
         let kind = AgentStep.describe(session.step)
         let searching = kind.symbol == "magnifyingglass" || kind.symbol == "globe"
         // Thinking: no step for a while.
-        TimelineView(.periodic(from: .now, by: 0.6)) { ctx in
-            let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 0.6)
+        // Ticks slowly, and only searching or thinking changes anything on a tick, so a bird
+        // at rest costs nothing between steps.
+        TimelineView(.periodic(from: .now, by: 1.2)) { ctx in
+            let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 1.2)
             let thinking = ctx.date.timeIntervalSince(session.stepAt ?? session.since) > 12
             ZStack(alignment: .bottom) {
                 // The perch.
@@ -573,7 +629,7 @@ struct AgentBird: View {
                         }
                     }
                     .padding(.bottom, 2)
-                    .animation(.easeInOut(duration: 0.5), value: tick)
+                    .animation(.easeInOut(duration: 0.35), value: tick)
                 // What it's doing, like a thought above its head.
                 Image(systemName: thinking ? "ellipsis" : kind.symbol)
                     .font(.system(size: 7, weight: .heavy))
