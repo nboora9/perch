@@ -6,14 +6,25 @@ import ApplicationServices
 /// Only titles are read, never pages or addresses, and nothing is kept beyond a short cache.
 enum BrowserTabTitles {
     private static var cache: (key: String, at: Date, titles: [String])?
+    /// When the current song was first asked about.
+    private static var firstAsked: (key: String, at: Date)?
+
+    /// How long a reading holds. A tab naming the song holds a minute. Without one, look again
+    /// every second for the first few seconds (a tab's title catches up with the song a moment
+    /// after it changes), then only every half minute: walking a browser's windows on every
+    /// now-playing update cost more CPU than anything else Perch does.
+    static func freshFor(matched: Bool, songAge: TimeInterval) -> TimeInterval {
+        matched ? 60 : (songAge < 6 ? 1 : 30)
+    }
 
     static func titles(of bundleID: String, track: String) -> [String] {
         let key = bundleID + "\u{1}" + track
-        // A tab naming the song is kept a while; without one, look again soon: a tab's title
-        // catches up with the song a moment after the song changes.
-        if let c = cache, c.key == key,
-           Date().timeIntervalSince(c.at) < (c.titles.contains { $0.localizedCaseInsensitiveContains(track) } ? 15 : 1) {
-            return c.titles
+        let now = Date()
+        if firstAsked?.key != key { firstAsked = (key, now) }
+        if let c = cache, c.key == key {
+            let matched = c.titles.contains { $0.localizedCaseInsensitiveContains(track) }
+            let fresh = freshFor(matched: matched, songAge: now.timeIntervalSince(firstAsked?.at ?? now))
+            if now.timeIntervalSince(c.at) < fresh { return c.titles }
         }
         guard AXIsProcessTrusted() else { return [] }
         var out: [String] = []

@@ -593,20 +593,19 @@ private extension String {
 
 // MARK: - The right wing while agents work
 
-/// A little bird on its perch, keeping the agent company: it pecks at each step, looks
-/// left and right while it searches, scribbles while it writes, and bobs gently while it
-/// thinks. What the step is floats above it.
+/// A little bird on its perch, keeping the agent company: it pecks at each step and looks the
+/// other way with each search. What the step is floats above it, or "…" while it thinks.
+///
+/// It moves only when a step arrives. A bob or head-turn on a timer was drawn by SwiftUI at
+/// the display's full rate and cost about 2% CPU for as long as an agent worked.
 struct AgentBird: View {
     let session: AgentSession
 
     var body: some View {
         let kind = AgentStep.describe(session.step)
         let searching = kind.symbol == "magnifyingglass" || kind.symbol == "globe"
-        // Thinking: no step for a while.
-        // Ticks slowly, and only searching or thinking changes anything on a tick, so a bird
-        // at rest costs nothing between steps.
-        TimelineView(.periodic(from: .now, by: 1.2)) { ctx in
-            let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 1.2)
+        // Only to notice "thinking" (no step for a while); nothing animates on this tick.
+        TimelineView(.periodic(from: .now, by: 3)) { ctx in
             let thinking = ctx.date.timeIntervalSince(session.stepAt ?? session.since) > 12
             ZStack(alignment: .bottom) {
                 // The perch.
@@ -614,10 +613,9 @@ struct AgentBird: View {
                 Image(systemName: "bird.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(AgentStyle.working)
-                    // It faces the camera; searching, it looks one way, then the other.
-                    .scaleEffect(x: searching && tick % 2 == 1 ? 1 : -1, y: 1)
-                    // Thinking: a slow bob.
-                    .offset(y: thinking && tick % 2 == 1 ? -1.5 : 0)
+                    // It faces the camera; each search step, it looks the other way.
+                    .scaleEffect(x: searching && session.steps % 2 == 1 ? 1 : -1, y: 1)
+                    .animation(.easeInOut(duration: 0.3), value: session.steps)
                     // Each step: a peck.
                     .keyframeAnimator(initialValue: 0.0, trigger: session.steps) { view, angle in
                         view.rotationEffect(.degrees(angle), anchor: .bottom)
@@ -629,7 +627,6 @@ struct AgentBird: View {
                         }
                     }
                     .padding(.bottom, 2)
-                    .animation(.easeInOut(duration: 0.35), value: tick)
                 // What it's doing, like a thought above its head.
                 Image(systemName: thinking ? "ellipsis" : kind.symbol)
                     .font(.system(size: 7, weight: .heavy))

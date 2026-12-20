@@ -96,3 +96,13 @@ struct TrackChangeTests {
         #expect(!MediaController.coversScreen(width: 1200, height: 924, screen: screen, notch: 32))
     }
 }
+
+@Suite struct BrowserTabCacheTests {
+    @Test func aMatchingTabHoldsAMinute() {
+        #expect(BrowserTabTitles.freshFor(matched: true, songAge: 0) == 60)
+    }
+    @Test func noMatchRetriesFastOnlyRightAfterTheSongChanges() {
+        #expect(BrowserTabTitles.freshFor(matched: false, songAge: 2) == 1)
+        #expect(BrowserTabTitles.freshFor(matched: false, songAge: 10) == 30)
+    }
+}
