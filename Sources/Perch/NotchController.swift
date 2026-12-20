@@ -60,6 +60,9 @@ final class NotchController: NSObject {
         #if DEBUG
         installDiagnostics()
         #endif
+        #if ENERGY_PROBE
+        installEnergyProbe()
+        #endif
     }
 
     func stop() {
@@ -2320,6 +2323,65 @@ final class NotchController: NSObject {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return }
         view.cacheDisplay(in: rect, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+    #endif
+
+    // MARK: energy probe (`./build.sh --energy` only)
+
+    // A few harmless commands for scripts/energy-check.sh, which measures an optimized build:
+    // open a page, close, feed an agent event, pick the agent wing, report the state. No clicks
+    // or keystrokes. Compiled only with ENERGY_PROBE, which the normal builds never set.
+    #if ENERGY_PROBE
+    private func installEnergyProbe() {
+        UsageStore.ignoreUntil = .distantFuture   // the check isn't someone using Perch
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(handleEnergyProbe(_:)),
+            name: .init("app.perch.energyprobe"), object: nil, suspensionBehavior: .deliverImmediately
+        )
+    }
+
+    @objc private func handleEnergyProbe(_ note: Notification) {
+        guard let command = note.object as? String else { return }
+        let parts = command.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        switch parts.first {
+        case "open":
+            if parts.count > 1, let page = Int(parts[1]) { showPage(page) }
+        case "close":
+            withAnimation(.island) { islands.forEach { $0.state.mode = .collapsed } }
+        case "wing":
+            if parts.count > 1, let style = AgentWingStyle(rawValue: parts[1]) { prefs.agentsWing = style }
+        case "agent":
+            // agent:<event>:<session>[:<Tool>|<what>]
+            guard parts.count >= 3 else { return }
+            var payload: [String: Any] = ["hook_event_name": parts[1], "session_id": parts[2], "cwd": "/tmp/energy-check"]
+            if parts[1] == "Notification" {
+                payload["notification_type"] = "agent_needs_input"
+                payload["message"] = "Which branch should I use?"
+            }
+            if parts[1] == "PostToolUse" {
+                let bits = (parts.count > 3 ? parts[3] : "Edit|/tmp/App.swift").split(separator: "|", maxSplits: 1).map(String.init)
+                payload["tool_name"] = bits[0]
+                payload["tool_input"] = [bits[0] == "Grep" ? "pattern" : "file_path": bits.count > 1 ? bits[1] : ""]
+            }
+            AgentCenter.shared.inject(tool: .claudeCode, payload: payload)
+        case "state":
+            let c = AgentCenter.shared
+            let state: [String: Any] = [
+                "mode": "\(activeIsland?.state.mode ?? .collapsed)",
+                "page": activeIsland?.state.page ?? -1,
+                "pages": prefs.shownPages.count,
+                "pageNames": prefs.shownPages.map { $0.placements.map { "\($0.item)" }.joined(separator: "+") },
+                "working": c.working, "waiting": c.waiting,
+                "playing": media.now.isPlaying,
+                "wing": prefs.agentsWing.rawValue,
+            ]
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-energy")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: dir.appendingPathComponent("state.json"))
+            }
+        default: break
+        }
     }
     #endif
 

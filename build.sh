@@ -7,6 +7,8 @@
 #   ./build.sh --debug    Debug build for development (combine: --debug --install). Only Debug
 #                         builds contain the test channel used to check changes on screen;
 #                         never distribute one.
+#   ./build.sh --energy   optimized build with the energy probe, into ./Perch-Energy.app, for
+#                         scripts/energy-check.sh. This Mac only; never install or distribute it.
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -15,9 +17,11 @@ APP_NAME="Perch"
 BUNDLE="${APP_NAME}.app"
 CONFIG="release"
 ACTION=""
+ENERGY=""
 for arg in "$@"; do
   case "${arg}" in
     --debug) CONFIG="debug" ;;
+    --energy) ENERGY=1; BUNDLE="${APP_NAME}-Energy.app" ;;
     --run|--install) ACTION="${arg}" ;;
     *) echo "Unknown option: ${arg}"; exit 1 ;;
   esac
@@ -29,7 +33,13 @@ if ! command -v swift >/dev/null 2>&1; then
 fi
 
 echo "==> Building (${CONFIG})…"
-if [ "${CONFIG}" = "debug" ]; then
+if [ -n "${ENERGY}" ]; then
+  [ -n "${ACTION}" ] && { echo "--energy builds are run by scripts/energy-check.sh, not installed"; exit 1; }
+  # Its own build folder, so it never mixes with the release build that ships.
+  ENERGY_FLAGS=(-c release --build-path .build/energy -Xswiftc -DENERGY_PROBE)
+  swift build "${ENERGY_FLAGS[@]}"
+  BIN_PATH="$(swift build "${ENERGY_FLAGS[@]}" --show-bin-path | tail -n 1)"
+elif [ "${CONFIG}" = "debug" ]; then
   swift build -c debug                 # this Mac only: faster, and never shipped
   BIN_PATH="$(swift build -c debug --show-bin-path | tail -n 1)"
 elif swift build -c "${CONFIG}" --arch arm64 --arch x86_64 \

@@ -232,7 +232,7 @@ final class AgentCenter: ObservableObject {
     /// Something to show on the resting island: working, waiting, or a result not yet seen.
     var isActive: Bool { working > 0 || waiting > 0 || unseenDone > 0 }
 
-    #if DEBUG
+    #if DEBUG || ENERGY_PROBE
     /// Test channel: feeds a hook payload in as if a hook had sent it.
     func inject(tool: AgentTool, payload: [String: Any], host: (bundle: String?, pid: Int32?) = (nil, nil)) {
         guard let event = AgentHookParser.parse(tool: tool, payload) else { return }

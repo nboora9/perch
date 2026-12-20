@@ -37,3 +37,6 @@ dist/
 
 # Office lock files
 ~$*
+
+# Energy-check build (scripts/energy-check.sh)
+Perch-Energy.app/
