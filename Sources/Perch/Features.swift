@@ -48,7 +48,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .markets: return "Needs your own market-data key"
         case .agents: return "Listens for your agents · no background cost"
         case .focus: return "Works only while a block runs · no background cost"
-        case .meetingMode: return "Listens for the microphone being used · no polling, no audio is heard"
+        case .meetingMode: return "Notices when an app starts using the microphone · no polling, never hears audio"
         case .clipboard: return "Checks the clipboard twice a second while on"
         }
     }

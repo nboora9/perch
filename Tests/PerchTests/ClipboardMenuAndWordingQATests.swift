@@ -16,7 +16,7 @@ struct ClipboardMenuAndWordingQATests {
     @Test func REQ10_meetingModeLinesNeverClaimAudioIsHeardOrOfferLeave() {
         let cost = Feature.meetingMode.cost.lowercased()
         let summary = Feature.meetingMode.summary.lowercased()
-        #expect(cost.contains("no audio is heard"))
+        #expect(cost.contains("never hears audio"))
         #expect(!summary.contains("leave") && !cost.contains("leave"))
         #expect(!summary.contains("talking") && !cost.contains("talking while muted"))
         #expect(!cost.contains("record") && !summary.contains("record"))
