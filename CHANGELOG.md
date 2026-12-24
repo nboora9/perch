@@ -4,6 +4,38 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 
 ## [Unreleased]
 
+### Added (25 December)
+- **Send feedback:** one window replaces "Send Feedback…" and "Send Crash Report…" in the Perch
+  menu and in Settings. Pick Bug, Glitch or Idea, write what happened, and send it to the feedback
+  address. Keyboard friendly: Tab moves between controls, Command-Return sends, Escape cancels.
+- **You see it before anything leaves:** "See exactly what will be sent" shows the full report,
+  the island picture, the activity log text and the names of any crash files. Nothing leaves your
+  Mac until you press Send. Cancel, or closing the window, sends and saves nothing.
+- **Optional extras, all off by default:** a picture of the island only (it may show what the
+  island shows at that moment, such as the current song or a meeting), the small activity log,
+  and the crash file. The crash file is ticked when you open the window from the crash prompt.
+- **Email with the report attached:** Send opens a new mail addressed to the feedback address,
+  with the report zip attached. You still press Send in Mail. If no mail app can take the files,
+  Perch saves the same zip to Downloads, shows it in Finder and says which address to email it to.
+  A report over 10 MB is trimmed (never your words), and the preview says what was left out.
+- **A report you can read:** the report opens with its title, the time it was sent, your words
+  exactly as typed, "What Perch noticed" and "This Mac" (for example "MacBook Air, Apple M4,
+  16 GB · macOS 27.0.1 · Perch 0.9.0 (build 3)"). Times are on your Mac's clock. A machine-readable
+  copy sits next to it in the zip.
+- **Crash prompt:** after a crash or a freeze, the existing "send a report?" prompt opens this
+  window with Bug selected. Only crash reports are offered or attached. Hang, spin and diagnostic
+  files are never attached, because they hold your computer's name and app list.
+- **A small activity log:** about the last 10 minutes (at most 100 KB) of Perch's own lines: start
+  and quit, pages and settings by name, and errors. Lines are fixed wording only. It never records
+  clipboard contents, window titles, file or folder names, web addresses, song, calendar, contact or
+  message text, or anything you typed. It is saved at most every 30 seconds, so it adds no wake-ups.
+- **Privacy rules:** nothing is sent without Send; the zip is built in a private temporary folder
+  and removed when Perch quits; leftovers older than a day are cleared at launch; no server and no
+  key is involved.
+
+### Changed (25 December)
+- "Send Crash Report…" is gone from the menu. Its job is now in Send feedback.
+
 ### Added (24 December)
 - **Add-ons from Windows (Settings › Add-ons, all off until you switch them on):** Mouse wheel
   scrolls the Windows way; quit an app when its last window closes; snap windows with the

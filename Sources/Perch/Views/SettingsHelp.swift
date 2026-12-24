@@ -38,7 +38,6 @@ enum SettingsHelp {
         "Check for updates automatically": "Look for updates in the background and say when one is ready",
         "Preview the Island": "Play the island's opening animation so you can see your changes",
         "Show the Welcome Tour": "Walk through \(Brand.name)'s main features again",
-        "Send Report": "Send the crash report to help fix the problem",
 
         // Appearance
         "Tint strength": "How much colour shows through the glass",
@@ -178,7 +177,7 @@ enum SettingsHelp {
         "Clear the Shelf": "Remove every item from the Shelf",
 
         // About
-        "Send Feedback…": "Tell us what works and what doesn't",
+        "Send feedback…": "Report a bug, glitch or idea; you see everything before it's sent",
         "Time zone": "The time zone macOS is using",
         "Server": "The time server the clock checks against",
         "Mac clock vs Apple": "How far the Mac's clock is from Apple's time",

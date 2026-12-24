@@ -93,7 +93,9 @@ struct FinderNewFileTests {
     @Test func returnPostedWhenFinderStillFront() async {
         var posted = 0
         FinderNewFile.pressReturnIfStillFinder(delay: 0.05, frontmost: { FrontAppWatch.finder }, post: { posted += 1 })
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        // Wait up to 5 s: window tests in the same run can keep the main thread busy for about a second.
+        for _ in 0..<100 where posted == 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        try? await Task.sleep(nanoseconds: 100_000_000)   // and still only once
         #expect(posted == 1)
     }
 }

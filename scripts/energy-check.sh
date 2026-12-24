@@ -9,6 +9,8 @@
 #   scripts/energy-check.sh --packs [all|music,focus,...]
 #                                           only the starter packs: apply each, check it took,
 #                                           measure resting and every page (about 15 minutes)
+#   scripts/energy-check.sh --wake-tolerance 0.5   most idle wake-ups/s the activity log may add
+#                                           (default: 10% of the log-off rate or 0.5/s, whichever is larger)
 #
 # It measures an optimized build with a small probe (./build.sh --energy), never a Debug
 # build, whose numbers run high. While it runs, your Perch is quit; afterwards your settings
@@ -28,6 +30,9 @@ LIMIT=1.0
 BUILD=1
 PACKS=""
 PACK_IDS="standard music builder focus minimal scratch"   # every Onboarding.Preset raw value; keep in step with allCases
+WAKE_TOLERANCE=""
+FLOW=""
+LAST_WAKES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --seconds) SECONDS_PER_STATE="$2"; shift ;;
@@ -40,7 +45,8 @@ while [ $# -gt 0 ]; do
         PACKS="all"
       fi
       [ "$PACKS" = "all" ] && PACKS="${PACK_IDS// /,}" ;;
-    -h|--help) sed -n 2,21p "$0"; exit 0 ;;
+    --wake-tolerance) WAKE_TOLERANCE="$2"; shift ;;
+    -h|--help) sed -n 2,23p "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
@@ -83,6 +89,7 @@ defaults export "$DOMAIN" "$WORK/prefs-backup.plist" || { echo "Couldn't back up
 restore() {
   pkill -f "Perch-Energy.app/Contents/MacOS/Perch" 2>/dev/null
   sleep 1
+  rm -rf "$HOME/Library/Application Support/Perch/Logs-probe"   # the probe keeps its own log folder
   defaults import "$DOMAIN" "$WORK/prefs-backup.plist" && echo "==> Settings restored"
   if [ -n "$WAS_RUNNING" ]; then open -a /Applications/Perch.app && echo "==> Your Perch is running again"; fi
 }
@@ -110,6 +117,9 @@ sleep 20
 cpu_seconds() {   # CPU time used so far, in seconds
   ps -o time= -p "$PID" | awk -F'[:.]' '{ if (NF == 3) print $1 * 60 + $2 + $3 / 100; else print $1 * 3600 + $2 * 60 + $3 + $4 / 100 }'
 }
+idle_wakes() {    # idle wake-ups so far (top's running total for the probe); empty if unreadable
+  top -l 1 -pid "$PID" -stats idlew 2>/dev/null | tail -1 | tr -dc '0-9\n' | grep -E '^[0-9]+$'
+}
 state() {         # key from the probe's state report
   post state; sleep 0.4
   plutil -extract "$1" raw -o - "$STATE_FILE" 2>/dev/null
@@ -129,12 +139,14 @@ measure() {        # measure "label" [page index to keep open]
   sleep "$SETTLE"
   kill -0 "$PID" 2>/dev/null || { echo "The probe quit during: $label"; exit 2; }
   local a b pct note="" playing="" reopened=0 fronts="" chunk=5 left="$SECONDS_PER_STATE"
-  local busy=""
+  local busy="" w1 w2 wakes="-"
   a="$(cpu_seconds)"
+  w1="$(idle_wakes)"
   # In 5-second steps: keep the page open if it folded, and note what the Mac was doing.
   while [ "$left" -gt 0 ]; do
     local step=$(( left < chunk ? left : chunk ))
     sleep "$step"; left=$(( left - step ))
+    [ -n "$FLOW" ] && post "log:burst:20"   # events flowing into the activity log
     [ "$(state playing)" = "true" ] && playing=1
     fronts="$fronts $(plutil -extract front raw -o - "$STATE_FILE" 2>/dev/null)"
     [ "$(idle_seconds)" -lt "$step" ] && busy=1
@@ -143,6 +155,9 @@ measure() {        # measure "label" [page index to keep open]
     fi
   done
   b="$(cpu_seconds)"
+  w2="$(idle_wakes)"
+  [ -n "$w1" ] && [ -n "$w2" ] && wakes="$(echo "scale=2; ($w2 - $w1) / $SECONDS_PER_STATE" | bc | sed 's/^\./0./')"
+  LAST_WAKES="$wakes"
   pct="$(echo "scale=2; ($b - $a) * 100 / $SECONDS_PER_STATE" | bc | sed 's/^\./0./')"
   [ -n "$playing" ] && note="media playing"
   [ -n "$busy" ] && note="${note:+$note, }Mac in use"
@@ -150,8 +165,8 @@ measure() {        # measure "label" [page index to keep open]
   [ "$reopened" -gt 0 ] && note="${note:+$note, }reopened ${reopened}x"
   local verdict="ok"
   [ "$(echo "$pct > $LIMIT" | bc)" = 1 ] && verdict="OVER"
-  printf "%s\t%s\t%s\t%s\n" "$label" "$pct" "$verdict" "$note" >>"$RESULTS"
-  printf "    %-38s %6s%%  %-4s %s\n" "$label" "$pct" "$verdict" "$note"
+  printf "%s\t%s\t%s\t%s\t%s\n" "$label" "$pct" "$verdict" "$note" "$wakes" >>"$RESULTS"
+  printf "    %-38s %6s%%  %-4s %6s wake/s  %s\n" "$label" "$pct" "$verdict" "$wakes" "$note"
 }
 
 echo "==> Measuring ${SECONDS_PER_STATE}s per state, limit ${LIMIT}%"
@@ -255,6 +270,30 @@ for ((i = 0; i < ${PAGES:-0}; i++)); do
   measure "Page $((i + 1)) open ($name)" "$i"
 done
 post close
+
+# The activity log (Send feedback): it must not add wake-ups. Same resting island, log off then on
+# with events flowing; the extra wake-ups must stay within --wake-tolerance.
+post "log:off"
+FLOW=1   # the same posts in both windows, so the comparison is fair
+measure "Resting, activity log off"
+WAKES_OFF="$LAST_WAKES"
+post "log:on"
+measure "Resting, activity log on, events flowing"
+FLOW=""
+WAKES_ON="$LAST_WAKES"
+echo "    log: $(state logLines) lines, $(state logBytes) bytes, $(state logWrites) writes so far"
+if [ "$WAKES_OFF" = "-" ] || [ "$WAKES_ON" = "-" ]; then
+  not_measured "Activity log wake-ups" "wake-ups couldn't be read"
+else
+  ALLOWED="${WAKE_TOLERANCE:-$(echo "scale=2; t = $WAKES_OFF / 10; if (t < 0.5) t = 0.5; t" | bc | sed 's/^\./0./')}"
+  if [ "$(echo "$WAKES_ON - $WAKES_OFF > $ALLOWED" | bc)" = 1 ]; then
+    printf "%s\t%s\t%s\t%s\t%s\n" "Activity log wake-ups" "-" "OVER" "on $WAKES_ON/s vs off $WAKES_OFF/s, allowed +$ALLOWED/s" "-" >>"$RESULTS"
+    printf "    %-38s OVER: on %s/s vs off %s/s, allowed +%s/s\n" "Activity log wake-ups" "$WAKES_ON" "$WAKES_OFF" "$ALLOWED"
+  else
+    echo "    Activity log wake-ups: on $WAKES_ON/s vs off $WAKES_OFF/s, within +$ALLOWED/s"
+  fi
+fi
+
 measure "Resting again"
 else
   # Starter packs: separate from the widget states above. Each pack is applied as a new user
@@ -294,7 +333,7 @@ fi
 
 OVER="$(awk -F'\t' '$3 == "OVER"' "$RESULTS" | wc -l | tr -d ' ')"
 MISSING="$(awk -F'\t' '$3 == "NOT MEASURED"' "$RESULTS" | wc -l | tr -d ' ')"
-MAX="$(awk -F'\t' '$3 != "NOT MEASURED"' "$RESULTS" | sort -t$'\t' -k2 -n -r | head -1 | cut -f1,2 | tr '\t' ' ')"
+MAX="$(awk -F'\t' '$3 != "NOT MEASURED" && $2 != "-"' "$RESULTS" | sort -t$'\t' -k2 -n -r | head -1 | cut -f1,2 | tr '\t' ' ')"
 cp "$RESULTS" "${TMPDIR%/}/perch-energy/last-results.tsv"
 echo
 echo "Highest: ${MAX}%"

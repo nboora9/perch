@@ -24,6 +24,9 @@ final class NotchController: NSObject {
     private var pinchAccum: CGFloat = 0
     private var pinchSpent = false
     private var feedbackWindow: NSWindow?
+    private var sendFeedbackWindow: NSWindow?
+    private var sendFeedbackModel: SendFeedbackModel?
+    private let feedbackDelivery = FeedbackDelivery()
 
     private let keyTap = MediaKeyTap()
     private let powerService = PowerService()
@@ -42,6 +45,22 @@ final class NotchController: NSObject {
     // MARK: lifecycle
 
     func start() {
+        PerchLog.shared.start()
+        feedbackDelivery.sweepLeftovers()
+        feedbackDelivery.onLateOutcome = { [weak self] outcome in
+            switch outcome {
+            case .saved(_, let note):
+                // The window is gone, so its "Copy address" button is too: copy the address now.
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(Brand.feedbackEmail, forType: .string)
+                self?.present(Transient(kind: .alert(symbol: "tray.and.arrow.down.fill", title: "Report saved to Downloads",
+                                                     detail: note + " The address is copied.", tint: .yellow), duration: 10))
+            case .failed(let message):
+                self?.present(Transient(kind: .alert(symbol: "exclamationmark.triangle.fill", title: "Report not sent",
+                                                     detail: message, tint: .red), duration: 8))
+            case .emailOpened: break
+            }
+        }
         buildIslands()
         startServices()
         observeSystem()
@@ -67,6 +86,8 @@ final class NotchController: NSObject {
 
     func stop() {
         FocusController.shared.cleanUp()
+        PerchLog.shared.flushAtQuit()
+        feedbackDelivery.removeSessionWork()
         AgentCenter.shared.stop()
         quietWatch.stop()
         keyTap.stop()
@@ -99,6 +120,7 @@ final class NotchController: NSObject {
         let state = IslandState()
         state.notchSize = geometry.size
         state.hasPhysicalNotch = geometry.physical
+        PerchLog.shared.watch(state)
 
         weak var island: Island?
         let root = NotchRootView(
@@ -194,8 +216,9 @@ final class NotchController: NSObject {
     private func offerCrashReport() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             guard ReportService.shared.scan() else { return }
-            self?.present(Transient(kind: .alert(symbol: "exclamationmark.bubble.fill", title: "\(Brand.name) quit unexpectedly",
-                                                 detail: "Send Report in the menu", tint: .yellow), duration: 4.5))
+            let title = ReportService.shared.offeredCrash ? "\(Brand.name) quit unexpectedly" : "\(Brand.name) stopped responding"
+            self?.present(.actionable(symbol: "exclamationmark.bubble.fill", title: title,
+                                      detail: "Click to send a report", tint: .yellow, target: .sendFeedback, duration: 6))
         }
     }
 
@@ -718,6 +741,9 @@ final class NotchController: NSObject {
         case .open(let url):
             withAnimation(.island) { state.transient = nil }
             NSWorkspace.shared.open(url)
+        case .sendFeedback:
+            withAnimation(.island) { state.transient = nil }
+            showSendFeedback(fromCrash: true)
         }
         return true
     }
@@ -1523,7 +1549,8 @@ final class NotchController: NSObject {
                 }
             },
             onEditMoment: { [weak self] moment in self?.editIsland(page: moment.editPage) },
-            onPlayMoment: { [weak self] moment in self?.playMoment(moment) }
+            onPlayMoment: { [weak self] moment in self?.playMoment(moment) },
+            onSendFeedback: { [weak self] in self?.showSendFeedback(fromCrash: false) }
         )
         .environmentObject(prefs)
         .environmentObject(time)
@@ -1562,6 +1589,7 @@ final class NotchController: NSObject {
     #endif
 
     func showSettings(pane: SettingsView.Pane? = nil) {
+        PerchLog.shared.note("settings opened")
         if let settingsWindow {
             if let pane { settingsWindow.contentView = NSHostingView(rootView: makeSettingsView(pane: pane)) }
             settingsWindow.makeKeyAndOrderFront(nil)
@@ -1639,6 +1667,50 @@ final class NotchController: NSObject {
         window.center()
         window.isReleasedWhenClosed = false
         feedbackWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The "Send feedback" window (W-8). From the crash prompt it opens with the crash file
+    /// ticked; from the menu and Settings the crash box is shown unticked when a file exists.
+    func showSendFeedback(fromCrash: Bool) {
+        PerchLog.shared.note("feedback window opened")
+        if let sendFeedbackWindow {
+            if fromCrash { sendFeedbackModel?.reuseForCrash(pending: ReportService.shared.pending) }
+            sendFeedbackWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let reports = ReportService.shared
+        // From the prompt: only the new crash files (none for a hang alone, so no crash box).
+        let files = fromCrash ? reports.pending : reports.recentCrashFiles(days: 7)
+        feedbackDelivery.sweepLeftovers()
+        let model = SendFeedbackModel(
+            fromCrash: fromCrash, crashFiles: files,
+            takePicture: { [weak self] in
+                guard let island = self?.activeIsland else { return nil }
+                return IslandPicture.png(view: island.host, rect: island.host.interactiveFrame)
+            },
+            readLog: { PerchLog.shared.entries() },
+            delivery: feedbackDelivery)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Send feedback"
+        window.contentView = NSHostingView(rootView: SendFeedbackView(model: model, onClose: { [weak window] in window?.close() }))
+        window.center()
+        window.isReleasedWhenClosed = false
+        let closeToken = TokenBox()
+        closeToken.value = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            if let t = closeToken.value { NotificationCenter.default.removeObserver(t) }
+            // Closing sends and saves nothing; a crash offered here counts as handled.
+            let wasCrash = self?.sendFeedbackModel?.fromCrash ?? fromCrash
+            self?.sendFeedbackModel?.cancel()
+            self?.sendFeedbackModel = nil
+            self?.sendFeedbackWindow = nil
+            if wasCrash { ReportService.shared.dismissReports() }
+        }
+        sendFeedbackModel = model
+        sendFeedbackWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -2190,6 +2262,22 @@ final class NotchController: NSObject {
                 let log = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics/siri.txt")
                 try? (error ?? "ok").write(to: log, atomically: true, encoding: .utf8)
             }
+        } else if command == "feedback:open" || command == "feedback:open:crash" {
+            showSendFeedback(fromCrash: command == "feedback:open:crash")
+        } else if command == "feedback:ax" {
+            // The window's controls (role and label), for the accessibility check.
+            var lines: [String] = []
+            func walk(_ element: Any?, _ depth: Int) {
+                guard let e = element as? NSAccessibilityProtocol else { return }
+                let role = e.accessibilityRole()?.rawValue ?? "?"
+                let label = e.accessibilityLabel() ?? ""
+                lines.append(String(repeating: "  ", count: depth) + "\(role) \(label)")
+                (e.accessibilityChildren() ?? []).forEach { walk($0, depth + 1) }
+            }
+            walk(sendFeedbackWindow?.contentView, 0)
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("feedback-ax.txt"), atomically: true, encoding: .utf8)
         } else if command.hasPrefix("feedback:") {
             feedback.submit(String(command.dropFirst(9)), source: "test")
         } else if command == "settings" {
@@ -2377,6 +2465,18 @@ final class NotchController: NSObject {
             prefs.featuresOff = []
             WelcomePacks.apply(preset, pages: preset.pages, mode: .replace, saveUndo: false)
             probePack = preset.rawValue
+        case "log":
+            // log:off | log:on | log:burst:<n>: the activity log's switch and a run of fixed-word notes
+            if parts.count > 1 {
+                switch parts[1] {
+                case "off": PerchLog.shared.enabled = false
+                case "on": PerchLog.shared.enabled = true
+                case "burst":
+                    let n = parts.count > 2 ? min(max(Int(parts[2]) ?? 0, 0), 1000) : 0
+                    for _ in 0..<n { PerchLog.shared.note("energy probe event") }
+                default: break
+                }
+            }
         case "agent":
             // agent:<event>:<session>[:<Tool>|<what>]
             guard parts.count >= 3 else { return }
@@ -2406,6 +2506,9 @@ final class NotchController: NSObject {
                 "testonly": QuitOnLastWindow.onlyBundlePrefix ?? "",
                 "pack": probePack ?? "",
                 "packPages": Onboarding.Preset(rawValue: probePack ?? "").map { max(1, $0.pages.count) } ?? 0,
+                "logLines": PerchLog.shared.text().split(separator: "\n").count,
+                "logBytes": PerchLog.shared.text().utf8.count,
+                "logWrites": PerchLog.shared.writeCount,
             ].merging(WidgetTestHooks.state()) { mine, _ in mine }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-energy")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -2468,3 +2571,6 @@ final class Island {
         )
     }
 }
+
+/// Holds a notification observer so its own callback can remove it.
+final class TokenBox: @unchecked Sendable { var value: NSObjectProtocol? }

@@ -14,7 +14,6 @@ struct SettingsView: View {
     @ObservedObject private var healthSync = HealthSync.shared
     @ObservedObject private var licence = LicenseStore.shared
     @ObservedObject private var updates = UpdateService.shared
-    @ObservedObject private var reports = ReportService.shared
     @State private var phoneShortcutStatus: String?
 
     /// Opens on this pane instead of the last one used.
@@ -36,6 +35,7 @@ struct SettingsView: View {
     var onTryDropZone: () -> Void = {}
     var onEditMoment: (Moment) -> Void = { _ in }
     var onPlayMoment: (Moment) -> Void = { _ in }
+    var onSendFeedback: () -> Void = {}
 
     /// The sidebar's four groups, in the order people need them.
     enum PaneGroup: String, CaseIterable {
@@ -367,7 +367,6 @@ struct SettingsView: View {
                 Text("Permissions")
             }
         }
-        if !reports.pending.isEmpty { crashReportSection }
         Section("Startup") {
             Toggle(isOn: $prefs.launchAtLogin) {
                 HStack(spacing: 6) {
@@ -426,25 +425,6 @@ struct SettingsView: View {
                 .setting("Show the Welcome Tour")
                 Spacer()
             }
-        }
-    }
-
-    private var crashReportSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.bubble.fill").font(.system(size: 20)).foregroundStyle(.yellow)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Brand.name) quit unexpectedly").font(.headline)
-                    Text("Sending the report helps fix it. It opens an email you can read before sending.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Button("Not Now") { reports.dismissReports() }
-                Button("Send Report") { reports.sendReports() }.buttonStyle(.borderedProminent)
-                .setting("Send Report")
-            }
-        } header: {
-            Text("Crash report")
         }
     }
 
@@ -1595,13 +1575,13 @@ struct SettingsView: View {
                     .foregroundStyle(.blue)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Send feedback").font(.headline)
-                    Text("It opens an email with your \(Brand.name) version, macOS and Mac model already filled in.")
+                    Text("Report a bug, glitch or idea. You see everything first, and nothing is sent until you press Send.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Send Feedback…") { reports.sendFeedback() }.buttonStyle(.borderedProminent)
-                .setting("Send Feedback…")
+                Button("Send feedback…") { onSendFeedback() }.buttonStyle(.borderedProminent)
+                .setting("Send feedback…")
             }
         } header: {
             Text("Feedback")

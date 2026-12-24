@@ -76,6 +76,8 @@ struct Transient: Equatable, Identifiable {
         case vitals(app: String?)
         /// A link: a meeting's Join.
         case open(URL)
+        /// The Send feedback window, with the crash file ticked.
+        case sendFeedback
     }
 
     /// The marker an alert you can click carries after its title.

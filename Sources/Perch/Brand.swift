@@ -8,6 +8,6 @@ enum Brand {
     static let name = "Perch"
     /// The paid tier: Perch's AI layer.
     static let intelligence = "Perch Intelligence"
-    /// Where Send Feedback and Send Report address their email.
+    /// Where Send feedback addresses its email.
     static let feedbackEmail = "nboora9@gmail.com"
 }

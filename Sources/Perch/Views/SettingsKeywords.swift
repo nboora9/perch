@@ -20,7 +20,7 @@ extension SettingsView.Pane {
         case .phone: return "iphone ipad phone battery health steps rings activity shortcut"
         case .insights: return "usage screen time patterns charts goal rings"
         case .privacy: return "privacy data history clear delete erase keep usage learning keychain pinned pins clipboard focus blocks"
-        case .about: return "about help feedback email bug report crash diagnostics feature health permissions accessibility time sync server clock quit version"
+        case .about: return "about help feedback email bug glitch idea report crash diagnostics feature health permissions accessibility time sync server clock quit version"
         }
     }
 }

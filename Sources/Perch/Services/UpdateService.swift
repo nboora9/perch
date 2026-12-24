@@ -81,6 +81,7 @@ final class UpdateService: ObservableObject {
                 guard let data, (response as? HTTPURLResponse)?.statusCode == 200,
                       let text = String(data: data, encoding: .utf8),
                       let release = Self.verify(text) else {
+                    PerchLog.shared.error("update check failed")
                     self.phase = quietly ? .idle : .failed("Couldn't reach the update server. Try again later.")
                     return
                 }
@@ -123,6 +124,7 @@ final class UpdateService: ObservableObject {
                     self?.phase = .available(release)
                     NSWorkspace.shared.open(pkg)   // the installer explains the rest and reopens Perch
                 case .failure(let problem):
+                    PerchLog.shared.error("update install failed")
                     self?.phase = .failed(problem.message)
                 }
             }
