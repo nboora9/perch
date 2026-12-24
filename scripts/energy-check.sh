@@ -178,6 +178,63 @@ post "agent:Stop:energy-wait"
 measure "Agent finished, not yet seen"
 post "agent:SessionEnd:energy-wait"
 
+# MARK: W-6 Better widgets (Focus, Meeting mode, Clipboard): each at rest, all on, all off.
+# Uses the probe's widget hooks.
+widget_work() {   # the widgets that have anything running, as JSON, e.g. ["focus"]
+  post state; sleep 0.4
+  plutil -extract widgetWork json -o - "$STATE_FILE" 2>/dev/null | tr -d ' \n'
+}
+widgets_set() {   # widgets_set focus=on meetingMode=off clipboard=off
+  local kv
+  for kv in "$@"; do post "feature:${kv%%=*}:${kv##*=}"; done
+  sleep 1
+}
+widget_state() {  # widget_state "label" '<expected widgetWork JSON>' [measure keep]
+  local label="$1" expected="$2" got
+  got="$(widget_work)"
+  if [ "$got" != "$expected" ]; then
+    not_measured "$label" "widgetWork is $got, expected $expected"
+  else
+    measure "$label"
+  fi
+}
+
+post close
+widgets_set focus=off meetingMode=off clipboard=off
+if [ "$(widget_work)" = "[]" ]; then
+  measure "New widgets off, resting"
+else
+  not_measured "New widgets off, resting" "something still running while off"
+fi
+
+widgets_set focus=on meetingMode=off clipboard=off
+widget_state "Focus on, resting (no block)" '["focus"]'
+
+post "focus:start"; sleep 1
+widget_state "Focus block running, island closed" '["focus"]'
+post "focus:stop"; sleep 1
+
+widgets_set focus=off meetingMode=on clipboard=off
+widget_state "Meeting mode on, no call" '["meetingMode"]'
+
+post "call:fake:on"; sleep 1
+if [ "$(state callActive)" = "true" ]; then
+  widget_state "Meeting mode, call in progress" '["meetingMode"]'
+else
+  not_measured "Meeting mode, call in progress" "the stand-in call didn't start"
+fi
+post "call:fake:off"; sleep 1
+
+widgets_set focus=off meetingMode=off clipboard=on
+post "clip:pin:energy"; sleep 1   # pins go to a temporary folder, never the real Pinned folder
+widget_state "Clipboard on, resting" '["clipboard"]'
+
+widgets_set focus=on meetingMode=on clipboard=on
+widget_state "Every new widget on, resting" '["focus","meetingMode","clipboard"]'
+
+# A page holding the three tiles, so the per-page loop below measures it too.
+post "widgets:page"; sleep 1
+
 PAGES="$(state pages)"
 for ((i = 0; i < ${PAGES:-0}; i++)); do
   name="$(plutil -extract "pageNames.$i" raw -o - "$STATE_FILE" 2>/dev/null | sed -E 's/(tile|part)\(([A-Za-z]+\.)*([A-Za-z]+)\)/\3/g' | cut -c1-24)"

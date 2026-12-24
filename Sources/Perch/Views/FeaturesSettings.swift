@@ -75,12 +75,15 @@ private struct FeatureCard: View {
                     }
                     Text(feature.summary).font(.callout).foregroundStyle(.secondary)
                     Text(feature.cost).font(.caption).foregroundStyle(.tertiary)
+                    if !feature.isSupported {
+                        Text("Needs macOS 14.2 or later").font(.caption).foregroundStyle(.orange)
+                    }
                 }
                 Spacer(minLength: 8)
                 Toggle("", isOn: Binding(get: { on }, set: { prefs.setOn(feature, $0) }))
                     .toggleStyle(.switch)
                     .labelsHidden()
-                    .disabled(feature.comingSoon)
+                    .disabled(feature.comingSoon || !feature.isSupported)
                     .help(feature.comingSoon ? "\(feature.title) isn't ready yet" : on ? "Switch \(feature.title) off" : "Switch \(feature.title) on")
             }
             if feature.canAlert && !feature.comingSoon {
@@ -97,7 +100,53 @@ private struct FeatureCard: View {
                 .padding(.leading, 42)
                 .help("Let \(feature.title) open the notch to tell you")
             }
+            if on {
+                switch feature {
+                case .focus: FocusOptionsRow().padding(.leading, 42)
+                case .clipboard: ClipboardOptionsRow().padding(.leading, 42)
+                default: EmptyView()
+                }
+            }
         }
         .padding(.vertical, 3)
+        .setting("\(feature.title) tool")
+    }
+}
+
+/// Focus: optionally turn Do Not Disturb on for a block, through the user's own Shortcuts.
+private struct FocusOptionsRow: View {
+    @ObservedObject private var options = WidgetOptions.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Turn on Do Not Disturb during a block", isOn: $options.focusUsesDoNotDisturb)
+                .toggleStyle(.checkbox)
+                .setting("Turn on Do Not Disturb during a block")
+            if options.focusUsesDoNotDisturb {
+                HStack {
+                    Text("Shortcut to turn on").font(.callout).foregroundStyle(.secondary)
+                    TextField("", text: $options.focusShortcutOn).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                }
+                HStack {
+                    Text("Shortcut to turn off").font(.callout).foregroundStyle(.secondary)
+                    TextField("", text: $options.focusShortcutOff).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                }
+                HStack(spacing: 8) {
+                    Button("Add the Shortcuts…") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app"))
+                    }
+                    Text("Make two shortcuts with these names. Perch runs only them.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// Clipboard: apps whose copies are never recorded.
+private struct ClipboardOptionsRow: View {
+    var body: some View {
+        DisclosureGroup("Apps left out") { ClipboardExclusionsView().padding(.top, 4) }
+            .font(.callout)
+            .setting("Apps left out")
     }
 }

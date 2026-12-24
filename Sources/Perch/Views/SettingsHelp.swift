@@ -18,6 +18,12 @@ enum SettingsHelp {
         "Other tools": "Anything else can tell Perch it's done",
         // Features
         "Special tools": "Switch each tool on or off; ★ lets it open the notch to alert you",
+        "Focus tool": "A timed block with a countdown on the island",
+        "Meeting mode tool": "Mute or go to your call from the island while one is running",
+        "Clipboard tool": "Search, pin and copy back what you copied; pins are saved on this Mac",
+        "Turn on Do Not Disturb during a block": "Runs two Shortcuts you make, only when a block starts and ends",
+        "Apps left out": "Copies made in these apps are never recorded",
+        "Today tool": "Today's events on one strip, with the time now and the free gaps",
         "Coming soon": "Tools on their way, not ready to switch on yet",
         "Pages on the island": "Hide, reorder and arrange pages in the island editor",
         // General
@@ -162,7 +168,9 @@ enum SettingsHelp {
         // Privacy & Data
         "Usage patterns": "How long to keep the record of which apps you use",
         "Vitals history": "How long to keep Vitals' readings",
-        "Clipboard copies": "Recent copies, kept in memory only",
+        "Clipboard copies": "Recent copies stay in memory; pinned copies are saved on this Mac",
+        "Pinned copies": "Remove every copy you pinned from this Mac",
+        "Focus blocks": "When each Focus block finished, kept for 14 days",
         "Shelf": "Items on the Shelf",
         "Learn from how I use this Mac": "Notice habits and suggest things to do for you",
         "Clear History": "Delete what's been recorded",

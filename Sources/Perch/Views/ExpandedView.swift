@@ -590,6 +590,13 @@ struct ShelfWidget: View {
     @EnvironmentObject var state: IslandState
     /// Files you parked, or the clipboard's recent copies.
     private var showingClips: Bool { state.shelfShowsClips }
+    /// REQ-21: each tab's page. No timers; changes only on a click, a key press or the list changing.
+    @State private var paging = ShelfPagingState()
+    private var shelfWidth: CGFloat { tileSize?.width ?? ShelfPaging.normalWidth }
+    private var onClipsTab: Bool { showingClips && prefs.clipboardHistory }
+    private var tab_: ShelfPaging.Tab { onClipsTab ? .clips : .files }
+    private func size(_ t: ShelfPaging.Tab) -> Int { ShelfPaging.pageSize(t, width: shelfWidth) }
+    private func total(_ t: ShelfPaging.Tab) -> Int { t == .clips ? clipboard.clips.count : shelf.items.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -600,7 +607,9 @@ struct ShelfWidget: View {
                 } else {
                     Text("Shelf").islandLabel(.semibold, size: 11).foregroundStyle(.primary.opacity(0.5))
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                if ClipboardPaging.showsRow(total: total(tab_), size: size(tab_)) { pager(tab_) }
+                Spacer(minLength: 0)
                 if showingClips && prefs.clipboardHistory {
                     if !clipboard.clips.isEmpty {
                         FooterButton(symbol: "trash", help: "Clear the clipboard history", action: clipboard.clear)
@@ -626,14 +635,27 @@ struct ShelfWidget: View {
             } else if shelf.items.isEmpty {
                 ShelfSuggestions(fallback: empty("tray.and.arrow.down", "Drop files or screenshots on the notch to park them here"))
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(shelf.items) { item in ShelfItemView(item: item) }
-                    }
-                    .padding(.top, 6)
-                    .padding(.horizontal, 2)
+                let n = size(.files)
+                let r = ClipboardPaging.range(page: paging.current(.files, total: shelf.items.count, size: n), total: shelf.items.count, size: n)
+                HStack(spacing: ShelfPaging.fileSpacing) {
+                    ForEach(Array(shelf.items[r])) { item in ShelfItemView(item: item) }
                 }
+                .padding(.top, 6)
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(.leftArrow) { stepPage(-1) }
+        .onKeyPress(.rightArrow) { stepPage(1) }
+        .onAppear { paging.reset() }
+        .onChange(of: showingClips) { _, _ in paging.reset() }
+        .onChange(of: shelf.items.count) { _, t in paging.clamp(.files, total: t, size: size(.files)) }
+        .onChange(of: clipboard.clips.count) { _, t in paging.clamp(.clips, total: t, size: size(.clips)) }
+        .onChange(of: shelfWidth) { _, _ in
+            paging.clamp(.files, total: total(.files), size: size(.files))
+            paging.clamp(.clips, total: total(.clips), size: size(.clips))
         }
         // Breathing room from the island's rounded edges.
         .padding(.horizontal, 10)
@@ -647,14 +669,57 @@ struct ShelfWidget: View {
         if clipboard.clips.isEmpty {
             empty("doc.on.clipboard", "What you copy shows up here, the last \(prefs.clipboardLimit). Never passwords.")
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(clipboard.clips) { clip in ClipView(clip: clip) }
-                }
-                .padding(.top, 6)
-                .padding(.horizontal, 2)
+            let n = size(.clips)
+            let r = ClipboardPaging.range(page: paging.current(.clips, total: clipboard.clips.count, size: n), total: clipboard.clips.count, size: n)
+            HStack(spacing: ShelfPaging.clipSpacing) {
+                ForEach(Array(clipboard.clips[r])) { clip in ClipView(clip: clip) }
             }
+            .padding(.top, 6)
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func stepPage(_ delta: Int) -> KeyPress.Result {
+        let t = tab_
+        guard ClipboardPaging.showsRow(total: total(t), size: size(t)) else { return .ignored }
+        paging.step(t, delta, total: total(t), size: size(t))
+        return .handled
+    }
+
+    /// ◀ "4 - 6 of 12" ▶ in the top row; dots instead of the label when it doesn't fit.
+    private func pager(_ t: ShelfPaging.Tab) -> some View {
+        let n = size(t), count = total(t)
+        let page = paging.current(t, total: count, size: n)
+        let pages = ClipboardPaging.pageCount(total: count, size: n)
+        return HStack(spacing: 6) {
+            Button { withAnimation(.islandFast) { paging.step(t, -1, total: count, size: n) } } label: {
+                Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!ClipboardPaging.canGoBack(page: page, total: count, size: n))
+            .accessibilityLabel(ShelfPaging.backLabel(t))
+            ViewThatFits(in: .horizontal) {
+                Text(ClipboardPaging.label(page: page, total: count, size: n))
+                    .islandLabel(.medium, size: 10).foregroundStyle(.primary.opacity(0.6)).monospacedDigit()
+                    .lineLimit(1).fixedSize()
+                HStack(spacing: 4) {
+                    ForEach(0..<pages, id: \.self) { i in
+                        Circle().fill(Color.primary.opacity(i == page ? 0.85 : 0.25)).frame(width: 5, height: 5)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+            Button { withAnimation(.islandFast) { paging.step(t, 1, total: count, size: n) } } label: {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!ClipboardPaging.canGoForward(page: page, total: count, size: n))
+            .accessibilityLabel(ShelfPaging.forwardLabel(t, page: page, total: count, size: n))
+        }
+        .foregroundStyle(.primary.opacity(0.7))
     }
 
     private func empty(_ symbol: String, _ text: String) -> some View {

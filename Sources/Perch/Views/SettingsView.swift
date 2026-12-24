@@ -167,6 +167,7 @@ struct SettingsView: View {
     @State private var confirmClearUsage = false
     @State private var confirmClearVitals = false
     @State private var confirmClearShelf = false
+    @State private var confirmClearPins = false
     /// The row search last jumped to; it stays lit briefly so the eye finds it.
     @State private var target: String?
     @State private var jumps = 0
@@ -1190,7 +1191,7 @@ struct SettingsView: View {
         } header: {
             Text("Clipboard")
         } footer: {
-            Footnote("Never passwords, and kept in memory only. What's kept, and clearing it, is in Privacy & Data.")
+            Footnote("Never passwords. Recent copies stay in memory only; copies you pin are saved on this Mac until you unpin them. What's kept, and clearing it, is in Privacy & Data.")
         }
     }
 
@@ -1493,9 +1494,23 @@ struct SettingsView: View {
                 Text(prefs.clipboardHistory ? "Last \(prefs.clipboardLimit)" : "Off").foregroundStyle(.secondary)
             } label: {
                 Text("Clipboard copies")
-                Text("In memory only, never passwords; gone when \(Brand.name) quits")
+                Text("Recent copies stay in memory and are gone when \(Brand.name) quits, never passwords. Pinned copies are saved on this Mac until you unpin them")
             }
             .setting("Clipboard copies")
+            LabeledContent {
+                Button("Clear Pins…") { confirmClearPins = true }
+            } label: {
+                Text("Pinned copies")
+                Text("Saved on this Mac, in \(Brand.name)'s Application Support folder (Application Support/\(Brand.name)/Pinned). Switching clipboard history off keeps them")
+            }
+            .setting("Pinned copies")
+            LabeledContent {
+                Text("14 days").foregroundStyle(.secondary)
+            } label: {
+                Text("Focus blocks")
+                Text("When each one finished, kept for 14 days")
+            }
+            .setting("Focus blocks")
             LabeledContent {
                 Button("Clear…") { confirmClearShelf = true }
             } label: {
@@ -1527,6 +1542,11 @@ struct SettingsView: View {
             .setting("Clear History")
         } message: {
             Text("Insights and learned patterns start again from today.")
+        }
+        .confirmationDialog("Clear pinned copies?", isPresented: $confirmClearPins) {
+            Button("Clear Pins", role: .destructive) { ClipboardStore.shared.clearPins() }
+        } message: {
+            Text("Every pinned copy is removed from this Mac. Recent copies are not affected.")
         }
         .confirmationDialog("Clear the Shelf?", isPresented: $confirmClearShelf) {
             Button("Clear the Shelf", role: .destructive, action: onClearShelf)

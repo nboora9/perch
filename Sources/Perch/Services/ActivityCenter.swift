@@ -1,11 +1,31 @@
 import AppKit
 import Combine
 
+/// A button a Live Activity offers on the open island (Mute, Leave, Go to call).
+struct LiveAction: Identifiable {
+    let id: String
+    let title: String
+    let symbol: String
+    var destructive = false
+    let perform: () -> Void
+}
+
+/// What the Pomodoro just did, for services that react to it (Focus).
+enum PomodoroEvent: Equatable {
+    case focusStarted(round: Int)
+    case focusCompleted(round: Int, minutes: Int)
+    case stopped(duringFocus: Bool)
+}
+
 /// One thing happening right now that deserves a place on the island, the way the
 /// Dynamic Island hosts Live Activities: a timer, a download, a screen recording.
 struct LiveActivity: Identifiable, Equatable {
     enum Kind: String, CaseIterable, Identifiable {
         case recording, timer, pomodoro, download, airdrop
+        /// A call in progress. Governed by Meeting mode, not by the Live list in Settings,
+        /// so it is left out of `allCases`.
+        case call
+        static var allCases: [Kind] { [.recording, .timer, .pomodoro, .download, .airdrop] }
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -14,6 +34,7 @@ struct LiveActivity: Identifiable, Equatable {
             case .pomodoro: return "Pomodoro"
             case .download: return "Downloads"
             case .airdrop: return "AirDrop"
+            case .call: return "Calls"
             }
         }
         var symbol: String {
@@ -23,12 +44,14 @@ struct LiveActivity: Identifiable, Equatable {
             case .pomodoro: return "brain.head.profile"
             case .download: return "arrow.down.circle"
             case .airdrop: return "dot.radiowaves.up.forward"
+            case .call: return "phone.fill"
             }
         }
         /// Which one wins the island when several are running.
         var priority: Int {
             switch self {
             case .recording: return 100
+            case .call: return 90
             case .timer: return 80
             case .pomodoro: return 70
             case .airdrop: return 60
@@ -48,6 +71,16 @@ struct LiveActivity: Identifiable, Equatable {
     var value: String
     var detail: String?
     var paused = false
+    /// Buttons for the open island.
+    var actions: [LiveAction] = []
+    /// Personal content (a call's title, mic state): hidden while the screen is shared.
+    var personal = false
+
+    static func == (a: LiveActivity, b: LiveActivity) -> Bool {
+        a.id == b.id && a.kind == b.kind && a.title == b.title && a.symbol == b.symbol && a.tint == b.tint
+            && a.progress == b.progress && a.value == b.value && a.detail == b.detail && a.paused == b.paused
+            && a.personal == b.personal && a.actions.map(\.id) == b.actions.map(\.id)
+    }
 }
 
 /// Collects every running Live Activity — timers and Pomodoro Perch runs itself, plus
@@ -60,11 +93,39 @@ final class ActivityCenter: ObservableObject {
     var onFinish: (LiveActivity, String) -> Void = { _, _ in }
 
     /// The activity that owns the island right now.
-    var top: LiveActivity? {
-        activities.filter { Preferences.shared.liveActivityKinds.contains($0.kind.rawValue) }
-            .max { $0.kind.priority < $1.kind.priority }
+    var top: LiveActivity? { shown.max { $0.kind.priority < $1.kind.priority } }
+    var others: Int { max(shown.count - 1, 0) }
+
+    /// What the user's Live list allows. Calls are governed by Meeting mode instead.
+    private var shown: [LiveActivity] {
+        let kinds = Preferences.shared.liveActivityKinds
+        return activities.filter { $0.kind == .call || kinds.contains($0.kind.rawValue) }
     }
-    var others: Int { max(activities.filter { Preferences.shared.liveActivityKinds.contains($0.kind.rawValue) }.count - 1, 0) }
+
+    // MARK: providers and events
+
+    /// Pomodoro starts, completions and stops, for services that react to them.
+    let pomodoroEvents = PassthroughSubject<PomodoroEvent, Never>()
+
+    private var providers: [(id: String, make: () -> LiveActivity?)] = []
+
+    /// Another service supplies an activity (a call). Replaces a provider with the same id.
+    func register(provider id: String, _ make: @escaping () -> LiveActivity?) {
+        providers.removeAll { $0.id == id }
+        providers.append((id, make))
+        providersChanged()
+    }
+
+    func unregister(provider id: String) {
+        providers.removeAll { $0.id == id }
+        providersChanged()
+    }
+
+    /// A provider's state changed: rebuild now.
+    func providersChanged() {
+        refresh()
+        schedule()
+    }
 
     private var tick: Timer?
     private var downloadsWatch: DispatchSourceFileSystemObject?
@@ -115,6 +176,7 @@ final class ActivityCenter: ObservableObject {
     func startPomodoro() {
         let focus = Preferences.shared.pomodoroFocusMinutes * 60
         pomodoro = Pomodoro(phase: .focus, end: Date().addingTimeInterval(focus), total: focus, round: 1)
+        pomodoroEvents.send(.focusStarted(round: 1))
         refresh()
         schedule()
     }
@@ -132,7 +194,12 @@ final class ActivityCenter: ObservableObject {
     }
 
     func skipPomodoroPhase() { advancePomodoro(announce: false) }
-    func stopPomodoro() { pomodoro = nil; refresh() }
+    func stopPomodoro() {
+        let was = pomodoro
+        pomodoro = nil
+        if let was { pomodoroEvents.send(.stopped(duringFocus: was.phase == .focus)) }
+        refresh()
+    }
 
     var hasTimer: Bool { timer != nil }
     var hasPomodoro: Bool { pomodoro != nil }
@@ -141,12 +208,16 @@ final class ActivityCenter: ObservableObject {
         guard var p = pomodoro else { return }
         let prefs = Preferences.shared
         if p.phase == .focus {
+            // Ran out: a completed block. Skipped early: it ended without counting.
+            pomodoroEvents.send(announce ? .focusCompleted(round: p.round, minutes: Int((p.total / 60).rounded()))
+                                         : .stopped(duringFocus: true))
             p.phase = .rest
             p.total = prefs.pomodoroBreakMinutes * 60
         } else {
             p.phase = .focus
             p.round += 1
             p.total = prefs.pomodoroFocusMinutes * 60
+            pomodoroEvents.send(.focusStarted(round: p.round))
         }
         p.end = Date().addingTimeInterval(p.total)
         p.remainingWhenPaused = nil
@@ -233,6 +304,7 @@ final class ActivityCenter: ObservableObject {
         }
         list += lastDownloads
         list += airdropActivities()
+        list += providers.compactMap { $0.make() }
 
         if list != activities { activities = list }
     }

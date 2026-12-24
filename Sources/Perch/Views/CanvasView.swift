@@ -1150,10 +1150,10 @@ struct EditIslandView: View {
             ("System", [.tile(.system), .tile(.network), .tile(.speedTest), .tile(.batteryHealth), .tile(.storage), .tile(.battery)]
                 + parts([.deviceBatteries, .batteryGauge, .battery])),
             ("Health", [.tile(.health)] + parts([.macRings])),
-            ("Time", [.tile(.clock), .tile(.calendar)] + parts([.analogClock, .clock, .date, .calendarIcon, .nextEvent])),
+            ("Time", [.tile(.clock), .tile(.calendar), .tile(.focus), .tile(.meeting)] + parts([.analogClock, .clock, .date, .calendarIcon, .nextEvent])),
             ("Controls", [.tile(.controls)] + parts([.brightnessSlider, .volumeSlider, .keyboardSlider, .timerButton, .muteButton, .awakeButton,
                                 .darkModeButton, .lockButton, .voiceButton, .volumeGauge, .brightnessGauge, .editButton, .settingsButton])),
-            ("Files", [.tile(.shelf)]),
+            ("Files", [.tile(.shelf), .tile(.clipboard)]),
         ]
         // Anything new that isn't sorted above still shows up.
         let listed = Set(groups.flatMap(\.1))
@@ -1264,6 +1264,9 @@ struct EditIslandView: View {
         case .today: return "Today"
         case .controls: return "Controls Panel"
         case .agents: return "AI Agents"
+        case .focus: return "Focus"
+        case .meeting: return "Meeting mode"
+        case .clipboard: return "Clipboard"
         case .custom(let id): return customs.first { $0.id == id }?.name ?? "Widget"
         }
     }
@@ -1288,6 +1291,9 @@ struct EditIslandView: View {
         case .today: return "sun.max.fill"
         case .controls: return "switch.2"
         case .agents: return "sparkles"
+        case .focus: return "brain.head.profile"
+        case .meeting: return "phone.fill"
+        case .clipboard: return "doc.on.clipboard"
         case .custom(let id): return customs.first { $0.id == id }?.symbol ?? "square"
         }
     }

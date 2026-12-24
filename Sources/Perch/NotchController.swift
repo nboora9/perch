@@ -66,6 +66,7 @@ final class NotchController: NSObject {
     }
 
     func stop() {
+        FocusController.shared.cleanUp()
         AgentCenter.shared.stop()
         quietWatch.stop()
         keyTap.stop()
@@ -376,6 +377,8 @@ final class NotchController: NSObject {
     // MARK: services
 
     private func startServices() {
+        // First, before anything is saved: tells an upgrade from a new install (once per install).
+        WidgetOptions.shared.applyDefaults(to: Preferences.shared, isExistingInstall: WidgetOptions.isExistingInstall())
         usage.start()
         activities.onFinish = { [weak self] activity, message in self?.activityFinished(activity, message) }
         activities.start()
@@ -427,6 +430,10 @@ final class NotchController: NSObject {
             ), duration: 2.4))
         }
         calendar.start()
+        // Better widgets: each follows its own feature switch and does nothing while it is off.
+        FocusController.shared.watch()
+        CallWatch.shared.events = { [weak self] in self?.calendar.today ?? [] }
+        CallWatch.shared.start()
         time.start()
 
         powerService.onEvent = { [weak self] event in
@@ -623,7 +630,7 @@ final class NotchController: NSObject {
             switch ActivityCenter.shared.top?.kind {
             case .timer, .pomodoro: return .today
             case .download, .airdrop: return .shelf
-            case .recording, nil: return nil
+            case .recording, .call, nil: return nil
             }
         case .peek:
             return state.musicGlance(prefs: prefs, live: liveContext) != nil ? .media : nil
@@ -1737,6 +1744,7 @@ final class NotchController: NSObject {
         // moment later) isn't the person using Perch.
         UsageStore.ignoreUntil = Date().addingTimeInterval(8)
         if AddOnDiagnostics.handle(command) { return }
+        if WidgetTestHooks.handle(command) { return }
         if command.hasPrefix("open:"), let page = Int(command.dropFirst(5)) {
             showPage(page)
         } else if command == "close" {
@@ -2388,13 +2396,13 @@ final class NotchController: NSObject {
                 "front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
                 "addons": AddOnCenter.shared.running.map(\.rawValue).sorted(),
                 "testonly": QuitOnLastWindow.onlyBundlePrefix ?? "",
-            ]
+            ].merging(WidgetTestHooks.state()) { mine, _ in mine }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-energy")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: dir.appendingPathComponent("state.json"))
             }
-        default: break
+        default: WidgetTestHooks.probe(parts)
         }
     }
     #endif

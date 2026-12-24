@@ -175,6 +175,14 @@ final class FocusService {
 
     func stop() { timer?.invalidate(); timer = nil }
 
+    /// The Focus that is on right now, read once (nil: none, or the file can't be read).
+    static func current() -> String? { FocusService().readFocus() }
+
+    /// Whether Perch can see Focus state at all. If not, "none is on" can't be trusted.
+    static var isReadable: Bool {
+        FileManager.default.isReadableFile(atPath: NSHomeDirectory() + "/Library/DoNotDisturb/DB/Assertions.json")
+    }
+
     /// Returns the focus's display name, or nil when no focus is on.
     private func readFocus() -> String? {
         guard let data = try? Data(contentsOf: assertionsURL),

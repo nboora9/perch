@@ -10,10 +10,13 @@ enum Tile: Hashable, Codable {
     case controls
     /// AI Agents: who's working, who needs you, what finished.
     case agents
+    /// Better widgets: a focus block, the call you're on, what you copied.
+    case focus, meeting, clipboard
     case custom(UUID)
 
     static let builtIns: [Tile] = [.media, .calendar, .clock, .battery, .shelf, .rings, .smartStack,
-                                   .system, .network, .speedTest, .batteryHealth, .storage, .health, .vitals, .mac, .today, .agents]
+                                   .system, .network, .speedTest, .batteryHealth, .storage, .health, .vitals, .mac, .today, .agents,
+                                   .focus, .meeting, .clipboard]
 
     /// Round-trips through a plain string so tiles can travel through drag and drop.
     var token: String {
@@ -36,6 +39,9 @@ enum Tile: Hashable, Codable {
         case .today: return "today"
         case .controls: return "controls"
         case .agents: return "agents"
+        case .focus: return "focus"
+        case .meeting: return "meeting"
+        case .clipboard: return "clipboard"
         case .custom(let id): return "custom:\(id.uuidString)"
         }
     }
@@ -60,6 +66,9 @@ enum Tile: Hashable, Codable {
         case "today": self = .today
         case "controlsPanel", "controls": self = .controls
         case "agents": self = .agents
+        case "focus": self = .focus
+        case "meeting": self = .meeting
+        case "clipboard": self = .clipboard
         default:
             guard token.hasPrefix("custom:"), let id = UUID(uuidString: String(token.dropFirst(7))) else { return nil }
             self = .custom(id)
@@ -152,6 +161,8 @@ struct IslandLayout: Codable, Equatable {
         case .today: return TodayTile.size.width
         case .controls: return ControlsPanel.size.width
         case .agents: return AgentsTile.size.width
+        case .focus: return 230
+        case .meeting, .clipboard: return 300
         case .custom(let id): return customs.first { $0.id == id }?.size.width ?? 160
         }
     }

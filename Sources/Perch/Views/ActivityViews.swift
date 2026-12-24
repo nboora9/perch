@@ -55,6 +55,7 @@ struct ActivityCompactView: View {
     let activity: LiveActivity
     @EnvironmentObject var state: IslandState
     @EnvironmentObject var center: ActivityCenter
+    private var hidden: Bool { activity.personal && PersonalShield.hides(state.quiet) }
 
     var body: some View {
         GeometryReader { geo in
@@ -68,12 +69,20 @@ struct ActivityCompactView: View {
                 }
                 .frame(width: wing, alignment: .center)
                 Spacer(minLength: 0)
-                Text(activity.value)
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(activity.paused ? Color.primary.opacity(0.5) : activity.tint.color)
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .frame(width: wing, alignment: .center)
+                Group {
+                    if hidden {
+                        Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.primary.opacity(0.5))
+                            .accessibilityLabel(PersonalShield.text)
+                    } else {
+                        Text(activity.value)
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(activity.paused ? Color.primary.opacity(0.5) : activity.tint.color)
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                    }
+                }
+                .frame(width: wing, alignment: .center)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -87,6 +96,7 @@ struct ActivityDetailView: View {
     let activity: LiveActivity
     @EnvironmentObject var state: IslandState
     @EnvironmentObject var center: ActivityCenter
+    private var hidden: Bool { activity.personal && PersonalShield.hides(state.quiet) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,15 +104,20 @@ struct ActivityDetailView: View {
             HStack(spacing: 14) {
                 ActivityGlyph(activity: activity, size: 46)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(activity.title).islandLabel(.semibold, size: 13).lineLimit(1).truncationMode(.middle)
-                    Text(activity.detail ?? activity.kind.title)
+                    Text(hidden ? PersonalShield.text : activity.title)
+                        .islandLabel(.semibold, size: 13).lineLimit(1).truncationMode(.middle)
+                    Text(hidden ? activity.kind.title : (activity.detail ?? activity.kind.title))
                         .islandLabel(.medium, size: 11).foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                Text(activity.value)
-                    .font(.system(size: 26, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(activity.tint.color)
-                    .contentTransition(.numericText())
+                if hidden {
+                    Image(systemName: "lock.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(.primary.opacity(0.5))
+                } else {
+                    Text(activity.value)
+                        .font(.system(size: 26, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(activity.tint.color)
+                        .contentTransition(.numericText())
+                }
             }
             .padding(.top, 8)
             HStack(spacing: 10) {
@@ -118,7 +133,13 @@ struct ActivityDetailView: View {
 
     @ViewBuilder
     private var controls: some View {
+        // Buttons an activity brings with it (a call's Mute and Leave), for any kind.
+        ForEach(hidden ? [] : activity.actions) { a in
+            pill(a.title, a.symbol, destructive: a.destructive) { a.perform() }
+        }
         switch activity.kind {
+        case .call:
+            EmptyView()
         case .timer:
             pill("+1 min", "plus") { center.addMinute() }
             pill(activity.paused ? "Resume" : "Pause", activity.paused ? "play.fill" : "pause.fill") { center.toggleTimerPause() }

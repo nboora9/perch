@@ -115,7 +115,7 @@ enum AudioDevices {
         return ids
     }
 
-    private static func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
+    static func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
         var id = AudioDeviceID(0)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)

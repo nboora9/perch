@@ -23,7 +23,7 @@ label = re.compile(r'(?:Toggle|Picker|LabeledContent|Button|Section|Label)\("((?
                    r'|header: \{\s*Text\("((?:[^"\\]|\\\(.*?\))+)"\)'
                    r'|Text\("((?:[^"\\]|\\\(.*?\))+)"\)\.font\(\.headline\)')
 anchor = re.compile(r'\.setting\("((?:[^"\\]|\\\(.*?\))+)"\)')
-skip = {"Connect", "Disconnect", "Copy", "Not Now", "Remove", "Play", "Done", "Cancel", "Save", "Edit", "Add", "Show Folder", "Restore"}
+skip = {"Connect", "Disconnect", "Copy", "Not Now", "Remove", "Play", "Done", "Cancel", "Save", "Edit", "Add", "Show Folder", "Restore", "Add the Shortcuts…", "Clear Pins"}
 
 def entries(body):
     """Each label, with the row search scrolls to: its own `.setting(...)`, or for a section
@@ -65,6 +65,11 @@ for case, fn in panes.items():
     lines += [f'        (.{case}, "{t}", {swift(a)}),' for t, a in entries(src[start:end])]
     if case == "general":
         lines += [f'        (.features, "{t}", {swift(a)}),' for t, a in entries(features_src)]
+        # Feature cards are drawn from `Feature.allCases`, so their names and options are listed here
+        # (each card is anchored by its title; options by the label shown).
+        lines += [f'        (.features, "{t}", "{a}"),' for t, a in [
+            ("Focus", "Focus tool"), ("Meeting mode", "Meeting mode tool"), ("Clipboard widget", "Clipboard tool"),
+            ("Day timeline", "Today tool")]]
         lines += [f'        (.addons, "{t}", {swift(a)}),' for t, a in entries(addons_src)]
     if case == "shelf":
         lines += [f'        (.vitals, "{t}", {swift(a)}),' for t, a in entries(vitals_src)]

@@ -36,7 +36,8 @@ struct TileView: View {
     static func adapts(_ tile: Tile) -> Bool {
         switch tile {
         case .system, .network, .speedTest, .batteryHealth, .storage, .health, .vitals, .mac, .today, .agents,
-             .clock, .battery, .rings, .media, .shelf: return true
+             .clock, .battery, .rings, .media, .shelf,
+             .focus, .meeting, .clipboard: return true
         default: return false
         }
     }
@@ -79,6 +80,9 @@ struct TileView: View {
             case .today: TodayTile()
             case .controls: ControlsPanel()
             case .agents: AgentsTile()
+            case .focus: FocusTile()
+            case .meeting: MeetingTile()
+            case .clipboard: ClipboardTile()
             case .custom(let id):
                 if let widget = prefs.customWidgets.first(where: { $0.id == id }) {
                     CustomTile(widget: widget)

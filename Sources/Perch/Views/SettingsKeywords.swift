@@ -4,7 +4,7 @@ extension SettingsView.Pane {
     var keywords: String {
         switch self {
         case .addons: return "add-ons addons windows finder scroll direction mouse wheel reverse quit last window close snap snapping tile halves maximize new text file alt tab window switcher"
-        case .features: return "features tools switch on off enable disable important interrupt star vitals your mac today meetings join markets stocks ai agents claude code codex coming soon background"
+        case .features: return "features tools switch on off enable disable important interrupt star vitals your mac today meetings join markets stocks ai agents claude code codex coming soon background focus pomodoro do not disturb meeting call mute clipboard pin search timeline day left out apps"
         case .general: return "login startup launch keyboard shortcut hotkey update version haptic welcome tour notch screens displays"
         case .appearance: return "look theme dark light glass tint color colour corner radius shadow material skin clock face seconds"
         case .motion: return "animation motion reduce speed unlock lock moment hover style bounce fade page effect transition skin animations"
@@ -19,7 +19,7 @@ extension SettingsView.Pane {
         case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
         case .phone: return "iphone ipad phone battery health steps rings activity shortcut"
         case .insights: return "usage screen time patterns charts goal rings"
-        case .privacy: return "privacy data history clear delete erase keep usage learning keychain"
+        case .privacy: return "privacy data history clear delete erase keep usage learning keychain pinned pins clipboard focus blocks"
         case .about: return "about help feedback email bug report crash diagnostics feature health permissions accessibility time sync server clock quit version"
         }
     }

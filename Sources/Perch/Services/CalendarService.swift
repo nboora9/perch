@@ -23,6 +23,8 @@ final class CalendarService: ObservableObject {
     }
 
     @Published private(set) var events: [Item] = []
+    /// All of today's timed events from the start of the day (at most 40), for the day timeline.
+    @Published private(set) var today: [Item] = []
     @Published private(set) var accessGranted = false
     /// Days of the current month that have at least one event.
     @Published private(set) var busyDays: Set<Int> = []
@@ -71,6 +73,13 @@ final class CalendarService: ObservableObject {
         let limited: [EKEvent] = Array(sortedUpcoming.prefix(12))
 
         events = limited.map(Self.makeItem)
+        let dayStart = calendar.startOfDay(for: now)
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? end
+        let dayPredicate = store.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
+        let dayEvents: [EKEvent] = store.events(matching: dayPredicate)
+            .filter { !$0.isAllDay }
+            .sorted { $0.startDate < $1.startDate }
+        today = Array(dayEvents.prefix(40)).map(Self.makeItem)
         busyDays = Self.busyDays(in: store, calendar: calendar, reference: now)
     }
 

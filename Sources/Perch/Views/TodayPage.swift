@@ -17,6 +17,8 @@ struct TodayTile: View {
     /// The battery's health and cycles, read once when the page opens: they change over
     /// months, and the live system monitor (CPU, network, disk every 2 s) cost CPU for nothing.
     @State private var health: SystemMonitor.BatteryHealth?
+    /// A block on the day timeline the user tapped; the card shows that event until tapped again.
+    @State private var selectedID: String?
     @ObservedObject private var devices = DeviceBatteries.shared
     @ObservedObject private var vitals = VitalsMonitor.shared
 
@@ -81,40 +83,63 @@ struct TodayTile: View {
         let today = calendar.events.filter { !$0.isAllDay && $0.end > now && Calendar.current.isDate($0.start, inSameDayAs: now) }
             .sorted { $0.start < $1.start }
         let tomorrow = calendar.events.first { !$0.isAllDay && Calendar.current.isDateInTomorrow($0.start) }
+        let timeline = TodayTimelineState.make(accessGranted: calendar.accessGranted, events: calendar.today, now: now,
+                                               calendar: .current, joinAllowed: prefs.isOn(.meetings))
+        let picked = selectedID.flatMap { id in calendar.today.first { $0.id == id } }
         return VStack(alignment: .leading, spacing: 3) {
             if !calendar.accessGranted {
                 label("CALENDAR", PKTint.red)
                 Text("See what's next").font(.system(size: 12.5, weight: .bold))
-                Text("Allow Calendars in Privacy & Security").font(.system(size: 9.5, weight: .medium)).foregroundStyle(.primary.opacity(0.5))
-            } else if let next = today.first {
+                Button {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(url) }
+                } label: {
+                    Text(TodayTimelineState.noAccessLine).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.primary.opacity(0.5))
+                }
+                .buttonStyle(.plain)
+            } else if let next = picked ?? today.first {
                 let tint = Color(hex: next.colorHex)
                 let soon = next.isNow || next.start.timeIntervalSince(now) < 15 * 60
-                label(next.isNow ? "NOW · ENDS \(PageFormat.until(next.end, now: now).uppercased())" : "NEXT · \(PageFormat.until(next.start, now: now).uppercased())",
+                let clock = Date.FormatStyle(timeZone: time.timeZone).hour().minute()
+                label(picked != nil ? "\(next.start.formatted(clock).uppercased())"
+                        : next.isNow ? "NOW · ENDS \(PageFormat.until(next.end, now: now).uppercased())" : "NEXT · \(PageFormat.until(next.start, now: now).uppercased())",
                       soon ? PKTint.orange : tint)
-                Text(next.title).font(.system(size: 12.5, weight: .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text("\(next.start.formatted(Date.FormatStyle(timeZone: time.timeZone).hour().minute()))–\(next.end.formatted(Date.FormatStyle(timeZone: time.timeZone).hour().minute()))\(next.location.map { " · \($0)" } ?? "")")
+                Text(next.title).font(.system(size: 12.5, weight: .bold)).lineLimit(1)
+                Text("\(next.start.formatted(clock))–\(next.end.formatted(clock))\(next.location.map { " · \($0)" } ?? "")")
                     .font(.system(size: 9.5, weight: .medium)).foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
                 HStack(spacing: 6) {
-                    if let url = next.joinURL, soon || next.start.timeIntervalSince(now) < 60 * 60 {
+                    if let url = next.joinURL, picked != nil || soon || next.start.timeIntervalSince(now) < 60 * 60 {
                         PagePill(title: "Join", symbol: "video.fill", tint: PKTint.green, text: .white, height: 20) { NSWorkspace.shared.open(url) }
                     }
-                    if today.count > 1 {
-                        Text("+\(today.count - 1) more today").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.primary.opacity(0.45))
+                    if picked != nil {
+                        PagePill(title: "Next", symbol: "arrow.uturn.backward", tint: PKTint.orange, text: .white, height: 20) { selectedID = nil }
+                    } else if case .ready(let model) = timeline, let free = model.freeText {
+                        Text(free).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.primary.opacity(0.45)).lineLimit(1)
                     }
                 }
                 .padding(.top, 1)
+                if case .ready(let model) = timeline { strip(model) }
             } else {
                 label("TODAY", PKTint.green)
                 Text("Nothing else today").font(.system(size: 12.5, weight: .bold))
                 Text(tomorrow.map { "Tomorrow: \($0.title) at \($0.start.formatted(Date.FormatStyle(timeZone: time.timeZone).hour().minute()))" }
                      ?? "Your calendar is clear")
                     .font(.system(size: 9.5, weight: .medium)).foregroundStyle(.primary.opacity(0.55)).lineLimit(2)
+                if case .ready(let model) = timeline { strip(model) }
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.07)))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+        .personal()
+    }
+
+    /// The day strip: tap a block to see that event; tap it again to go back to what's next.
+    private func strip(_ model: DayTimelineModel) -> some View {
+        DayTimelineStrip(model: model, selectedID: selectedID) { id in
+            selectedID = selectedID == id ? nil : id
+        }
+        .padding(.top, 3)
     }
 
     private func label(_ text: String, _ tint: Color) -> some View {

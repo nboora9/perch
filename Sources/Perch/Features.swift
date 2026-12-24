@@ -5,6 +5,8 @@ import SwiftUI
 /// itself to tell you something. Everything else waits until you open the island.
 enum Feature: String, CaseIterable, Identifiable {
     case vitals, mac, today, meetings, markets, agents
+    /// Better widgets (W-6): each is a widget with its own switch.
+    case focus, meetingMode, clipboard
     var id: String { rawValue }
 
     var title: String {
@@ -15,6 +17,9 @@ enum Feature: String, CaseIterable, Identifiable {
         case .meetings: return "Meetings"
         case .markets: return "Markets"
         case .agents: return "AI Agents"
+        case .focus: return "Focus"
+        case .meetingMode: return "Meeting mode"
+        case .clipboard: return "Clipboard"
         }
     }
 
@@ -27,6 +32,9 @@ enum Feature: String, CaseIterable, Identifiable {
         case .meetings: return "Countdowns and one-click Join for video calls"
         case .markets: return "Your stocks and indices, India first"
         case .agents: return "Know when Claude Code or Codex is done or needs you"
+        case .focus: return "Focus blocks with a countdown on the island, and Do Not Disturb if you want it"
+        case .meetingMode: return "Mute or go to your call from the island"
+        case .clipboard: return "Search, pin and copy back what you copied"
         }
     }
 
@@ -39,6 +47,9 @@ enum Feature: String, CaseIterable, Identifiable {
         case .meetings: return "Reads your calendar · no background cost"
         case .markets: return "Needs your own market-data key"
         case .agents: return "Listens for your agents · no background cost"
+        case .focus: return "Works only while a block runs · no background cost"
+        case .meetingMode: return "Listens for the microphone being used · no polling, no audio is heard"
+        case .clipboard: return "Checks the clipboard twice a second while on"
         }
     }
 
@@ -50,6 +61,9 @@ enum Feature: String, CaseIterable, Identifiable {
         case .meetings: return "video.fill"
         case .markets: return "chart.line.uptrend.xyaxis"
         case .agents: return "sparkles"
+        case .focus: return "brain.head.profile"
+        case .meetingMode: return "phone.fill"
+        case .clipboard: return "doc.on.clipboard"
         }
     }
 
@@ -61,6 +75,9 @@ enum Feature: String, CaseIterable, Identifiable {
         case .meetings: return PKTint.teal
         case .markets: return PKTint.purple
         case .agents: return Color(hex: "D97757")
+        case .focus: return PKTint.red
+        case .meetingMode: return PKTint.green
+        case .clipboard: return PKTint.blue
         }
     }
 
@@ -91,11 +108,29 @@ enum Feature: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Every widget that belongs to this feature: its page, if it has one, and its tiles.
+    var tiles: [Tile] {
+        switch self {
+        case .focus: return [.focus]
+        case .meetingMode: return [.meeting]
+        case .clipboard: return [.clipboard]
+        default: return pageTile.map { [$0] } ?? []
+        }
+    }
+
+    /// Whether this Mac can run it. Meeting mode needs the audio process list (macOS 14.2).
+    var isSupported: Bool {
+        switch self {
+        case .meetingMode: return ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 14, minorVersion: 2, patchVersion: 0))
+        default: return true
+        }
+    }
+
     /// The feature a widget belongs to, if it belongs to one.
     static func owning(_ item: Item) -> Feature? {
         if item == .part(.agents) { return .agents }
         guard case .tile(let t) = item else { return nil }
-        return allCases.first { $0.pageTile == t }
+        return allCases.first { $0.tiles.contains(t) }
     }
 
     /// On out of the box, and Important for the ones worth an interruption.
@@ -103,10 +138,16 @@ enum Feature: String, CaseIterable, Identifiable {
 }
 
 extension Preferences {
-    func isOn(_ f: Feature) -> Bool { !f.comingSoon && !featuresOff.contains(f.rawValue) }
+    func isOn(_ f: Feature) -> Bool {
+        guard !f.comingSoon, f.isSupported else { return false }
+        // Clipboard has one switch, shared with Settings > Shelf.
+        if f == .clipboard { return clipboardHistory }
+        return !featuresOff.contains(f.rawValue)
+    }
 
     func setOn(_ f: Feature, _ on: Bool) {
         guard !f.comingSoon else { return }
+        if f == .clipboard { clipboardHistory = on; return }
         if on { featuresOff.removeAll { $0 == f.rawValue } } else if !featuresOff.contains(f.rawValue) { featuresOff.append(f.rawValue) }
         if on, let tile = f.pageTile, design.pageIndex(containing: .tile(tile)) == nil {
             // Switching a page feature on with no page for it: give it one, at the end.
