@@ -4,6 +4,25 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 
 ## [Unreleased]
 
+### Added (24 December)
+- **Add-ons from Windows (Settings › Add-ons, all off until you switch them on):** Mouse wheel
+  scrolls the Windows way; quit an app when its last window closes; snap windows with the
+  keyboard; New text file from Finder (⌃⌥N); window switcher (⌥Tab). The welcome tour offers them as its last step.
+- **Copy Text in Image:** right-click a picture on the Shelf to copy the text in it to the
+  clipboard. Reads on this Mac only; says "No text found" when there is none.
+- **Shortcut in use:** a shortcut another app already holds is reported in Settings instead of
+  failing silently.
+- Settings search finds the add-ons.
+
+### Changed (24 December)
+- Lighter on energy: the Vitals page reads the system process list at most every 15 s instead of
+  every sample, and remembers each app's path; the Today page reads battery health once when opened
+  and updates the clock once a minute; the disk-space reading is shared and kept for a minute;
+  app icons on the Last played card are looked up once.
+- Accessibility-dependent add-ons never block the island: a slow or unresponsive app is
+  skipped after a short wait.
+- Info.plist permission text now describes exactly what Perch does with Finder and audio.
+
 ### Changed (6 October)
 - **The whole island is free.** The five week 2 gates are gone; the paid tier is the AI
   layer, **Perch Intelligence** (placeholder capability; nothing checks it yet) (P1-30).

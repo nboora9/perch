@@ -75,8 +75,9 @@ final class SystemMonitor: ObservableObject {
         if w != wifi { wifi = w }
         let b = Self.readBattery()
         if b != battery { battery = b }
-        let (free, total) = Self.readDisk()
-        diskFree = free; diskTotal = total
+        let disk = DiskSpace.read()
+        if disk.free != diskFree { diskFree = disk.free }
+        if disk.total != diskTotal { diskTotal = disk.total }
     }
 
     // MARK: CPU
@@ -172,7 +173,7 @@ final class SystemMonitor: ObservableObject {
 
     // MARK: battery
 
-    private static func readBattery() -> BatteryHealth? {
+    static func readBattery() -> BatteryHealth? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
@@ -222,11 +223,6 @@ final class SystemMonitor: ObservableObject {
 
     // MARK: storage
 
-    private static func readDisk() -> (Double, Double) {
-        let url = URL(fileURLWithPath: "/")
-        let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
-        return (Double(v?.volumeAvailableCapacityForImportantUsage ?? 0), Double(v?.volumeTotalCapacity ?? 0))
-    }
 
     // MARK: formatting
 
@@ -304,5 +300,26 @@ final class SpeedTest: ObservableObject {
                 }
             }
         }
+    }
+}
+
+/// Free and total space on the startup disk, shared by every page that shows it.
+///
+/// "Available for important usage" makes macOS work out purgeable space, which is slow; asked
+/// every two seconds while the Today or Mac page was open, it was most of the CPU those pages
+/// used. Free space hardly moves in a minute, so one reading serves for that long.
+enum DiskSpace {
+    private static let lock = NSLock()
+    private static var cached: (free: Double, total: Double, at: Date)?
+    static let maxAge: TimeInterval = 60
+
+    static func read(now: Date = Date()) -> (free: Double, total: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if let c = cached, now.timeIntervalSince(c.at) < maxAge { return (c.free, c.total) }
+        let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        let reading = (free: Double(v?.volumeAvailableCapacityForImportantUsage ?? 0), total: Double(v?.volumeTotalCapacity ?? 0))
+        // A failed read isn't kept: try again next time.
+        if reading.total > 0 { cached = (reading.free, reading.total, now) }
+        return reading
     }
 }

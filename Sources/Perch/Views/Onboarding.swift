@@ -9,7 +9,7 @@ final class Onboarding: ObservableObject {
     static let shared = Onboarding()
 
     enum Step: Int, CaseIterable {
-        case hover, open, pages, controls, layout, accessibility, calendar, done
+        case hover, open, pages, controls, layout, accessibility, calendar, addons, done
     }
 
     @Published private(set) var step: Step?
@@ -393,6 +393,41 @@ struct OnboardingCard: View {
             permission(symbol: "calendar", title: "Show your next event?",
                        why: "Today and the calendar widget can show what's next, with Join for calls. Events stay on your Mac.",
                        granted: tour.calendarStatus == .fullAccess, action: ("Allow Calendar", tour.allowCalendar), hint: nil)
+        case .addons:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 14) {
+                    Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 26)).foregroundStyle(.blue).frame(width: 34)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Add-ons from Windows").font(.headline)
+                        Text("Small tools for things that are easy on Windows. All off to begin with; switch on what you miss.")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                VStack(spacing: 2) {
+                    ForEach(AddOn.offered) { addOn in
+                        HStack(spacing: 8) {
+                            Image(systemName: addOn.symbol).font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white).frame(width: 22, height: 22)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(addOn.tint.gradient))
+                            Text(addOn.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                            if let keys = addOn.keys {
+                                Text(keys).font(.caption.monospaced()).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                            }
+                            Spacer(minLength: 6)
+                            Toggle("", isOn: Binding(get: { prefs.isOn(addOn) }, set: { prefs.setOn(addOn, $0) }))
+                                .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                                .accessibilityLabel(addOn.title)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(addOn.summary)
+                    }
+                }
+                HStack {
+                    Text("Change them any time in Settings › Add-ons.").font(.caption).foregroundStyle(.white.opacity(0.5))
+                    Spacer()
+                    Button("Continue") { tour.advance() }.buttonStyle(.borderedProminent).controlSize(.small)
+                }
+            }
         case .done:
             VStack(alignment: .leading, spacing: 10) {
                 instruction("checkmark.circle.fill", "You're set",

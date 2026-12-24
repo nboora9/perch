@@ -11,6 +11,8 @@ vitals_src = (root / "Sources/Perch/Views/VitalsSettings.swift").read_text()
 features_src = (root / "Sources/Perch/Views/FeaturesSettings.swift").read_text()
 # And Settings › AI Agents.
 agents_src = (root / "Sources/Perch/Views/AgentsSettings.swift").read_text()
+# And Settings › Add-ons.
+addons_src = (root / "Sources/Perch/Views/AddOnsSettings.swift").read_text()
 panes = {"general": "generalPane", "appearance": "appearancePane", "motion": "motionPane",
          "layout": "layoutPane", "pointer": "pointerPane", "alerts": "alertsPane", "live": "livePane",
          "media": "mediaPane", "shelf": "shelfPane", "voice": "voicePane", "phone": "phonePane",
@@ -63,6 +65,7 @@ for case, fn in panes.items():
     lines += [f'        (.{case}, "{t}", {swift(a)}),' for t, a in entries(src[start:end])]
     if case == "general":
         lines += [f'        (.features, "{t}", {swift(a)}),' for t, a in entries(features_src)]
+        lines += [f'        (.addons, "{t}", {swift(a)}),' for t, a in entries(addons_src)]
     if case == "shelf":
         lines += [f'        (.vitals, "{t}", {swift(a)}),' for t, a in entries(vitals_src)]
         lines += [f'        (.agents, "{t}", {swift(a)}),' for t, a in entries(agents_src)]

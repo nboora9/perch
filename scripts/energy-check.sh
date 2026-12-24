@@ -10,7 +10,12 @@
 # It measures an optimized build with a small probe (./build.sh --energy), never a Debug
 # build, whose numbers run high. While it runs, your Perch is quit; afterwards your settings
 # are restored exactly and your Perch is opened again, even if the check is stopped.
-# It never touches what's playing: if something plays, that's noted, as it adds CPU.
+# It never touches what's playing. States measured while media played, while the Mac was in
+# use, or with a chat app in front are marked: each adds CPU. For a release check, start it
+# with nothing playing and step away.
+#
+# Exit codes: 0 every state measured and within the limit; 1 a state is over the limit;
+# 2 the check could not run; 3 INCOMPLETE: a state could not be measured (NOT MEASURED).
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -23,7 +28,7 @@ while [ $# -gt 0 ]; do
     --seconds) SECONDS_PER_STATE="$2"; shift ;;
     --limit) LIMIT="$2"; shift ;;
     --skip-build) BUILD="" ;;
-    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,18p "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
@@ -100,16 +105,37 @@ state() {         # key from the probe's state report
 
 RESULTS="$WORK/results.tsv"
 : >"$RESULTS"
-measure() {
-  local label="$1"
+idle_seconds() {   # seconds since the last key press or pointer move
+  ioreg -c IOHIDSystem | awk '/HIDIdleTime/ { print int($NF / 1000000000); exit }'
+}
+not_measured() {   # not_measured "label" "reason": a state that could not be measured
+  printf "%s\t%s\t%s\t%s\n" "$1" "-" "NOT MEASURED" "$2" >>"$RESULTS"
+  printf "    %-38s %6s   %-12s %s\n" "$1" "-" "NOT MEASURED" "$2"
+}
+measure() {        # measure "label" [page index to keep open]
+  local label="$1" keep="${2:-}"
   sleep "$SETTLE"
   kill -0 "$PID" 2>/dev/null || { echo "The probe quit during: $label"; exit 2; }
-  local a b pct playing note=""
-  playing="$(state playing)"
-  a="$(cpu_seconds)"; sleep "$SECONDS_PER_STATE"; b="$(cpu_seconds)"
+  local a b pct note="" playing="" reopened=0 fronts="" chunk=5 left="$SECONDS_PER_STATE"
+  local busy=""
+  a="$(cpu_seconds)"
+  # In 5-second steps: keep the page open if it folded, and note what the Mac was doing.
+  while [ "$left" -gt 0 ]; do
+    local step=$(( left < chunk ? left : chunk ))
+    sleep "$step"; left=$(( left - step ))
+    [ "$(state playing)" = "true" ] && playing=1
+    fronts="$fronts $(plutil -extract front raw -o - "$STATE_FILE" 2>/dev/null)"
+    [ "$(idle_seconds)" -lt "$step" ] && busy=1
+    if [ -n "$keep" ] && [ "$(plutil -extract mode raw -o - "$STATE_FILE" 2>/dev/null)" = "collapsed" ]; then
+      post "open:$keep"; reopened=$(( reopened + 1 ))
+    fi
+  done
+  b="$(cpu_seconds)"
   pct="$(echo "scale=2; ($b - $a) * 100 / $SECONDS_PER_STATE" | bc | sed 's/^\./0./')"
-  [ "$playing" = "true" ] && note="media playing"
-  if [ -n "${2:-}" ] && [ "$(state mode)" = "collapsed" ]; then note="${note:+$note, }closed early"; fi
+  [ -n "$playing" ] && note="media playing"
+  [ -n "$busy" ] && note="${note:+$note, }Mac in use"
+  echo "$fronts" | grep -q -E "claudefordesktop|com.openai.chat" && note="${note:+$note, }chat app in front"
+  [ "$reopened" -gt 0 ] && note="${note:+$note, }reopened ${reopened}x"
   local verdict="ok"
   [ "$(echo "$pct > $LIMIT" | bc)" = 1 ] && verdict="OVER"
   printf "%s\t%s\t%s\t%s\n" "$label" "$pct" "$verdict" "$note" >>"$RESULTS"
@@ -120,6 +146,22 @@ echo "==> Measuring ${SECONDS_PER_STATE}s per state, limit ${LIMIT}%"
 
 post close
 measure "Resting, nothing happening"
+
+# Add-ons: every one on, nothing pressed. They only run with Accessibility allowed for the probe.
+post "addon:all:on"
+sleep 1
+ADDONS="$(state addons | tr -d '\n ' )"
+TESTONLY="$(state testonly)"
+if [ "$ADDONS" = "[]" ] || [ -z "$ADDONS" ]; then
+  echo "    (add-ons didn't start: allow Perch-Energy in Privacy & Security > Accessibility to measure them)"
+  not_measured "Every add-on on, resting" "add-ons didn't start"
+elif [[ "$TESTONLY" != app.perch.test.* ]]; then
+  # Quit-on-last-window must act only on the stand-in app, or the number isn't valid (and a real app could be quit).
+  not_measured "Every add-on on, resting" "quit-on-last-window not limited to the test app"
+else
+  measure "Every add-on on, resting"
+fi
+post "addon:all:off"
 
 for wing in bird words trail timer nothing; do
   post "wing:$wing"
@@ -140,7 +182,7 @@ PAGES="$(state pages)"
 for ((i = 0; i < ${PAGES:-0}; i++)); do
   name="$(plutil -extract "pageNames.$i" raw -o - "$STATE_FILE" 2>/dev/null | sed -E 's/(tile|part)\(([A-Za-z]+\.)*([A-Za-z]+)\)/\3/g' | cut -c1-24)"
   post "open:$i"
-  measure "Page $((i + 1)) open ($name)" open
+  measure "Page $((i + 1)) open ($name)" "$i"
 done
 post close
 measure "Resting again"
@@ -148,16 +190,24 @@ measure "Resting again"
 # MARK: report
 
 OVER="$(awk -F'\t' '$3 == "OVER"' "$RESULTS" | wc -l | tr -d ' ')"
-MAX="$(sort -t$'\t' -k2 -n -r "$RESULTS" | head -1 | cut -f1,2 | tr '\t' ' ')"
+MISSING="$(awk -F'\t' '$3 == "NOT MEASURED"' "$RESULTS" | wc -l | tr -d ' ')"
+MAX="$(awk -F'\t' '$3 != "NOT MEASURED"' "$RESULTS" | sort -t$'\t' -k2 -n -r | head -1 | cut -f1,2 | tr '\t' ' ')"
 cp "$RESULTS" "${TMPDIR%/}/perch-energy/last-results.tsv"
 echo
 echo "Highest: ${MAX}%"
 if grep -q "media playing" "$RESULTS"; then
   echo "Note: media was playing for some states; that adds CPU of its own. For a release check, run with nothing playing."
 fi
+if grep -q "Mac in use" "$RESULTS"; then
+  echo "Note: the Mac was in use for some states; pointer moves near the notch cost CPU too. For a release check, start it and step away."
+fi
 echo "Results: ${TMPDIR%/}/perch-energy/last-results.tsv"
 if [ "$OVER" -gt 0 ]; then
   echo "FAIL: $OVER state(s) over ${LIMIT}%"
   exit 1
+fi
+if [ "$MISSING" -gt 0 ]; then
+  echo "INCOMPLETE: $MISSING state(s) NOT MEASURED (see above); this is not a pass"
+  exit 3
 fi
 echo "PASS: every state at or under ${LIMIT}%"

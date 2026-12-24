@@ -36,9 +36,9 @@
 	<key>NSAppSleepDisabled</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Perch controls Music and Spotify playback, brings up the browser tab that's playing when you click the song, and can switch Dark Mode for you.</string>
+	<string>Perch controls Music and Spotify playback, brings up the browser tab that's playing when you click the song, and can switch Dark Mode for you. New text file asks Finder which folder is open so it can make the file there.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Perch's visualizer moves to the music you're playing. Audio is turned into levels on this Mac and never recorded.</string>
+	<string>Perch's visualizer moves to the music you're playing. Audio is processed on this Mac and never recorded.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Perch announces Bluetooth devices as they connect and disconnect.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>

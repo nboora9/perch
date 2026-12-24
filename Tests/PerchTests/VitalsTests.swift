@@ -254,3 +254,15 @@ struct VitalsLastUsedTests {
         #expect(VitalsOpensOn.lastUsed.title == "Last used")
     }
 }
+
+@Suite struct DiskSpaceCacheTests {
+    @Test func oneReadingServesForAMinute() {
+        let now = Date()
+        let first = DiskSpace.read(now: now)
+        #expect(first.total > 0)
+        // Within the minute the cached reading comes back as is.
+        let again = DiskSpace.read(now: now.addingTimeInterval(30))
+        #expect(again.free == first.free && again.total == first.total)
+        #expect(DiskSpace.maxAge == 60)
+    }
+}

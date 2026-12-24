@@ -413,6 +413,11 @@ final class NotchController: NSObject {
         Jarvis.shared.status = { [weak self] in self?.statusSnapshot() ?? [:] }
         installHotkey()
         installPinchMonitor()
+        // Add-ons run only when switched on.
+        AddOnCenter.shared.notify = { [weak self] title, detail in
+            self?.present(Transient(kind: .alert(symbol: "exclamationmark.triangle.fill", title: title, detail: detail, tint: .yellow), duration: 3))
+        }
+        AddOnCenter.shared.start()
         feedback.onReceive = { [weak self] entry in
             self?.present(Transient(kind: .alert(
                 symbol: "bubble.left.and.text.bubble.right.fill",
@@ -1731,6 +1736,7 @@ final class NotchController: NSObject {
         // What a test command sets off (including synthesised clicks and swipes, which land a
         // moment later) isn't the person using Perch.
         UsageStore.ignoreUntil = Date().addingTimeInterval(8)
+        if AddOnDiagnostics.handle(command) { return }
         if command.hasPrefix("open:"), let page = Int(command.dropFirst(5)) {
             showPage(page)
         } else if command == "close" {
@@ -2350,6 +2356,11 @@ final class NotchController: NSObject {
             withAnimation(.island) { islands.forEach { $0.state.mode = .collapsed } }
         case "wing":
             if parts.count > 1, let style = AgentWingStyle(rawValue: parts[1]) { prefs.agentsWing = style }
+        case "addon":
+            // addon:<id>:on|off, or addon:all:on|off
+            guard parts.count > 2 else { return }
+            let which = parts[1] == "all" ? AddOn.offered : AddOn(rawValue: parts[1]).map { [$0] }?.filter(\.isOffered) ?? []
+            which.forEach { prefs.setOn($0, parts[2] == "on") }
         case "agent":
             // agent:<event>:<session>[:<Tool>|<what>]
             guard parts.count >= 3 else { return }
@@ -2374,6 +2385,9 @@ final class NotchController: NSObject {
                 "working": c.working, "waiting": c.waiting,
                 "playing": media.now.isPlaying,
                 "wing": prefs.agentsWing.rawValue,
+                "front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
+                "addons": AddOnCenter.shared.running.map(\.rawValue).sorted(),
+                "testonly": QuitOnLastWindow.onlyBundlePrefix ?? "",
             ]
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-energy")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

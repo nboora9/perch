@@ -355,14 +355,24 @@ private struct LastPlayedView: View {
 
     private var canPlay: Bool { ["com.apple.Music", "com.spotify.client"].contains(last.bundleID) }
 
+    /// The page redraws every second while open; the app's icon is looked up once, not each time.
+    /// A nil entry remembers "not found", so a missing app isn't looked up again each second.
+    private static var icons: [String: NSImage?] = [:]
+    private static func appIcon(_ bundleID: String) -> NSImage? {
+        if let cached = icons[bundleID] { return cached }
+        let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) }
+        icons[bundleID] = .some(icon)
+        return icon
+    }
+
     @ViewBuilder
     private var cover: some View {
         if let art = media.lastArtwork {
             Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .opacity(0.85)
-        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: last.bundleID) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().interpolation(.high)
+        } else if let icon = Self.appIcon(last.bundleID) {
+            Image(nsImage: icon).resizable().interpolation(.high)
         } else {
             PageIcon(symbol: "music.note", tint: PKTint.red, size: 40)
         }
@@ -775,6 +785,7 @@ private struct ShelfItemView: View {
     let item: ShelfItem
     @EnvironmentObject var shelf: ShelfStore
     @EnvironmentObject var prefs: Preferences
+    @ObservedObject private var grab = TextGrabStatus.shared
     @State private var hovering = false
     private var selected: Bool { shelf.selection.contains(item.id) }
 
@@ -787,12 +798,20 @@ private struct ShelfItemView: View {
                 .clipShape(RoundedRectangle(cornerRadius: item.owned ? 7 : 0, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .stroke(Color.primary.opacity(item.owned ? 0.2 : 0), lineWidth: 0.75))
-            Text(item.name)
-                .islandLabel(.medium, size: 8)
-                .foregroundStyle(.primary.opacity(selected ? 0.95 : 0.7))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: 58)
+            if let note = grab.message(for: item.url) {
+                Text(note)
+                    .islandLabel(.semibold, size: 8)
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .frame(width: 58)
+            } else {
+                Text(item.name)
+                    .islandLabel(.medium, size: 8)
+                    .foregroundStyle(.primary.opacity(selected ? 0.95 : 0.7))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: 58)
+            }
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.accentColor.opacity(selected ? 0.35 : 0)))
@@ -838,9 +857,13 @@ private struct ShelfItemView: View {
     private var menu: [(title: String, destructive: Bool, action: () -> Void)] {
         let many = shelf.selection.count > 1 && selected
         let targets = many ? shelf.items.filter { shelf.selection.contains($0.id) } : [item]
+        // A picture's text, read on this Mac, onto the clipboard (it then shows in Recent copies).
+        let readable = !many && TextGrab.canRead(item.url)
         return [
             ("Open", false, { targets.forEach(shelf.open) }),
             ("Reveal in Finder", false, { NSWorkspace.shared.activateFileViewerSelecting(targets.map(\.url)) }),
+        ] + (readable ? [("Copy Text in Image", false, { TextGrabStatus.shared.copy(from: item.url) })] : [])
+          + (readable && grab.message(for: item.url) != nil ? [(TextGrabStatus.noText, false, {})] : []) + [
             ("Select All", false, { shelf.selectAll() }),
             ("-", false, {}),
             (many ? "Remove \(targets.count) Items" : (item.owned ? "Remove and Delete" : "Remove"), true,

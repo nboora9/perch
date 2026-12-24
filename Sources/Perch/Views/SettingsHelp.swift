@@ -106,6 +106,7 @@ enum SettingsHelp {
         "Visualizer source": "Draw the bars from a rhythm pattern or the real sound",
         "Replace the volume HUD": "Show volume changes on the island instead of the macOS overlay",
         "Replace the brightness HUD": "Show brightness changes on the island instead of the macOS overlay",
+        "Add-ons": "Tools for things that are easy on Windows; each is off until you switch it on",
 
         // Shelf
         "Drop files anywhere on the island": "The island opens to catch a file dragged toward the notch",

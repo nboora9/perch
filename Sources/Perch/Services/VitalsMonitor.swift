@@ -3,6 +3,33 @@ import Darwin
 import IOKit.ps
 import IOKit.pwr_mgt
 
+/// The sampler's two reuse caches, with the clock and the readers passed in so tests need no real `ps`.
+struct VitalsProcessCaches {
+    typealias SystemProcess = (pid: pid_t, name: String, cpu: Double, memory: Double)
+    private var list: [SystemProcess] = []
+    private var listAt = Date.distantPast
+    private(set) var paths: [pid_t: (start: UInt64, path: String)] = [:]
+
+    mutating func systemList(now: Date, maxAge: TimeInterval, read: () -> [SystemProcess]) -> [SystemProcess] {
+        if now.timeIntervalSince(listAt) > maxAge {
+            list = read()
+            listAt = now
+        }
+        return list
+    }
+
+    mutating func path(pid: pid_t, start: UInt64, read: (pid_t) -> String) -> String {
+        if let known = paths[pid], known.start == start { return known.path }
+        let p = read(pid)
+        paths[pid] = (start, p)
+        return p
+    }
+
+    mutating func dropEnded(seen: Set<pid_t>) {
+        for p in paths.keys where !seen.contains(p) { paths[p] = nil }
+    }
+}
+
 /// Samples every process, groups helpers under their app, keeps a day of history,
 /// learns each app's usual size, and runs the detectors (`VitalsEngine`).
 ///
@@ -46,6 +73,17 @@ final class VitalsMonitor: ObservableObject {
 
     // Sampler state (touched only on `queue`).
     private var lastCPU: [pid_t: (time: UInt64, wakeups: UInt64, at: TimeInterval)] = [:]
+    /// macOS's own processes, from `ps`. Launching `ps` on every 5-second sample was most of
+    /// what the open Vitals page cost, so the list is refreshed every 15 seconds; apps you run
+    /// are still read on every sample. Touched only on `queue`.
+    static let systemListMaxAge: TimeInterval = 14
+    /// The system-process list and each process's path (keyed by pid, checked against its start
+    /// time: a reused pid is a new process). A path never changes, and looking up hundreds every
+    /// sample added up.
+    private var caches = VitalsProcessCaches()
+    /// Bundle ids of apps that aren't running as apps (helpers, system services): read from
+    /// disk once each.
+    private var bundleIDs: [String: String?] = [:]
     private var history: [String: [VitalsPoint]] = [:]
     private var lastSeen: [String: Date] = [:]
     private var sleepSince: [String: Date] = [:]
@@ -225,7 +263,7 @@ final class VitalsMonitor: ObservableObject {
             }
             guard ok == 0 else { continue }   // other users' and root processes: see `systemProcesses`
             seenPIDs.insert(pid)
-            let path = Self.path(of: pid)
+            let path = caches.path(pid: pid, start: ri.ri_proc_start_abstime, read: Self.path(of:))
             guard !path.isEmpty else { continue }
             let cpuTime = ri.ri_user_time + ri.ri_system_time
             let wake = ri.ri_pkg_idle_wkups + ri.ri_interrupt_wkups
@@ -247,7 +285,7 @@ final class VitalsMonitor: ObservableObject {
                 key = bundle
                 let ns = running[bundle]
                 app = groups[key] ?? VitalsApp(id: key, name: ns?.localizedName ?? ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension,
-                                               bundleID: ns?.bundleIdentifier ?? Bundle(path: bundle)?.bundleIdentifier)
+                                               bundleID: ns?.bundleIdentifier ?? bundleID(of: bundle))
                 if let ns, ns.processIdentifier == pid { app.mainPID = pid }
                 app.isSystem = bundle.hasPrefix("/System/") && ns == nil
                 if !(ns?.processIdentifier == pid) {
@@ -269,10 +307,12 @@ final class VitalsMonitor: ObservableObject {
             groups[key] = app
         }
         for p in lastCPU.keys where !seenPIDs.contains(p) { lastCPU[p] = nil }
+        caches.dropEnded(seen: seenPIDs)
 
         // macOS's own processes (root-owned): `ps` can read them. Only while the page is open.
         if detailed {
-            for sys in Self.systemProcesses(excluding: seenPIDs) where sys.cpu >= 0.02 || sys.memory > 200_000_000 {
+            let systemList = caches.systemList(now: Date(), maxAge: Self.systemListMaxAge, read: Self.systemProcesses)
+            for sys in systemList where !seenPIDs.contains(sys.pid) && (sys.cpu >= 0.02 || sys.memory > 200_000_000) {
                 var app = groups[sys.name] ?? VitalsApp(id: sys.name, name: sys.name)
                 app.isSystem = true
                 app.pids.append(sys.pid)
@@ -494,16 +534,20 @@ final class VitalsMonitor: ObservableObject {
         return w > 0 ? w : nil
     }
 
+    private func bundleID(of bundle: String) -> String? {
+        if let known = bundleIDs[bundle] { return known }
+        let id = Bundle(path: bundle)?.bundleIdentifier
+        bundleIDs[bundle] = id
+        return id
+    }
+
     private static func swapUsed() -> Double {
         var usage = xsw_usage()
         var size = MemoryLayout<xsw_usage>.size
         return sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 ? Double(usage.xsu_used) : 0
     }
 
-    private static func diskFree() -> Double {
-        let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return Double(v?.volumeAvailableCapacityForImportantUsage ?? 0)
-    }
+    private static func diskFree() -> Double { DiskSpace.read().free }
 
     static func allPIDs() -> [pid_t] {
         let n = proc_listallpids(nil, 0)
@@ -519,12 +563,12 @@ final class VitalsMonitor: ObservableObject {
     }
 
     /// Root and other users' processes, through `ps` (setuid, so it can read them; we can't).
-    private static func systemProcesses(excluding: Set<pid_t>) -> [(pid: pid_t, name: String, cpu: Double, memory: Double)] {
+    private static func systemProcesses() -> [(pid: pid_t, name: String, cpu: Double, memory: Double)] {
         let out = run("/bin/ps", ["-axo", "pid=,%cpu=,rss=,comm="]) ?? ""
         var result: [(pid_t, String, Double, Double)] = []
         for line in out.split(separator: "\n") {
             let f = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
-            guard f.count == 4, let pid = pid_t(f[0]), !excluding.contains(pid),
+            guard f.count == 4, let pid = pid_t(f[0]),
                   let cpu = Double(f[1]), let rss = Double(f[2]) else { continue }
             let name = pid == 0 ? "kernel_task" : (String(f[3]) as NSString).lastPathComponent
             result.append((pid, name, cpu / 100, rss * 1024))

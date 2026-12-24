@@ -281,6 +281,8 @@ final class Preferences: ObservableObject {
     @Published var featuresOff: [String] { didSet { d.set(featuresOff, forKey: "featuresOff") } }
     /// Features allowed to open the notch by themselves to alert you.
     @Published var featuresImportant: [String] { didSet { d.set(featuresImportant, forKey: "featuresImportant") } }
+    /// Add-ons switched on (Settings › Add-ons), by `AddOn` raw value. Empty: all off.
+    @Published var addonsOn: [String] { didSet { d.set(addonsOn, forKey: "addonsOn") } }
 
     // MARK: AI Agents
     /// Allow and Deny an agent's request from the notch, instead of only in its own window.
@@ -458,6 +460,7 @@ final class Preferences: ObservableObject {
         lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")
         lingerItems = d.stringArray(forKey: "lingerItems") ?? ["tile:shelf", "controls"]
         featuresOff = d.stringArray(forKey: "featuresOff") ?? []
+        addonsOn = d.stringArray(forKey: "addonsOn") ?? []
         featuresImportant = Self.importantFeatures(d)
         agentsApproveFromNotch = d.object(forKey: "agentsApproveFromNotch") == nil ? true : d.bool(forKey: "agentsApproveFromNotch")
         agentsShowDone = d.object(forKey: "agentsShowDone") == nil ? true : d.bool(forKey: "agentsShowDone")

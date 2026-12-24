@@ -24,6 +24,8 @@ extension SettingsView {
         (.features, "Coming soon", "Coming soon"),
         (.features, "Edit Island…", "Pages on the island"),
         (.features, "Pages on the island", "Pages on the island"),
+        (.addons, "Allow in Accessibility Settings", "Add-ons"),
+        (.addons, "Add-ons", "Add-ons"),
         (.appearance, "Material", "Tint strength"),
         (.appearance, "Skin", "Tint strength"),
         (.appearance, "Tint strength", "Tint strength"),

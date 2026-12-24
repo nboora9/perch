@@ -50,7 +50,7 @@ struct SettingsView: View {
     }
 
     enum Pane: String, CaseIterable, Identifiable {
-        case general, features, appearance, motion
+        case general, features, addons, appearance, motion
         case layout, pointer, alerts
         case live, media, shelf, vitals, agents, voice, phone
         case insights, privacy, about
@@ -58,7 +58,7 @@ struct SettingsView: View {
 
         var group: PaneGroup {
             switch self {
-            case .general, .features, .appearance, .motion: return .essentials
+            case .general, .features, .addons, .appearance, .motion: return .essentials
             case .layout, .pointer, .alerts: return .island
             case .live, .media, .shelf, .vitals, .agents, .voice, .phone: return .features
             case .insights, .privacy, .about: return .you
@@ -68,6 +68,7 @@ struct SettingsView: View {
             switch self {
             case .general: return "General"
             case .features: return "Features"
+            case .addons: return "Add-ons"
             case .appearance: return "Appearance"
             case .motion: return "Motion"
             case .layout: return "Layout"
@@ -90,6 +91,7 @@ struct SettingsView: View {
             switch self {
             case .general: return "Startup, keyboard shortcuts and updates."
             case .features: return "Switch \(Brand.name)'s tools on or off, and choose which may interrupt you."
+            case .addons: return "Small tools for things that are easy on Windows. All off until you want them."
             case .appearance: return "The island's material, skin, colours and clock face."
             case .motion: return "How the island moves: hover, unlock, lock and page changes."
             case .layout: return "What sits on the island, page by page, and how long it stays open."
@@ -111,6 +113,7 @@ struct SettingsView: View {
             switch self {
             case .general: return "gearshape.fill"
             case .features: return "star.square.on.square.fill"
+            case .addons: return "puzzlepiece.extension.fill"
             case .appearance: return "paintbrush.fill"
             case .motion: return "sparkles"
             case .layout: return "square.grid.2x2.fill"
@@ -133,6 +136,7 @@ struct SettingsView: View {
             switch self {
             case .general: return Color(hex: "8E8E93")
             case .features: return Color(hex: "FF6482")
+            case .addons: return Color(hex: "FFCC00")
             case .appearance: return Color(hex: "5E5CE6")
             case .motion: return Color(hex: "FF375F")
             case .layout: return Color(hex: "0A84FF")
@@ -294,6 +298,7 @@ struct SettingsView: View {
         switch pane ?? .general {
         case .general: generalPane
         case .features: featuresPane
+        case .addons: addonsPane
         case .appearance: appearancePane
         case .motion: motionPane
         case .layout: layoutPane
@@ -1165,7 +1170,7 @@ struct SettingsView: View {
         } header: {
             Text("Shelf")
         } footer: {
-            Footnote("Click to select, ⌘-click to add more, ⇧-click for a range, then drag any of them to take them all. Files from Finder stay where they are; the Shelf just remembers them.")
+            Footnote("Click to select, ⌘-click to add more, ⇧-click for a range, then drag any of them to take them all. Files from Finder stay where they are; the Shelf just remembers them. Right-click a picture for Copy Text in Image, read on this Mac.")
         }
 
         Section {

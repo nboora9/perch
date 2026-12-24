@@ -14,12 +14,15 @@ struct TodayTile: View {
     @EnvironmentObject var activity: ActivityCenter
     @EnvironmentObject var controls: ControlsModel
     @EnvironmentObject var bus: ActionBus
-    @ObservedObject private var m = SystemMonitor.shared
+    /// The battery's health and cycles, read once when the page opens: they change over
+    /// months, and the live system monitor (CPU, network, disk every 2 s) cost CPU for nothing.
+    @State private var health: SystemMonitor.BatteryHealth?
     @ObservedObject private var devices = DeviceBatteries.shared
     @ObservedObject private var vitals = VitalsMonitor.shared
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        // The page shows hours and minutes, and "in 5 min": once a minute, on the minute.
+        TimelineView(.everyMinute) { _ in
             let now = time.now
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 14) {
@@ -35,8 +38,10 @@ struct TodayTile: View {
         }
         .padding(.horizontal, 6)
         .padding(.top, 4)
-        .onAppear { m.attach(); DeviceBatteries.shared.start() }
-        .onDisappear { m.detach() }
+        .onAppear {
+            DeviceBatteries.shared.start()
+            if health == nil { health = SystemMonitor.readBattery() }
+        }
     }
 
     // MARK: the time
@@ -159,8 +164,8 @@ struct TodayTile: View {
 
     private var macHelp: String {
         var parts = ["This Mac \(power.percentage)%"]
-        if let h = m.battery?.health { parts.append("battery holds \(Int((h * 100).rounded()))% of new") }
-        if let c = m.battery?.cycles { parts.append("\(c) cycles") }
+        if let h = health?.health { parts.append("battery holds \(Int((h * 100).rounded()))% of new") }
+        if let c = health?.cycles { parts.append("\(c) cycles") }
         return parts.joined(separator: " · ")
     }
 
