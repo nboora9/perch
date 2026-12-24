@@ -23,6 +23,22 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
   skipped after a short wait.
 - Info.plist permission text now describes exactly what Perch does with Finder and audio.
 
+### Fixed (24 December)
+- A song change from a browser (YouTube Music in Brave, and the other browsers Perch lists)
+  no longer shows two covers. It plays the same single next or previous animation as Music and
+  Spotify, once per song, even when the browser reports the title, artist and cover at different times.
+- A late cover from a browser appears without a second animation. A missing cover shows the
+  placeholder once. An old cover that the browser sends again during a change is not animated back in.
+- AI Agents: Allow and Deny answer the request while Perch's connection to the agent is open, and
+  the card closes. Allow no longer does nothing when it can't reach the agent.
+- When Perch cannot answer a request, the card no longer shows a dead Allow. It says
+  "Waiting for your OK in" the app (for example Visual Studio Code, for Claude Code run there), and
+  its button brings that app forward.
+- Other activity from the same agent session (a tool finishing, for example) no longer cancels a
+  request that is waiting for your answer.
+- AI Agents settings say "Needs reinstall" when Claude Code or Codex hooks are missing or out of
+  date, and the button there reinstalls them.
+
 ### Changed (6 October)
 - **The whole island is free.** The five week 2 gates are gone; the paid tier is the AI
   layer, **Perch Intelligence** (placeholder capability; nothing checks it yet) (P1-30).

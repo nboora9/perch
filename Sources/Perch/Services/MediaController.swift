@@ -52,6 +52,14 @@ enum MediaKind: String {
         "com.vivaldi.Vivaldi", "app.zen-browser.zen", "com.kagi.kagimacOS",
     ]
 
+    /// A listed browser, or a web app installed from one (it has its own bundle id: the
+    /// browser's, then ".app.", then an id; Safari's web apps are com.apple.Safari.WebApp.*).
+    /// Decides how a track change is handled, not whether the media shows.
+    static func isWebPlayer(_ bundleID: String) -> Bool {
+        browsers.contains { bundleID == $0 || bundleID.hasPrefix($0 + ".app.") }
+            || bundleID.hasPrefix("com.apple.Safari.WebApp.")
+    }
+
     /// Sites whose media belongs on the island: music and podcasts on the web.
     static let musicSites = ["YouTube Music", "Spotify", "SoundCloud", "Apple Music", "Deezer", "TIDAL", "Bandcamp",
                              "JioSaavn", "Gaana", "Amazon Music", "Pandora", "Wynk", "Audiomack", "Mixcloud", "Qobuz",
@@ -106,7 +114,25 @@ enum MediaKind: String {
 // handing `self` to those hops is safe.
 extension MediaController: @unchecked Sendable {}
 
+/// Where the track-change path gets its time and its delayed work from, so tests can run a
+/// whole song change on a virtual clock instead of waiting for real seconds.
+struct MediaClock {
+    var now: () -> Date
+    /// Runs the work after `delay` seconds; 0 means the next main-queue turn.
+    var after: (TimeInterval, DispatchWorkItem) -> Void
+    static let system = MediaClock(
+        now: { Date() },
+        after: { delay, work in
+            if delay <= 0 { DispatchQueue.main.async(execute: work) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+        })
+}
+
 final class MediaController: ObservableObject {
+    /// False only in tests: no helper, no polling, no observers, and nothing that controls
+    /// media, scripts a browser, checks full screen or writes to disk.
+    private let live: Bool
+    private let clock: MediaClock
     @Published private(set) var now: NowPlaying = .empty
     @Published private(set) var artwork: NSImage? {
         didSet {
@@ -141,8 +167,8 @@ final class MediaController: ObservableObject {
     /// a cover of its own after a while, it goes ahead with the placeholder.
     private func settle() {
         guard artworkKey != now.artworkID else { return }
-        let browser = MediaKind.browsers.contains(now.bundleID)
-        let waited = Date().timeIntervalSince(changeStarted)
+        let browser = MediaKind.isWebPlayer(now.bundleID)
+        let waited = clock.now().timeIntervalSince(changeStarted)
         let hasCover = artworkOwner == now.artworkID && artwork != nil
         let delay: Double
         if hasCover { delay = waited > 3 ? 0 : (browser ? 0.45 : 0.1) }
@@ -150,7 +176,7 @@ final class MediaController: ObservableObject {
         artworkWait?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.commitTrack() }
         artworkWait = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        clock.after(delay, work)
     }
 
     private func commitTrack() {
@@ -164,18 +190,23 @@ final class MediaController: ObservableObject {
         // The direction first, on its own, so what's leaving takes it too; then the change.
         if trackGoesBack != pendingBack { trackGoesBack = pendingBack }
         let id = now.artworkID
-        DispatchQueue.main.async { [weak self] in
+        clock.after(0, DispatchWorkItem { [weak self] in
             guard let self, self.now.artworkID == id else { return }
             self.shownTitle = self.now.title
             self.shownArtist = self.now.artist
             self.artworkKey = id
-        }
+        })
     }
 
     /// A cover arrived (or went). Only a new image counts, and never the last song's again.
     private func receive(_ image: NSImage?) {
         guard let image else { return }   // web players blank the cover between sends: keep what's shown
-        if artworkKey != now.artworkID, MediaKind.browsers.contains(now.bundleID),
+        if MediaKind.isWebPlayer(now.bundleID), artworkKey == now.artworkID, artworkOwner == now.artworkID, artwork != nil,
+           let left = leftCover, clock.now().timeIntervalSince(changeStarted) < 6, Self.fingerprint(image) == left {
+            MediaLog.note("art  old-again ignored")   // the song already has its own cover
+            return
+        }
+        if artworkKey != now.artworkID, MediaKind.isWebPlayer(now.bundleID),
            let left = leftCover, Self.fingerprint(image) == left {
             sameCover = image   // the old cover again; it's this song's too if nothing else comes
             settle()
@@ -251,12 +282,13 @@ final class MediaController: ObservableObject {
         var list = recent.filter { $0.title != item.title }
         list.insert(item, at: 0)
         recent = Array(list.prefix(6))
-        if let data = try? JSONEncoder().encode(recent) { UserDefaults.standard.set(data, forKey: "recentPlayed") }
+        if live, let data = try? JSONEncoder().encode(recent) { UserDefaults.standard.set(data, forKey: "recentPlayed") }
     }
 
     /// Plays one of the recent tracks: Music finds it in your library; other sources are
     /// brought forward, since they can't be told what to play.
     func play(_ item: LastPlayed) {
+        guard live else { return }
         if item.bundleID == "com.apple.Music" {
             let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
             let source = """
@@ -280,12 +312,13 @@ final class MediaController: ObservableObject {
         let last = LastPlayed(title: track.title, artist: track.artist, app: track.app, bundleID: track.bundleID, ended: Date())
         lastPlayed = last
         lastArtwork = artwork
-        if let data = try? JSONEncoder().encode(last) { UserDefaults.standard.set(data, forKey: "lastPlayed") }
+        if live, let data = try? JSONEncoder().encode(last) { UserDefaults.standard.set(data, forKey: "lastPlayed") }
     }
 
     /// Plays the last thing again: Music and Spotify are told to play; any other source
     /// (a browser, a video app) is brought forward, since it can't be told what to play.
     func resumeLast() {
+        guard live else { return }
         guard let last = lastPlayed else { return }
         let scriptable = ["com.apple.Music", "com.spotify.client"]
         if scriptable.contains(last.bundleID) {
@@ -298,6 +331,7 @@ final class MediaController: ObservableObject {
     }
 
     func openLastApp() {
+        guard live else { return }
         guard let id = lastPlayed?.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
@@ -326,7 +360,10 @@ final class MediaController: ObservableObject {
     /// The last thing heard playing, filtered or not — shown in Settings.
     @Published private(set) var detectedSource: String = ""
 
-    init() {
+    init(live: Bool = true, clock: MediaClock = .system) {
+        self.live = live
+        self.clock = clock
+        if !live { recent = []; lastPlayed = nil }   // a test never reads the user's history
         bridge.onTrack = { [weak self] t in
             #if DEBUG
             if self?.replaying == true { self?.heldRaw = t; return }
@@ -341,6 +378,7 @@ final class MediaController: ObservableObject {
             MediaLog.note("art  \(image.map { "\(Int($0.size.width))px \(ObjectIdentifier($0).hashValue % 10000)" } ?? "nil")")
             self?.rawArtwork = image; self?.republish()
         }
+        guard live else { return }
         start()
         // Going full screen (or leaving it) changes nothing the player reports: look again.
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
@@ -367,10 +405,12 @@ final class MediaController: ObservableObject {
     // MARK: polling
 
     func refreshAsync() {
+        guard live else { return }
         Task { await refresh() }
     }
 
     func refresh() async {
+        guard live else { return }
         // With the helper running, there's nothing to poll — just keep the seek bar
         // moving and re-check the full-screen rule.
         if bridge.isLive {
@@ -398,7 +438,7 @@ final class MediaController: ObservableObject {
     }
 
     /// Taps the audio only while something plays and the visualizer is on.
-    func updateSpectrum() { AudioLevels.shared.update() }
+    func updateSpectrum() { if live { AudioLevels.shared.update() } }
 
     /// The artwork's dominant colour, brightened enough to read on the dark island.
     static func accentColor(of image: NSImage?) -> NSColor? {
@@ -419,7 +459,7 @@ final class MediaController: ObservableObject {
         // Only the playback position moved, and by about as much as time did: nothing
         // anyone can see has changed (the seek bar works out the position itself), so
         // don't wake every view on the island.
-        if snapshot.sameState(as: now), abs(snapshot.position - now.currentPosition(at: Date())) < 2 { return }
+        if snapshot.sameState(as: now), abs(snapshot.position - now.currentPosition(at: clock.now())) < 2 { return }
         let wasPlaying = now.isPlaying
         let oldArtwork = now.artworkID
         if snapshot.title.isEmpty != now.title.isEmpty { MediaLog.note(snapshot.title.isEmpty ? "now  EMPTY" : "now  \(snapshot.title)") }
@@ -430,15 +470,15 @@ final class MediaController: ObservableObject {
         now = snapshot
         if snapshot.title.isEmpty { shownTitle = ""; shownArtist = "" }
         else if shownTitle.isEmpty || snapshot.artworkID == artworkKey { shownTitle = snapshot.title; shownArtist = snapshot.artist }
-        if wasPlaying != snapshot.isPlaying { AudioLevels.shared.playing = snapshot.isPlaying }
+        if live, wasPlaying != snapshot.isPlaying { AudioLevels.shared.playing = snapshot.isPlaying }
         if snapshot.artworkID != oldArtwork {
-            AudioLevels.shared.trackSeed = snapshot.artworkID
+            if live { AudioLevels.shared.trackSeed = snapshot.artworkID }
             MediaLog.note("id   \(oldArtwork) -> \(snapshot.artworkID)")
             pendingBack = Self.goesBack(to: snapshot.title, artist: snapshot.artist, recent: recent,
-                                        previousPressed: previousAt.map { Date().timeIntervalSince($0) < 4 } ?? false)
+                                        previousPressed: previousAt.map { clock.now().timeIntervalSince($0) < 4 } ?? false)
             previousAt = nil
             leftCover = artwork.flatMap(Self.fingerprint)
-            changeStarted = Date()
+            changeStarted = clock.now()
             settle()
         } else if detailsChanged {
             settle()   // still settling: wait for it to go quiet
@@ -448,8 +488,8 @@ final class MediaController: ObservableObject {
             pauseLinger = true
             let work = DispatchWorkItem { [weak self] in self?.pauseLinger = false }
             lingerWork = work
-            let linger = MediaKind.browsers.contains(snapshot.bundleID) ? Self.browserLingerTime : Self.pauseLingerTime
-            DispatchQueue.main.asyncAfter(deadline: .now() + linger, execute: work)
+            let linger = MediaKind.isWebPlayer(snapshot.bundleID) ? Self.browserLingerTime : Self.pauseLingerTime
+            clock.after(linger, work)
         } else if snapshot.isPlaying {
             lingerWork?.cancel()
             pauseLinger = false
@@ -473,18 +513,22 @@ final class MediaController: ObservableObject {
             return
         }
         let prefs = Preferences.shared
-        var kind = MediaKind.classify(t, tabTitles: MediaKind.browsers.contains(t.bundleID) ? BrowserTabTitles.titles(of: t.bundleID, track: t.title) : [])
+        // A test never asks a browser for its tabs (AppleScript).
+        var kind = MediaKind.classify(t, tabTitles: live && MediaKind.browsers.contains(t.bundleID) ? BrowserTabTitles.titles(of: t.bundleID, track: t.title) : [])
+        if !live { kind = .music }   // made-up songs aren't in any tab
         #if DEBUG
         if replaying { kind = .music }   // made-up songs aren't in any tab
         #endif
         let appName = Self.appName(t.bundleID)
         detectedSource = "\(appName) · \(kind == .music ? "music" : "video")"
         var reason: String?
-        if prefs.nowPlayingSources == .musicApps && MediaKind.browsers.contains(t.bundleID) {
+        if !live {
+            // A test shows every song: the user's "which sources show" setting doesn't apply.
+        } else if prefs.nowPlayingSources == .musicApps && MediaKind.browsers.contains(t.bundleID) {
             reason = "\(appName) is a browser"
         } else if prefs.nowPlayingSources != .everything && kind == .video {
             reason = "\(appName) is playing a video"
-        } else if prefs.hideNowPlayingInFullScreen && Self.isFullScreen(t.bundleID) {
+        } else if live && prefs.hideNowPlayingInFullScreen && Self.isFullScreen(t.bundleID) {
             reason = "\(appName) is full screen"
         }
         if reason != hiddenReason { MediaLog.note("hide \(reason ?? "-") kind=\(kind)") }
@@ -505,7 +549,7 @@ final class MediaController: ObservableObject {
         next.isPlaying = t.playing
         next.kind = kind
         // A browser fills the album in after the title: the title alone names the song there.
-        next.artworkID = MediaKind.browsers.contains(t.bundleID) ? "\(t.bundleID)|\(t.title)" : "\(t.bundleID)|\(t.album)|\(t.title)"
+        next.artworkID = MediaKind.isWebPlayer(t.bundleID) ? "\(t.bundleID)|\(t.title)" : "\(t.bundleID)|\(t.album)|\(t.title)"
         if next != now { apply(next) }
         if rawArtwork !== lastRawArtwork { lastRawArtwork = rawArtwork; receive(rawArtwork) }
     }
@@ -518,7 +562,7 @@ final class MediaController: ObservableObject {
         guard vanishWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in self?.vanishWork = nil; clear() }
         vanishWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.trackGapGrace, execute: work)
+        clock.after(Self.trackGapGrace, work)
     }
 
     private static var appNames: [String: String] = [:]
@@ -569,6 +613,7 @@ final class MediaController: ObservableObject {
     // MARK: transport
 
     func playPause() {
+        guard live else { return }
         // Flip the button at once; the next poll confirms what the player really did.
         var optimistic = now
         if !optimistic.title.isEmpty {
@@ -578,9 +623,10 @@ final class MediaController: ObservableObject {
         command(.playPause)
     }
     func next() { command(.next) }
-    func previous() { previousAt = Date(); command(.previous) }
+    func previous() { previousAt = clock.now(); command(.previous) }
 
     private func command(_ command: AppleScriptRunner.Command) {
+        guard live else { return }   // a test never controls media
         if bridge.isLive {
             switch command {
             case .playPause: bridge.send("toggle")
@@ -598,6 +644,7 @@ final class MediaController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        guard live else { return }
         if bridge.isLive { bridge.send("seek \(seconds)"); return }
         let app = now.app
         Task {
@@ -614,6 +661,7 @@ final class MediaController: ObservableObject {
 
     /// Takes you to where the song is playing: the app, or in a browser the tab playing it.
     func openPlayer() {
+        guard live else { return }
         guard !now.app.isEmpty else { return }
         let bundle = !now.bundleID.isEmpty ? now.bundleID : (now.app == "Spotify" ? "com.spotify.client" : "com.apple.Music")
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return }
@@ -630,6 +678,19 @@ final class MediaController: ObservableObject {
 }
 
 #if DEBUG
+/// Debug builds only: what the helper would send, fed by hand (tests build the controller
+/// with `live: false`, so nothing real is read or controlled).
+extension MediaController {
+    func feedTrack(_ t: BridgeTrack?) {
+        MediaLog.note("raw  title=\(t?.title ?? "-") | artist=\(t?.artist ?? "-") | album=\(t?.album ?? "-") | \(t?.bundleID ?? "-")")
+        raw = t; republish()
+    }
+    func feedArtwork(_ image: NSImage?) {
+        MediaLog.note("art  \(image == nil ? "nil" : "image")")
+        rawArtwork = image; republish()
+    }
+}
+
 /// Debug builds only: replays a web player's track change exactly as Brave reported one
 /// (new title with the old artist, the old cover again, the cover blanked and re-sent), with
 /// made-up songs, so the island's track change can be checked without touching real playback.

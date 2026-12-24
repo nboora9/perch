@@ -205,6 +205,11 @@ struct AgentCardView: View {
     private var session: AgentSession { agents.ledger.sessions.first { $0.id == card.session.id } ?? card.session }
     /// The request is still open, so the buttons still answer it.
     private var approval: AgentCenter.Approval? { agents.approval(card.approvalID) }
+    /// Allow and Deny only while Perch can answer; otherwise one button to the app that asks.
+    private var form: AgentCenter.CardForm { agents.cardForm(card) }
+
+    /// What the card says when only the agent's own prompt can answer.
+    static func waitingText(_ app: String) -> String { "Waiting for your OK in \(app)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -267,15 +272,15 @@ struct AgentCardView: View {
     @ViewBuilder
     private var buttons: some View {
         switch card.kind {
-        case .approval where approval != nil:
-            AgentPill(title: "Allow", symbol: "checkmark", fill: AgentStyle.done, ink: .black) { answer(true) }
-                .keyboardShortcut(.return, modifiers: [])
-            AgentPill(title: "Deny", symbol: "xmark") { answer(false) }
-            AgentPill(title: "Open", symbol: "arrow.up.forward") { open() }
-        case .approval:
-            // Answered elsewhere, or handed back to the tool's own prompt.
-            Text("Answer it in \(hostName)").font(.system(size: 11, weight: .medium)).foregroundStyle(.primary.opacity(0.55))
-            AgentPill(title: "Open", symbol: "arrow.up.forward") { open() }
+        case .approval, .question:
+            if case .goThere(let app, let canOpen) = form {
+                if canOpen {
+                    AgentPill(title: "Open", symbol: "arrow.up.forward") { goThere() }
+                        .accessibilityLabel("Open \(app)")
+                }
+            } else {
+                answerButtons
+            }
         default:
             AgentPill(title: "Open", symbol: "arrow.up.forward", fill: card.kind == .done ? AgentStyle.done : nil,
                       ink: card.kind == .done ? .black : nil) { open() }
@@ -283,8 +288,22 @@ struct AgentCardView: View {
         }
     }
 
+    @ViewBuilder
+    private var answerButtons: some View {
+        AgentPill(title: "Allow", symbol: "checkmark", fill: AgentStyle.done, ink: .black) { answer(true) }
+            .keyboardShortcut(.return, modifiers: [])
+        AgentPill(title: "Deny", symbol: "xmark") { answer(false) }
+        AgentPill(title: "Open", symbol: "arrow.up.forward") { open() }
+    }
+
     private func answer(_ allow: Bool) {
-        if let id = card.approvalID { agents.answer(id, allow: allow) }
+        // Only a sent answer closes the card; if the hook is gone it turns into the go-there form.
+        guard let id = card.approvalID else { return }
+        if agents.answer(id, allow: allow) == .sent { onClose() }
+    }
+
+    private func goThere() {
+        agents.goThere(session)
         onClose()
     }
 
@@ -293,18 +312,12 @@ struct AgentCardView: View {
         onClose()
     }
 
-    private var hostName: String {
-        if let b = session.hostBundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) {
-            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-        }
-        return session.tool.name
-    }
-
     private var headline: String {
         let project = session.project.isEmpty ? "" : " · \(session.project)"
         switch card.kind {
-        case .approval: return "\(session.tool.name) needs your approval\(project)"
-        case .question: return "\(session.tool.name) needs you\(project)"
+        case .approval, .question:
+            if case .goThere(let app, _) = form { return Self.waitingText(app) }
+            return card.kind == .approval ? "\(session.tool.name) needs your approval\(project)" : "\(session.tool.name) needs you\(project)"
         case .done: return "\(session.tool.name) finished\(project)"
         case .failed: return "\(session.tool.name) stopped\(project)"
         }
@@ -409,12 +422,12 @@ struct AgentRow: View {
                             .foregroundStyle(.primary.opacity(0.5)).lineLimit(1)
                     }
                 }
-                Text(approval.map { $0.action == "Bash" ? "$ " + $0.detail : "\($0.action): \($0.detail)" } ?? s.line ?? (s.state == .working ? "Working…" : ""))
+                Text(rowLine(s, approval: approval))
                     .font(.system(size: 11, weight: .medium, design: approval != nil ? .monospaced : .default))
                     .foregroundStyle(.primary.opacity(0.65)).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 6)
-            if let approval {
+            if let approval, agents.canAnswer(approvalID: approval.id) {
                 AgentPill(title: "Allow", symbol: nil, fill: AgentStyle.done, ink: .black) { agents.answer(approval.id, allow: true) }
                 AgentPill(title: "Deny", symbol: nil) { agents.answer(approval.id, allow: false) }
             }
@@ -431,6 +444,16 @@ struct AgentRow: View {
             Button("Open \(s.tool.name)") { agents.open(s.id); opened() }
             if s.state == .done || s.state == .failed { Button("Remove from List") { agents.remove(s.id) } }
         }
+    }
+
+    /// The command it wants to run while Perch can answer; "Waiting for your OK in <app>" when only
+    /// the agent's own prompt can.
+    private func rowLine(_ s: AgentSession, approval: AgentCenter.Approval?) -> String {
+        if let approval, agents.canAnswer(approvalID: approval.id) {
+            return approval.action == "Bash" ? "$ " + approval.detail : "\(approval.action): \(approval.detail)"
+        }
+        if s.state == .waiting { return AgentCardView.waitingText(agents.hostName(s)) }
+        return s.line ?? (s.state == .working ? "Working…" : "")
     }
 
     static func stateWords(_ s: AgentSession) -> String {
@@ -556,7 +579,8 @@ struct AgentsTile: View {
 
     private func words(_ s: AgentIntegrations.Status?) -> String {
         switch s ?? .off {
-        case .on: return "Connected"
+        case .on: return "Working"
+        case .needsReinstall: return "Needs reinstall"
         case .off: return "Not connected"
         case .notFound: return "Not installed"
         case .unreadable: return "Settings unreadable"

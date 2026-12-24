@@ -145,8 +145,18 @@ enum AgentHookClient {
 
 // MARK: - The listening end, inside Perch
 
+/// What Perch needs from a hook's connection to answer a request: tests use a stub, never a socket.
+protocol AgentReplyChannel: AnyObject {
+    /// The hook is still there to receive an answer.
+    var isOpen: Bool { get }
+    /// The hook went away without an answer.
+    var onClose: () -> Void { get set }
+    /// Sends the answer (or nothing, to step back) and closes.
+    func reply(_ text: String?)
+}
+
 /// One hook that's connected. Approval hooks stay open until they're answered.
-final class AgentConnection {
+final class AgentConnection: AgentReplyChannel {
     private let fd: Int32
     private let queue: DispatchQueue
     private var source: DispatchSourceRead?
@@ -184,6 +194,19 @@ final class AgentConnection {
         s.setCancelHandler { [fd] in close(fd) }
         source = s
         s.resume()
+    }
+
+    /// Whether the hook is still there. A peek, never a read; called when a button is pressed.
+    var isOpen: Bool {
+        queue.sync { !finished && peerStillThere() }
+    }
+
+    private func peerStillThere() -> Bool {
+        var byte: UInt8 = 0
+        let n = recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
+        if n == 0 { return false }                       // the peer closed
+        if n > 0 { return true }                         // data waiting, so still there
+        return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR
     }
 
     /// Sends the answer (or nothing, to step back) and closes.

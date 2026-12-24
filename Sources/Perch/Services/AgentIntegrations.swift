@@ -10,6 +10,8 @@ enum AgentIntegrations {
         case notFound
         case off
         case on
+        /// Perch's hooks are there but incomplete or out of date.
+        case needsReinstall
         /// The settings file couldn't be read as JSON: Perch won't touch it.
         case unreadable
     }
@@ -36,7 +38,11 @@ enum AgentIntegrations {
         guard let url = file ?? settingsFile(tool) else { return .notFound }
         guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path) else { return .notFound }
         guard let root = read(url) else { return .unreadable }
-        return AgentHookConfig.isInstalled(root, tool: tool) ? .on : .off
+        switch AgentHookConfig.installState(root, tool: tool) {
+        case .none: return .off
+        case .current: return .on
+        case .stale: return .needsReinstall
+        }
     }
 
     /// The file as JSON; an absent or empty file is an empty object. nil: it isn't JSON.

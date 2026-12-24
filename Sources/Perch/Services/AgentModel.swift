@@ -287,7 +287,7 @@ struct AgentLedger: Equatable {
     static let keepFinished: TimeInterval = 2 * 3600
 
     @discardableResult
-    mutating func apply(_ e: AgentEvent, at now: Date = Date(), host: (bundle: String?, pid: Int32?) = (nil, nil)) -> AgentSession? {
+    mutating func apply(_ e: AgentEvent, at now: Date = Date(), host: (bundle: String?, pid: Int32?) = (nil, nil), holdWaiting: Bool = false) -> AgentSession? {
         prune(now)
         if case .ended = e.kind {
             // A closed session that finished stays listed so its result can still be read.
@@ -300,6 +300,13 @@ struct AgentLedger: Equatable {
         if let b = host.bundle { s.hostBundle = b }
         if let p = host.pid { s.hostPID = p }
         let was = s.state
+        // A request is still open: other events of the session don't end the wait.
+        let hold = holdWaiting && was == .waiting
+        switch e.kind {
+        case .finished, .failed:
+            if hold { return s }
+        default: break
+        }
         switch e.kind {
         case .started:
             s.state = .working; s.line = nil; s.turnStarted = now; s.seen = false
@@ -312,7 +319,7 @@ struct AgentLedger: Equatable {
                 s.step = step; s.stepDetail = e.stepDetail; s.stepAt = now; s.steps += 1
                 s.trail = Array((s.trail + [step]).suffix(AgentSession.trailLength))
             }
-            if s.state == .waiting { s.state = .working; s.line = nil }
+            if s.state == .waiting, !hold { s.state = .working; s.line = nil }
         case .needsApproval(let action, let detail):
             s.state = .waiting; s.line = detail.isEmpty ? action : detail; s.seen = false
             if s.turnStarted == nil { s.turnStarted = now }
@@ -441,6 +448,38 @@ enum AgentHookConfig {
         }
     }
 
+    enum InstallState: Equatable {
+        /// No Perch hook at all.
+        case none
+        /// Every event has Perch's hook, with the timeout and async setting Perch expects.
+        case current
+        /// Perch's hooks are there but incomplete or out of date.
+        case stale
+    }
+
+    /// Commands aren't compared: the launcher's path is fixed and rewritten at every start.
+    static func installState(_ root: [String: Any], tool: AgentTool) -> InstallState {
+        guard let hooks = root["hooks"] as? [String: Any] else { return .none }
+        var anyOurs = false, allCurrent = true
+        for e in events(for: tool) {
+            let handlers: [[String: Any]] = ((hooks[e.name] as? [Any]) ?? []).flatMap { group -> [[String: Any]] in
+                ((group as? [String: Any])?["hooks"] as? [Any])?.filter(isOurs).compactMap { $0 as? [String: Any] } ?? []
+            }
+            if !handlers.isEmpty { anyOurs = true }
+            let ok = handlers.contains { h in
+                (h["timeout"] as? Int) == e.timeout && ((h["async"] as? Bool) ?? false) == e.async
+            }
+            if !ok { allCurrent = false }
+        }
+        // Perch hooks on events this tool no longer needs also count as present.
+        if !anyOurs {
+            anyOurs = hooks.values.contains { ($0 as? [Any])?.contains { g in
+                ((g as? [String: Any])?["hooks"] as? [Any])?.contains(where: isOurs) == true } == true }
+        }
+        if !anyOurs { return .none }
+        return allCurrent ? .current : .stale
+    }
+
     /// What a PermissionRequest hook prints for an answer; nil leaves the tool's own prompt.
     static func decision(allow: Bool?, tool: AgentTool) -> String? {
         guard let allow else { return nil }
@@ -450,4 +489,50 @@ enum AgentHookConfig {
         guard let data = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
+}
+
+/// Whether Perch can really answer a permission request, in one place.
+enum AgentAnswerPolicy {
+    /// Hosts whose own prompt Perch can't answer for, per tool. Claude Code in VS Code (and in
+    /// VS Code's terminal, which can't be told apart) starts here so no Allow is ever dead.
+    /// Emptying this is the one-line switch if the extension is found to honour the answer.
+    static let unanswerableHosts: [AgentTool: Set<String>] = [
+        .claudeCode: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium",
+                      "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf"]
+    ]
+
+    enum Reason: Equatable { case ok, notHooked, approveOff, hostInFront, hostCannotAnswer, connectionClosed }
+
+    static func check(tool: AgentTool, hostBundle: String?, channelOpen: Bool, approveFromNotch: Bool, hostInFront: Bool) -> Reason {
+        guard AgentTool.hooked.contains(tool) else { return .notHooked }
+        guard channelOpen else { return .connectionClosed }
+        guard approveFromNotch else { return .approveOff }
+        if hostInFront { return .hostInFront }
+        if let b = hostBundle, unanswerableHosts[tool]?.contains(b) == true { return .hostCannotAnswer }
+        return .ok
+    }
+}
+
+/// The names of the apps agents run in.
+enum AgentHost {
+    private static let known: [String: String] = [
+        "com.microsoft.VSCode": "Visual Studio Code",
+        "com.microsoft.VSCodeInsiders": "Visual Studio Code - Insiders",
+        "com.vscodium": "VSCodium",
+        "com.todesktop.230313mzl4w4u92": "Cursor",
+        "com.exafunction.windsurf": "Windsurf",
+        "com.apple.Terminal": "Terminal",
+        "com.googlecode.iterm2": "iTerm",
+        "com.mitchellh.ghostty": "Ghostty",
+        "dev.warp.Warp-Stable": "Warp",
+        "com.anthropic.claudefordesktop": "Claude",
+        "com.openai.chat": "ChatGPT",
+    ]
+
+    /// The fixed table's name for a host, else the fallback.
+    static func name(bundle: String?, fallback: String) -> String {
+        bundle.flatMap { known[$0] } ?? fallback
+    }
+
+    static func isKnown(_ bundle: String?) -> Bool { bundle.map { known[$0] != nil } ?? false }
 }

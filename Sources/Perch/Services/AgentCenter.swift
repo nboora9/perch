@@ -33,7 +33,7 @@ final class AgentCenter: ObservableObject {
         let action: String
         let detail: String
         let asked: Date
-        fileprivate let connection: AgentConnection
+        fileprivate let channel: any AgentReplyChannel
         static func == (a: Approval, b: Approval) -> Bool { a.id == b.id }
     }
 
@@ -41,6 +41,18 @@ final class AgentCenter: ObservableObject {
     var onCard: (AgentCard) -> Void = { _ in }
     /// A request was answered or withdrawn: a card showing it should go.
     var onApprovalGone: (UUID) -> Void = { _ in }
+
+    // Seams, so tests never look at the real front app, the real preference or real windows.
+    var isFront: (_ pid: Int32?, _ bundle: String?) -> Bool = { AgentCenter.isFront($0, bundle: $1) }
+    var approveFromNotch: () -> Bool = { Preferences.shared.agentsApproveFromNotch }
+    var now: () -> Date = { Date() }
+    var activateHost: (_ bundle: String?, _ pid: Int32?) -> Void = { AgentCenter.activate(bundle: $0, pid: $1) }
+
+    /// How long the hook waits for an answer before it gives up (AgentLink's deadline).
+    static let hookTimeout: TimeInterval = 585
+    /// A Stop that arrived while a request was open: shown when the request is gone.
+    private var pendingStop: [String: (event: AgentEvent, host: (bundle: String?, pid: Int32?))] = [:]
+    private var hostNames: [String: String] = [:]
 
     private let server = AgentSocketServer()
     private let chatWatch = ChatAppWatch()
@@ -73,7 +85,7 @@ final class AgentCenter: ObservableObject {
         observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         observers = []
         tick?.invalidate()
-        for a in approvals { a.connection.reply(nil) }
+        for a in approvals { a.channel.onClose = {}; a.channel.reply(nil) }
         approvals = []
     }
 
@@ -87,45 +99,84 @@ final class AgentCenter: ObservableObject {
     private func receive(_ envelope: [String: Any], connection: AgentConnection) {
         guard let tool = (envelope["tool"] as? String).flatMap(AgentTool.init(rawValue:)),
               let payload = envelope["payload"] as? [String: Any],
-              prefs.isOn(.agents), let event = AgentHookParser.parse(tool: tool, payload) else {
+              prefs.isOn(.agents) else {
             connection.reply(nil)
+            return
+        }
+        handle(tool: tool, payload: payload, host: Self.host(among: (envelope["ancestors"] as? [Int]) ?? []), channel: connection)
+    }
+
+    /// One hook payload and the connection it came on. Shared with the debug injector.
+    func handle(tool: AgentTool, payload: [String: Any], host: (bundle: String?, pid: Int32?), channel: any AgentReplyChannel) {
+        guard let event = AgentHookParser.parse(tool: tool, payload) else {
+            channel.reply(nil)
             return
         }
         lastHeard[tool] = Date()
-        let host = Self.host(among: (envelope["ancestors"] as? [Int]) ?? [])
 
         guard case .needsApproval(let action, let detail) = event.kind else {
-            connection.reply(nil)
+            channel.reply(nil)
+            AgentLog.note("event \(tool.rawValue) \(Self.name(event.kind)) host=\(host.bundle ?? "-")")
             apply(event, host: host)
             return
         }
-        // Allow and Deny from the notch are off, or you're already in the app it runs in:
-        // its own prompt asks, and the notch only shows that it's waiting.
+        // Perch answers only when it really can. Otherwise the tool's own prompt asks at once
+        // and the card says where to go.
         let session = apply(event, host: host, announce: false)
-        let answerable = prefs.agentsApproveFromNotch && !Self.isFront(host.pid, bundle: host.bundle)
-        guard answerable, let session else {
-            connection.reply(nil)
+        let reason = AgentAnswerPolicy.check(tool: tool, hostBundle: host.bundle, channelOpen: channel.isOpen,
+                                             approveFromNotch: approveFromNotch(), hostInFront: isFront(host.pid, host.bundle))
+        AgentLog.note("request \(tool.rawValue) host=\(host.bundle ?? "-") reason=\(reason)")
+        guard reason == .ok, let session else {
+            channel.reply(nil)
             if let session { announce(AgentCard(kind: .question, session: session, action: action)) }
             return
         }
-        let approval = Approval(session: session.id, tool: tool, action: action, detail: detail, asked: Date(), connection: connection)
-        connection.onClose = { [weak self] in self?.withdraw(approval.id) }
+        let approval = Approval(session: session.id, tool: tool, action: action, detail: detail, asked: Date(), channel: channel)
+        channel.onClose = { [weak self] in
+            AgentLog.note("withdraw \(tool.rawValue) connection closed")
+            self?.withdraw(approval.id)
+        }
         approvals.append(approval)
         announce(AgentCard(kind: .approval, session: session, approvalID: approval.id, action: action))
+    }
+
+    private static func name(_ kind: AgentEvent.Kind) -> String {
+        switch kind {
+        case .started: return "started"
+        case .needsApproval: return "needsApproval"
+        case .needsInput: return "needsInput"
+        case .resumed: return "resumed"
+        case .finished: return "finished"
+        case .failed: return "failed"
+        case .ended: return "ended"
+        }
     }
 
     @discardableResult
     private func apply(_ event: AgentEvent, host: (bundle: String?, pid: Int32?), announce shows: Bool = true) -> AgentSession? {
         let before = ledger.sessions.first { $0.id == event.key }
-        let session = ledger.apply(event, host: host)
-        // A new turn or an ended session: any request it had is over.
+        // A request still waiting is not cancelled by other activity of its session (another tool
+        // finishing, a step, a stop): it ends when answered, when its connection closes, or
+        // when the session ends or a new prompt is sent.
+        let live = approvals.contains { $0.session == event.key }
+        let session = ledger.apply(event, host: host, holdWaiting: live)
         switch event.kind {
-        case .started, .resumed, .finished, .failed, .ended:
-            for a in approvals where a.session == event.key { a.connection.reply(nil); drop(a.id) }
+        case .finished, .failed:
+            if live { pendingStop[event.key] = (event, host) }
+        case .started:
+            pendingStop[event.key] = nil
+            for a in approvals where a.session == event.key { AgentLog.note("release new prompt"); release(a.id) }
+        case .ended:
+            pendingStop[event.key] = nil
+            for a in approvals where a.session == event.key { AgentLog.note("release session ended"); release(a.id, closeCard: false) }
         default: break
         }
         guard shows, let session else { return session }
         switch event.kind {
+        case .finished where live:
+            break   // a request is still open: no done card over it
+        case .failed where live:
+            break
         case .finished:
             // Only a turn that was seen starting (or a script's one-off) is news.
             if before?.state != .done || event.tool == .script { announce(AgentCard(kind: .done, session: session)) }
@@ -144,41 +195,103 @@ final class AgentCenter: ObservableObject {
 
     func approval(_ id: UUID?) -> Approval? { approvals.first { $0.id == id } }
 
-    /// Allow or Deny from the notch.
-    func answer(_ id: UUID, allow: Bool) {
-        guard let a = approvals.first(where: { $0.id == id }) else { return }
-        a.connection.onClose = {}
-        a.connection.reply(AgentHookConfig.decision(allow: allow, tool: a.tool))
+    enum AnswerOutcome: Equatable { case sent, couldNotAnswer, gone }
+
+    /// Allow or Deny from the notch. Sends nothing if the hook is no longer there.
+    @discardableResult
+    func answer(_ id: UUID, allow: Bool) -> AnswerOutcome {
+        guard let a = approvals.first(where: { $0.id == id }) else { return .gone }
+        guard a.channel.isOpen else {
+            // The hook went away: nothing to answer. The card says where to answer instead.
+            AgentLog.note("answer \(a.tool.rawValue) closed: nothing sent")
+            a.channel.onClose = {}
+            drop(id, closeCard: false)
+            return .couldNotAnswer
+        }
+        a.channel.onClose = {}
+        a.channel.reply(AgentHookConfig.decision(allow: allow, tool: a.tool))
+        AgentLog.note("answer \(a.tool.rawValue) \(allow ? "allow" : "deny") sent")
         drop(id)
+        pendingStop[a.session] = nil   // answered: the agent carries on, that Stop is stale
         ledger.resume(a.session)   // allowed or not, it carries on
+        return .sent
+    }
+
+    /// The buttons of this request still answer it. A closed connection withdraws its request,
+    /// so "exists" is the same as "the hook is still there".
+    func canAnswer(approvalID: UUID?) -> Bool { approval(approvalID) != nil }
+
+    enum CardForm: Equatable {
+        case answer
+        case goThere(app: String, canOpen: Bool)
+    }
+
+    /// Allow and Deny while Perch can answer; otherwise one button to the app that asks.
+    func cardForm(_ card: AgentCard) -> CardForm {
+        if card.kind == .approval, canAnswer(approvalID: card.approvalID) { return .answer }
+        let s = ledger.sessions.first { $0.id == card.session.id } ?? card.session
+        return .goThere(app: hostName(s), canOpen: canOpen(s))
+    }
+
+    /// The app an agent runs in, as you know it.
+    func hostName(_ s: AgentSession) -> String {
+        let bundle = s.hostBundle ?? s.tool.bundleID
+        // The fixed table first; LaunchServices only for an unknown app, once per app.
+        if AgentHost.isKnown(bundle) { return AgentHost.name(bundle: bundle, fallback: s.tool.name) }
+        let key = "\(bundle ?? "")|\(s.tool.name)"
+        if let cached = hostNames[key] { return cached }
+        let name = Self.displayName(bundle: bundle) ?? s.tool.name
+        hostNames[key] = name
+        return name
+    }
+
+    func canOpen(_ s: AgentSession) -> Bool { s.hostPID != nil || s.hostBundle != nil || s.tool.bundleID != nil }
+
+    /// Brings the app a session runs in to the front. Works after the ledger dropped the session.
+    func goThere(_ session: AgentSession) {
+        ledger.markSeen(session.id)
+        activateHost(session.hostBundle ?? session.tool.bundleID, session.hostPID)
     }
 
     /// Hands a request back to the tool's own prompt (you went to it, or it timed out).
-    private func release(_ id: UUID) {
+    private func release(_ id: UUID, closeCard: Bool = true) {
         guard let a = approvals.first(where: { $0.id == id }) else { return }
-        a.connection.onClose = {}
-        a.connection.reply(nil)
-        drop(id)
+        a.channel.onClose = {}
+        a.channel.reply(nil)
+        drop(id, closeCard: closeCard)
+        replayStop(a.session)
+    }
+
+    /// The request is gone: show the result of a Stop that came while it was open.
+    @discardableResult
+    private func replayStop(_ session: String) -> Bool {
+        guard !approvals.contains(where: { $0.session == session }), let p = pendingStop.removeValue(forKey: session) else { return false }
+        apply(p.event, host: p.host)
+        return true
     }
 
     /// The hook went away unanswered: it was answered in the tool, or the tool stopped. Either
     /// way it isn't waiting for you any more.
     private func withdraw(_ id: UUID) {
         guard let a = approvals.first(where: { $0.id == id }) else { return }
-        drop(id)
-        if !approvals.contains(where: { $0.session == a.session }) { ledger.resume(a.session) }
+        // A request that sat for the hook's whole wait expired: the tool now asks in its own
+        // window. The card says where to go and the session stays waiting.
+        let expired = now().timeIntervalSince(a.asked) >= Self.hookTimeout - 15
+        drop(id, closeCard: !expired)
+        if replayStop(a.session) { return }
+        if !expired, !approvals.contains(where: { $0.session == a.session }) { ledger.resume(a.session) }
     }
 
-    private func drop(_ id: UUID) {
+    private func drop(_ id: UUID, closeCard: Bool = true) {
         approvals.removeAll { $0.id == id }
-        onApprovalGone(id)
+        if closeCard { onApprovalGone(id) }
     }
 
     /// You went to the app an agent is waiting in: its own prompt takes over from the notch.
     private func cameToFront(_ app: NSRunningApplication) {
         for a in approvals {
             guard let s = ledger.sessions.first(where: { $0.id == a.session }) else { continue }
-            if s.hostPID == app.processIdentifier || (s.hostPID == nil && s.hostBundle == app.bundleIdentifier) { release(a.id) }
+            if s.hostPID == app.processIdentifier || (s.hostPID == nil && s.hostBundle == app.bundleIdentifier) { AgentLog.note("release host came to front"); release(a.id) }
         }
     }
 
@@ -187,13 +300,20 @@ final class AgentCenter: ObservableObject {
     /// Brings forward the app the agent runs in, and counts its result as seen.
     func open(_ sessionID: String) {
         guard let s = ledger.sessions.first(where: { $0.id == sessionID }) else { return }
-        ledger.markSeen(sessionID)
-        if let pid = s.hostPID, let app = NSRunningApplication(processIdentifier: pid) {
+        goThere(s)
+    }
+
+    static func activate(bundle: String?, pid: Int32?) {
+        if let pid, let app = NSRunningApplication(processIdentifier: pid) {
             app.activate()
-        } else if let bundle = s.hostBundle ?? s.tool.bundleID,
-                  let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+        } else if let bundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
+    }
+
+    static func displayName(bundle: String?) -> String? {
+        guard let bundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
     func markAllSeen() { ledger.markSeen() }
@@ -238,6 +358,11 @@ final class AgentCenter: ObservableObject {
         guard let event = AgentHookParser.parse(tool: tool, payload) else { return }
         lastHeard[tool] = Date()
         apply(event, host: host)
+    }
+
+    /// Test channel: a request arriving on the given (stub) connection.
+    func injectRequest(tool: AgentTool, payload: [String: Any], host: (bundle: String?, pid: Int32?) = (nil, nil), channel: any AgentReplyChannel) {
+        handle(tool: tool, payload: payload, host: host, channel: channel)
     }
     #endif
 }

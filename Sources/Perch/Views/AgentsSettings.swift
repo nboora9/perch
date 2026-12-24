@@ -102,11 +102,14 @@ struct AgentsSettingsPane: View {
 
     @ViewBuilder
     private func toolButton(_ tool: AgentTool) -> some View {
-        switch status[tool] ?? .off {
+        let s = status[tool] ?? .off
+        switch s {
         case .on:
             Button("Disconnect") { change(tool, connect: false) }
         case .off:
             Button("Connect") { change(tool, connect: true) }
+        case .needsReinstall:
+            Button(Self.buttonTitle(s) ?? "Reinstall") { change(tool, connect: true) }
         case .notFound:
             Text("Not installed").foregroundStyle(.secondary)
         case .unreadable:
@@ -115,12 +118,27 @@ struct AgentsSettingsPane: View {
     }
 
     private func statusLine(_ tool: AgentTool) -> String {
-        switch status[tool] ?? .off {
+        Self.statusLine(status[tool] ?? .off, heard: agents.lastHeard[tool])
+    }
+
+    /// The button a status offers, if it offers one that changes the hooks.
+    static func buttonTitle(_ status: AgentIntegrations.Status) -> String? {
+        switch status {
+        case .needsReinstall: return "Reinstall"
+        case .off: return "Connect"
+        case .on: return "Disconnect"
+        case .notFound, .unreadable: return nil
+        }
+    }
+
+    static func statusLine(_ status: AgentIntegrations.Status, heard: Date?) -> String {
+        switch status {
         case .on:
-            if let heard = agents.lastHeard[tool] {
-                return "Connected · last heard \(heard.formatted(.relative(presentation: .named)))"
+            if let heard {
+                return "Working · last heard \(heard.formatted(.relative(presentation: .named)))"
             }
-            return "Connected · start a new session to begin"
+            return "Working · start a new session to begin"
+        case .needsReinstall: return "Needs reinstall · Allow from the notch won't work until it's reinstalled"
         case .off: return "Not connected"
         case .notFound: return "Not found on this Mac"
         case .unreadable: return "Its settings file isn't valid JSON, so \(Brand.name) leaves it alone"
