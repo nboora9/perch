@@ -5,7 +5,8 @@ enum SettingsHelp {
     /// Shown when the pointer rests on a row. Rows without an entry get no tooltip.
     static let tips: [String: String] = [
         // Layout
-        "Put Back the Layout from Before the Tour": "Undo the welcome tour's layout and restore your pages",
+        "Put Back the Layout from Before": "Undo the last welcome pack and restore your pages",
+        "Choose a Welcome Pack": "Start again from a ready-made island; asks before replacing your pages",
         // AI Agents
         "Claude Code": "Adds Perch's hooks to Claude Code's settings; Disconnect takes them out",
         "Codex": "Adds Perch's hooks to Codex; trust them once with /hooks in Codex",

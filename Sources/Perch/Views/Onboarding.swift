@@ -124,30 +124,33 @@ final class Onboarding: ObservableObject {
     /// kind of person. Standard is Perch as its makers use it; Your Own starts empty for
     /// building by drag and drop. Any page can then be added or taken away.
     enum Preset: String, CaseIterable, Identifiable {
-        case standard, creator, builder, focus, scratch
+        case standard, music, builder, focus, minimal, scratch
         var id: String { rawValue }
         var title: String {
             switch self {
             case .standard: return "Standard"
-            case .creator: return "Creator"
+            case .music: return "Music"
             case .builder: return "Developer"
             case .focus: return "Focus"
+            case .minimal: return "Minimal"
             case .scratch: return "Your Own"
             }
         }
         var detail: String {
             switch self {
             case .standard: return "Perch as we use it: music, the Shelf, Today, Screen Time, your Mac, Vitals and AI Agents."
-            case .creator: return "For music and making things: the song and its controls beside the camera, the Shelf for files, your day, and screen time as rings."
+            case .music: return "For music and making things: the song and its controls beside the camera, the Shelf for files, your day, your calendar, and screen time as rings."
             case .builder: return "For building with AI: your agents first and what they're doing beside the camera, then Vitals and your Mac, Today, the Shelf and music."
-            case .focus: return "For students and deep work: Today first, your screen time against a goal, and music. Nothing else."
+            case .focus: return "For students and deep work: Today first, your calendar, your screen time against a goal, the Smart Stack and music."
+            case .minimal: return "Quiet and small: Today, music, your calendar and screen time. Only the song or clock beside the camera."
             case .scratch: return "Start empty and drag in only what you want. Edit Island opens when the tour ends."
             }
         }
         var symbol: String {
             switch self {
             case .standard: return "sparkles"
-            case .creator: return "music.note"
+            case .music: return "music.note"
+            case .minimal: return "circle.dotted"
             case .builder: return "chevron.left.forwardslash.chevron.right"
             case .focus: return "graduationcap.fill"
             case .scratch: return "square.dashed"
@@ -156,17 +159,20 @@ final class Onboarding: ObservableObject {
         var pages: [PageChoice] {
             switch self {
             case .standard: return [.media, .shelf, .today, .screenTime, .mac, .vitals, .agents]
-            case .creator: return [.media, .shelf, .today, .screenTime, .calendar]
+            case .music: return [.media, .shelf, .today, .screenTime, .calendar]
             case .builder: return [.agents, .vitals, .mac, .today, .shelf, .media]
-            case .focus: return [.today, .screenTime, .media]
+            case .focus: return [.today, .calendar, .screenTime, .smartStack, .media]
+            case .minimal: return [.today, .media, .calendar, .screenTime]
             case .scratch: return []
             }
         }
         /// How much the Screen Time page shows, and what sits beside the camera while agents work.
         var screenTimeStyle: ScreenTimeStyle {
-            switch self { case .creator: return .rings; case .focus: return .detailed; default: return .summary }
+            switch self { case .music: return .rings; case .focus: return .detailed; default: return .summary }
         }
-        var agentsWing: AgentWingStyle { self == .builder ? .words : .bird }
+        var agentsWing: AgentWingStyle {
+            switch self { case .builder: return .words; case .minimal: return .nothing; default: return .bird }
+        }
 
         /// The whole island for this pack, with these pages (in the pack's order).
         func design(pages chosen: [PageChoice], customs: [CustomWidget]) -> IslandDesign {
@@ -178,7 +184,7 @@ final class Onboarding: ObservableObject {
             d.lock = CanvasGeometry.defaultLock()
             d.unlock = CanvasGeometry.defaultUnlock()
             switch self {
-            case .creator:
+            case .music:
                 d.resting = CanvasGeometry.resting(from: CompactLayout(leading: [.artwork, .title], trailing: [.previous, .playPause, .next], below: []),
                                                    customs: customs)
             case .scratch:
@@ -199,12 +205,17 @@ final class Onboarding: ObservableObject {
     @Published var picked: Preset?
     @Published var pickedPages: [PageChoice] = []
 
+    /// True while the card asks how to apply a pack onto a layout the user has changed.
+    @Published var askingPack = false
+
     func pick(_ preset: Preset) {
+        askingPack = false
         picked = preset
         pickedPages = preset.pages
     }
 
     func toggle(_ page: PageChoice) {
+        askingPack = false
         if let i = pickedPages.firstIndex(of: page) { pickedPages.remove(at: i) }
         // In the style's order when it has one, else after the rest.
         else { pickedPages.append(page); let order = (picked?.pages ?? []) + PageChoice.allCases
@@ -219,18 +230,16 @@ final class Onboarding: ObservableObject {
     /// styles. The layout before is saved, so a wrong pick can be undone (Settings › Layout).
     func applyPicked() {
         guard let preset = picked, preset == .scratch || !pickedPages.isEmpty else { return }
-        if let data = try? JSONEncoder().encode(prefs.design) {
-            UserDefaults.standard.set(data, forKey: "designBeforeTour")
-        }
-        prefs.design = preset.design(pages: pickedPages, customs: prefs.customWidgets)
-        UserDefaults.standard.set(preset.screenTimeStyle.rawValue, forKey: ScreenTimeStyle.key)
-        prefs.agentsWing = preset.agentsWing
-        for page in pickedPages {
-            if page == .vitals { prefs.setOn(.vitals, true) }
-            if page == .mac { prefs.setOn(.mac, true) }
-            if page == .today { prefs.setOn(.today, true) }
-            if page == .agents { prefs.setOn(.agents, true) }
-        }
+        // A changed layout or custom widgets: ask first, inside the card. Nothing is written yet.
+        if WelcomePacks.needsAskNow { askingPack = true; return }
+        confirmPack(.replace)
+    }
+
+    /// Applies the picked pack in the chosen mode, then moves on.
+    func confirmPack(_ mode: PackMode) {
+        guard let preset = picked, preset == .scratch || !pickedPages.isEmpty else { return }
+        askingPack = false
+        WelcomePacks.apply(preset, pages: pickedPages, mode: mode)
         editWhenDone = preset == .scratch
         advance()
     }
@@ -269,7 +278,7 @@ final class Onboarding: ObservableObject {
 
     private func show() {
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else { return }
-        let size = NSSize(width: 400, height: 400)
+        let size = NSSize(width: 400, height: 460)
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - 330 - size.height,
                            width: size.width, height: size.height)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -333,7 +342,7 @@ struct OnboardingCard: View {
         case .layout:
             VStack(alignment: .leading, spacing: 10) {
                 Text("Pick a welcome pack").font(.headline)
-                HStack(spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                     ForEach(Onboarding.Preset.allCases) { preset in
                         let on = tour.picked == preset
                         Button { withAnimation(.easeOut(duration: 0.15)) { tour.pick(preset) } } label: {
@@ -348,6 +357,9 @@ struct OnboardingCard: View {
                         }
                         .buttonStyle(.plain)
                         .help(preset.detail)
+                        .accessibilityLabel("\(preset.title) pack")
+                        .accessibilityHint(preset.detail)
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
                     }
                 }
                 if let preset = tour.picked {
@@ -369,17 +381,40 @@ struct OnboardingCard: View {
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(page.title)
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
                     }
                 }
-                HStack {
-                    if tour.isRerun || Onboarding.hasCustomLayout {
-                        Button("Keep My Current Layout") { tour.advance() }
-                            .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(.blue)
+                if tour.askingPack, let preset = tour.picked {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(WelcomePacks.askMessageNow(preset) ?? "")
+                            .font(.caption).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Button(WelcomePacks.replaceTitle) { tour.confirmPack(.replace) }
+                                .accessibilityLabel("Replace everything with \(preset.title)")
+                            Button(WelcomePacks.keepTitle) { tour.confirmPack(.addMissing) }
+                                .keyboardShortcut(.defaultAction)
+                                .accessibilityLabel("Keep my pages and add the missing ones")
+                            Button("Cancel") { tour.askingPack = false }
+                                .keyboardShortcut(.cancelAction)
+                                .accessibilityLabel("Cancel, change nothing")
+                        }
+                        .controlSize(.small)
                     }
-                    Spacer()
-                    Button(tour.picked == .scratch ? "Start Empty" : "Use This Pack") { tour.applyPicked() }
-                        .buttonStyle(.borderedProminent).controlSize(.small)
-                        .disabled(tour.picked == nil || (tour.picked != .scratch && tour.pickedPages.isEmpty))
+                } else {
+                    HStack {
+                        if tour.isRerun || Onboarding.hasCustomLayout {
+                            Button("Keep My Current Layout") { tour.advance() }
+                                .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(.blue)
+                                .accessibilityLabel("Keep my current layout")
+                        }
+                        Spacer()
+                        Button(tour.picked == .scratch ? "Start Empty" : "Use This Pack") { tour.applyPicked() }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            .keyboardShortcut(.defaultAction)
+                            .accessibilityLabel(tour.picked == .scratch ? "Start with an empty island" : "Use the \(tour.picked?.title ?? "") pack")
+                            .disabled(tour.picked == nil || (tour.picked != .scratch && tour.pickedPages.isEmpty))
+                    }
                 }
                 Text("Change anything later with Edit Island in the menu bar icon.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))

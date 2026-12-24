@@ -6,6 +6,9 @@
 #   scripts/energy-check.sh --seconds 40    longer windows, steadier numbers
 #   scripts/energy-check.sh --limit 1.5     a different limit, in % of one core
 #   scripts/energy-check.sh --skip-build    reuse ./Perch-Energy.app
+#   scripts/energy-check.sh --packs [all|music,focus,...]
+#                                           only the starter packs: apply each, check it took,
+#                                           measure resting and every page (about 15 minutes)
 #
 # It measures an optimized build with a small probe (./build.sh --energy), never a Debug
 # build, whose numbers run high. While it runs, your Perch is quit; afterwards your settings
@@ -23,12 +26,21 @@ cd "$(dirname "$0")/.."
 SECONDS_PER_STATE=20
 LIMIT=1.0
 BUILD=1
+PACKS=""
+PACK_IDS="standard music builder focus minimal scratch"   # every Onboarding.Preset raw value; keep in step with allCases
 while [ $# -gt 0 ]; do
   case "$1" in
     --seconds) SECONDS_PER_STATE="$2"; shift ;;
     --limit) LIMIT="$2"; shift ;;
     --skip-build) BUILD="" ;;
-    -h|--help) sed -n 2,18p "$0"; exit 0 ;;
+    --packs)
+      if [ $# -gt 1 ] && [[ "$2" != --* ]]; then
+        PACKS="$2"; shift
+      else
+        PACKS="all"
+      fi
+      [ "$PACKS" = "all" ] && PACKS="${PACK_IDS// /,}" ;;
+    -h|--help) sed -n 2,21p "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
@@ -144,6 +156,7 @@ measure() {        # measure "label" [page index to keep open]
 
 echo "==> Measuring ${SECONDS_PER_STATE}s per state, limit ${LIMIT}%"
 
+if [ -z "$PACKS" ]; then
 post close
 measure "Resting, nothing happening"
 
@@ -243,6 +256,39 @@ for ((i = 0; i < ${PAGES:-0}; i++)); do
 done
 post close
 measure "Resting again"
+else
+  # Starter packs: separate from the widget states above. Each pack is applied as a new user
+  # has it (every feature switch on), then resting and every page are measured.
+  pack_title() {
+    case "$1" in
+      standard) echo Standard ;; music) echo Music ;; builder) echo Developer ;;
+      focus) echo Focus ;; minimal) echo Minimal ;; scratch) echo "Your Own" ;; *) echo "$1" ;;
+    esac
+  }
+  # Add-ons off, so the numbers don't depend on the user's own add-on settings.
+  post "addon:all:off"; sleep 1
+  IFS=',' read -r -a PACK_LIST <<<"$PACKS"
+  for id in "${PACK_LIST[@]}"; do
+    title="$(pack_title "$id")"
+    post "pack:$id"
+    post close
+    sleep 2
+    GOT="$(state pack)"
+    NPAGES="$(state pages)"
+    WANT="$(state packPages)"
+    if [ "$GOT" != "$id" ] || [ -z "$NPAGES" ] || [ "$NPAGES" != "$WANT" ]; then
+      not_measured "$title: resting" "pack didn't apply"
+      continue
+    fi
+    measure "$title: resting"
+    for ((i = 0; i < NPAGES; i++)); do
+      name="$(plutil -extract "pageNames.$i" raw -o - "$STATE_FILE" 2>/dev/null | sed -E 's/(tile|part)\(([A-Za-z]+\.)*([A-Za-z]+)\)/\3/g' | cut -c1-24)"
+      post "open:$i"
+      measure "$title: page $((i + 1)) ($name)" "$i"
+    done
+    post close
+  done
+fi
 
 # MARK: report
 

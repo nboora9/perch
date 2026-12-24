@@ -27,6 +27,8 @@ struct SettingsView: View {
     var onRestartKeyTap: () -> Void = {}
     var onPreview: () -> Void = {}
     var onEditIsland: () -> Void = {}
+    /// Whether a welcome pack can be undone; UserDefaults isn't observable, so this is refreshed on appear and after apply/undo.
+    @State private var canUndoPack = WelcomePacks.canUndo
     var onEditControls: () -> Void = {}
     var onEditHover: () -> Void = {}
     var onPreviewHover: () -> Void = {}
@@ -210,6 +212,7 @@ struct SettingsView: View {
         .frame(minWidth: 720, minHeight: 560)
         .onAppear {
             accessibilityGranted = MediaKeyTap.hasAccessibility
+            canUndoPack = WelcomePacks.canUndo
             // Reopen where people left off (Apple HIG); a missing permission takes priority.
             pane = initialPane ?? (accessibilityGranted ? Pane(rawValue: lastPane) ?? .general : .general)
             if !initialQuery.isEmpty { query = initialQuery }
@@ -219,6 +222,9 @@ struct SettingsView: View {
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             let now = MediaKeyTap.hasAccessibility
             if now != accessibilityGranted { accessibilityGranted = now }
+            // A pack applied elsewhere (the tour re-run) while Settings is open.
+            let undo = WelcomePacks.canUndo
+            if undo != canUndoPack { canUndoPack = undo }
         }
         .sheet(item: $editingWidget) { widget in
             CustomWidgetEditor(widget: widget) { saved in
@@ -677,18 +683,21 @@ struct SettingsView: View {
             .buttonStyle(.borderedProminent)
             .setting("Edit Island")
         }
-        if UserDefaults.standard.data(forKey: "designBeforeTour") != nil {
+        Section {
+            WelcomePackList(onEditIsland: onEditIsland, onApplied: { canUndoPack = WelcomePacks.canUndo })
+        } header: {
+            Text("Choose a Welcome Pack")
+        }
+        .setting("Choose a Welcome Pack")
+        if canUndoPack {
             Section {
-                Button("Put Back the Layout from Before the Tour") {
-                    if let data = UserDefaults.standard.data(forKey: "designBeforeTour"),
-                       let before = try? JSONDecoder().decode(IslandDesign.self, from: data) {
-                        prefs.design = before
-                        UserDefaults.standard.removeObject(forKey: "designBeforeTour")
-                    }
+                Button("Put Back the Layout from Before") {
+                    WelcomePacks.undo()
+                    canUndoPack = WelcomePacks.canUndo
                 }
-                .setting("Put Back the Layout from Before the Tour")
+                .setting("Put Back the Layout from Before")
             } footer: {
-                Footnote("Undoes the style picked in the welcome tour, with every page as you had it.")
+                Footnote("Undoes the last welcome pack, from the tour or here, with every page as you had it.")
             }
         }
         Section("Other layouts") {

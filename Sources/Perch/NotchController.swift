@@ -2346,6 +2346,8 @@ final class NotchController: NSObject {
     // open a page, close, feed an agent event, pick the agent wing, report the state. No clicks
     // or keystrokes. Compiled only with ENERGY_PROBE, which the normal builds never set.
     #if ENERGY_PROBE
+    private var probePack: String?
+
     private func installEnergyProbe() {
         UsageStore.ignoreUntil = .distantFuture   // the check isn't someone using Perch
         DistributedNotificationCenter.default().addObserver(
@@ -2369,6 +2371,12 @@ final class NotchController: NSObject {
             guard parts.count > 2 else { return }
             let which = parts[1] == "all" ? AddOn.offered : AddOn(rawValue: parts[1]).map { [$0] }?.filter(\.isOffered) ?? []
             which.forEach { prefs.setOn($0, parts[2] == "on") }
+        case "pack":
+            // pack:<id>: a new user's switches, then the pack replaces the island (no undo saved).
+            guard parts.count > 1, let preset = Onboarding.Preset(rawValue: parts[1]) else { return }
+            prefs.featuresOff = []
+            WelcomePacks.apply(preset, pages: preset.pages, mode: .replace, saveUndo: false)
+            probePack = preset.rawValue
         case "agent":
             // agent:<event>:<session>[:<Tool>|<what>]
             guard parts.count >= 3 else { return }
@@ -2396,6 +2404,8 @@ final class NotchController: NSObject {
                 "front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
                 "addons": AddOnCenter.shared.running.map(\.rawValue).sorted(),
                 "testonly": QuitOnLastWindow.onlyBundlePrefix ?? "",
+                "pack": probePack ?? "",
+                "packPages": Onboarding.Preset(rawValue: probePack ?? "").map { max(1, $0.pages.count) } ?? 0,
             ].merging(WidgetTestHooks.state()) { mine, _ in mine }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-energy")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
