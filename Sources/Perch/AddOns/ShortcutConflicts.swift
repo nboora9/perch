@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// The key combinations each add-on registers through `HotKeys`. Keep in step with the
 /// `register` calls in WindowSnap, FinderNewFile and WindowSwitcher (a test checks that
-/// every add-on with keys has entries; Finder cut uses an event tap, not a hot key).
+/// every add-on with keys has entries; the others use no hot key).
 extension AddOn {
     var hotKeyCombos: [HotKeys.Combo] {
         let ctrlOpt = HotKeys.control | HotKeys.option
@@ -16,7 +16,7 @@ extension AddOn {
         case .windowSwitcher:
             return [HotKeys.Combo(key: kVK_Tab, modifiers: HotKeys.option),
                     HotKeys.Combo(key: kVK_Tab, modifiers: HotKeys.option | HotKeys.shift)]
-        case .finderCut, .mouseScroll, .quitLastWindow:
+        case .mouseScroll, .quitLastWindow:
             return []
         }
     }

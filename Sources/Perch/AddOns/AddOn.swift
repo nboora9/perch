@@ -6,21 +6,11 @@ import SwiftUI
 /// the island, so each is an add-on: off until switched on (in the welcome tour or
 /// Settings › Add-ons), and when off it runs nothing at all.
 enum AddOn: String, CaseIterable, Identifiable {
-    case finderCut, mouseScroll, quitLastWindow, snapWindows, newFile, windowSwitcher
+    case mouseScroll, quitLastWindow, snapWindows, newFile, windowSwitcher
     var id: String { rawValue }
-
-    /// REQ-43: the one release switch. An add-on that isn't offered is hidden everywhere
-    /// (Settings, the welcome tour, search, help) and never started, whatever `addonsOn`
-    /// says; the saved value is left alone so it can return. Cut and paste files is held
-    /// back for this release (it still fails hands-on checks in Finder).
-    var isOffered: Bool { self != .finderCut }
-
-    /// The add-ons on offer, in order. Use this, not `allCases`, wherever add-ons are listed or started.
-    static var offered: [AddOn] { allCases.filter(\.isOffered) }
 
     var title: String {
         switch self {
-        case .finderCut: return "Cut and paste files"
         case .mouseScroll: return "Mouse wheel scrolls its own way"
         case .quitLastWindow: return "Quit when the last window closes"
         case .snapWindows: return "Snap windows with the keyboard"
@@ -32,7 +22,6 @@ enum AddOn: String, CaseIterable, Identifiable {
     /// What it does, in a line.
     var summary: String {
         switch self {
-        case .finderCut: return "In Finder, ⌘X then ⌘V moves files, as Ctrl+X and Ctrl+V do on Windows."
         case .mouseScroll: return "A mouse wheel scrolls the opposite way to the trackpad, so both feel right."
         case .quitLastWindow: return "Closing an app's last window quits it, like on Windows. Media players and Finder are left alone."
         case .snapWindows: return "⌃⌥← and ⌃⌥→ fill half the screen, ⌃⌥↑ and ⌃⌥↓ the top or bottom, ⌃⌥↩ all of it."
@@ -44,7 +33,6 @@ enum AddOn: String, CaseIterable, Identifiable {
     /// The keys it adds, shown beside its name.
     var keys: String? {
         switch self {
-        case .finderCut: return "⌘X  ⌘V"
         case .mouseScroll, .quitLastWindow: return nil
         case .snapWindows: return "⌃⌥ arrows"
         case .newFile: return "⌃⌥N"
@@ -54,7 +42,6 @@ enum AddOn: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .finderCut: return "scissors"
         case .mouseScroll: return "computermouse.fill"
         case .quitLastWindow: return "xmark.app.fill"
         case .snapWindows: return "rectangle.split.2x1.fill"
@@ -65,7 +52,6 @@ enum AddOn: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .finderCut: return PKTint.orange
         case .mouseScroll: return PKTint.teal
         case .quitLastWindow: return PKTint.red
         case .snapWindows: return PKTint.blue
@@ -91,7 +77,6 @@ extension Preferences {
 final class AddOnCenter: ObservableObject {
     static let shared = AddOnCenter()
 
-    let finderCut = FinderCut()
     let mouseScroll = MouseScroll()
     let quitLastWindow = QuitOnLastWindow()
     let snapWindows = WindowSnap()
@@ -114,7 +99,7 @@ final class AddOnCenter: ObservableObject {
     func start() {
         guard subscription == nil else { return }
         subscription = Preferences.shared.$addonsOn
-            .map { Set($0.compactMap(AddOn.init(rawValue:))) }
+            .map { Set($0.compactMap(AddOn.init(rawValue:))) }   // REQ-46: unknown saved ids are ignored
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] wanted in self?.apply(wanted) }
@@ -130,15 +115,13 @@ final class AddOnCenter: ObservableObject {
     var driver: ((AddOn, Bool) -> Void)?
     private var driven: Set<AddOn> = []
 
-    private func apply(_ saved: Set<AddOn>) {
-        let wanted = saved.filter(\.isOffered)   // REQ-43: a withheld add-on never starts
+    private func apply(_ wanted: Set<AddOn>) {
         let trusted = isTrusted()
         lastTrusted = trusted
-        for addOn in AddOn.offered {
+        for addOn in AddOn.allCases {
             let on = wanted.contains(addOn) && trusted
             if let driver { driver(addOn, on); if on { driven.insert(addOn) } else { driven.remove(addOn) }; continue }
             switch addOn {
-            case .finderCut: on ? finderCut.start() : finderCut.stop()
             case .mouseScroll: on ? mouseScroll.start() : mouseScroll.stop()
             case .quitLastWindow: on ? quitLastWindow.start() : quitLastWindow.stop()
             case .snapWindows: on ? snapWindows.start() : snapWindows.stop()
@@ -146,7 +129,7 @@ final class AddOnCenter: ObservableObject {
             case .windowSwitcher: on ? windowSwitcher.start() : windowSwitcher.stop()
             }
         }
-        let now = Set(AddOn.offered.filter(isRunning))
+        let now = Set(AddOn.allCases.filter(isRunning))
         if now != running { running = now }
         updateWatching(wanted: wanted, trusted: trusted)
     }
@@ -209,7 +192,6 @@ final class AddOnCenter: ObservableObject {
     func isRunning(_ addOn: AddOn) -> Bool {
         if driver != nil { return driven.contains(addOn) }
         switch addOn {
-        case .finderCut: return finderCut.isOn
         case .mouseScroll: return mouseScroll.isOn
         case .quitLastWindow: return quitLastWindow.isOn
         case .snapWindows: return snapWindows.isOn
@@ -221,13 +203,13 @@ final class AddOnCenter: ObservableObject {
 
 // MARK: shared pieces
 
-/// Posts a key press as if typed, marked so Perch's own taps let it through.
+/// Posts a key press as if typed.
 enum KeyPoster {
     static let marker: Int64 = 0x50455243   // "PERC"
 
     static func press(_ key: CGKeyCode, flags: CGEventFlags) {
         // The hardware's own state, not the session's: with the session's, macOS replaces the
-        // flags with the keys actually held, so a posted ⌘⌥V arrives as ⌘V.
+        // flags with the keys actually held.
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { continue }
@@ -236,8 +218,6 @@ enum KeyPoster {
             e.post(tap: .cghidEventTap)
         }
     }
-
-    static func isOurs(_ event: CGEvent) -> Bool { event.getIntegerValueField(.eventSourceUserData) == marker }
 }
 
 /// Watches which app is in front, for add-ons that only matter in one app (Finder).

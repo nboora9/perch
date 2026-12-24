@@ -282,6 +282,8 @@ final class Preferences: ObservableObject {
     /// Features allowed to open the notch by themselves to alert you.
     @Published var featuresImportant: [String] { didSet { d.set(featuresImportant, forKey: "featuresImportant") } }
     /// Add-ons switched on (Settings › Add-ons), by `AddOn` raw value. Empty: all off.
+    /// The saved add-on list; anything that is not an array of strings reads as empty.
+    static func readAddonsOn(_ d: UserDefaults) -> [String] { d.stringArray(forKey: "addonsOn") ?? [] }
     @Published var addonsOn: [String] { didSet { d.set(addonsOn, forKey: "addonsOn") } }
 
     // MARK: AI Agents
@@ -460,7 +462,7 @@ final class Preferences: ObservableObject {
         lingerTime = d.object(forKey: "lingerTime") == nil ? 2 : d.double(forKey: "lingerTime")
         lingerItems = d.stringArray(forKey: "lingerItems") ?? ["tile:shelf", "controls"]
         featuresOff = d.stringArray(forKey: "featuresOff") ?? []
-        addonsOn = d.stringArray(forKey: "addonsOn") ?? []
+        addonsOn = Self.readAddonsOn(d)
         featuresImportant = Self.importantFeatures(d)
         agentsApproveFromNotch = d.object(forKey: "agentsApproveFromNotch") == nil ? true : d.bool(forKey: "agentsApproveFromNotch")
         agentsShowDone = d.object(forKey: "agentsShowDone") == nil ? true : d.bool(forKey: "agentsShowDone")

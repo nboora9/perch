@@ -3,11 +3,10 @@ import AppKit
 import CoreAudio
 @testable import Perch
 
-@Suite("Add-ons")
+@Suite("Add-ons", .serialized)
 struct AddOnTests {
     @Test func everyAddOnExplainsItself() {
-        #expect(AddOn.allCases.count == 6)   // finderCut kept in code, deferred (REQ-43)
-        #expect(AddOn.offered.count == 5)
+        #expect(AddOn.allCases.count == 5)   // AC-43: cut and paste is gone
         for a in AddOn.allCases {
             #expect(!a.title.isEmpty && a.title.count <= 34, "\(a)")
             #expect(a.summary.count > 20 && a.summary.count < 110, "\(a)")
@@ -114,73 +113,138 @@ struct AddOnTests {
         #expect(Preferences.shared.addonsOn.isEmpty)
     }
 
-    // MARK: Cut and paste is off and hidden (REQ-43)
+    // MARK: Cut and paste is gone (REQ-45, REQ-46, REQ-44)
 
-    // AC-41: not in the list, the tour or search.
-    @Test func AC41_cutAndPasteIsNotListedTouredOrSearchable() {
-        #expect(!AddOn.finderCut.isOffered)
-        #expect(!AddOn.offered.contains(.finderCut))
-        #expect(Set(AddOn.offered) == [.mouseScroll, .quitLastWindow, .snapWindows, .newFile, .windowSwitcher])
-        for q in ["cut and paste", "cut paste", "move files", AddOn.finderCut.title] {
+    // AC-42: the Finder move tip is exactly this line, and search finds the Add-ons pane for it.
+    @Test func AC42_tipLineIsExactAndSearchable() {
+        #expect(AddOnsSettingsPane.moveTip == "In Finder, copy a file, then press ⌥⌘V to move it.")
+        for q in ["move file", "move files", "option command v", "finder move"] {
+            #expect(SettingsView.search(q).contains { $0.pane == .addons }, "\(q)")
+        }
+        #expect(SettingsView.searchIndex.contains { $0.pane == .addons && $0.anchor == "Move files in Finder" })
+    }
+
+    // AC-42: the tip is plain text outside any switch, drawn once, with no condition on
+    // Accessibility or on any add-on being on.
+    @Test func AC42_tipIsPlainTextShownOnce() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let src = try String(contentsOf: root.appendingPathComponent("Sources/Perch/Views/AddOnsSettings.swift"), encoding: .utf8)
+        #expect(src.components(separatedBy: "Self.moveTip").count == 2)
+        let tip = try #require(src.range(of: "Text(Self.moveTip)"))
+        let after = String(src[tip.upperBound...].prefix(260))
+        #expect(!after.contains("Toggle"))
+    }
+
+    // AC-43: five add-ons, none of them cut and paste, and search finds nothing for it.
+    @Test func AC43_fiveAddOnsNoCutAndPaste() {
+        #expect(AddOn.allCases.count == 5)
+        #expect(Set(AddOn.allCases) == [.mouseScroll, .quitLastWindow, .snapWindows, .newFile, .windowSwitcher])
+        #expect(!AddOn.allCases.map(\.title).contains("Cut and paste files"))
+        #expect(!AddOn.allCases.contains { $0.keys?.contains("⌘X") == true })
+        for q in ["cut and paste", "cut files", "⌘X", "scissors"] {
             #expect(!SettingsView.search(q).contains { $0.pane == .addons }, "\(q)")
         }
-        #expect(SettingsView.search("snap windows").contains { $0.pane == .addons })
+        #expect(!SettingsView.searchIndex.contains { $0.label.lowercased().contains("cut and paste") })
     }
 
-    // AC-41: saved as on, it never starts: no key tap, no front-app watch, nothing running.
-    @MainActor @Test func AC41_savedOnCutAndPasteCreatesNoTap() {
-        let center = AddOnCenter()
-        center.isTrusted = { true }
-        center.wantedProvider = { [.finderCut] }
-        center.refresh()
-        #expect(!center.finderCut.isOn)
-        #expect(!center.finderCut.tapWanted)
-        #expect(center.running.isEmpty)
-        #expect(!center.isListening && !center.isPolling)   // nothing wanted, nothing watched
-        #expect(!center.isRunning(.finderCut))
+    // AC-43: no source file watches ⌘X or ⌘V or knows the old add-on.
+    @Test func AC43_noCutAndPasteIdentifiersInSources() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = root.appendingPathComponent("Sources/Perch")
+        let files = try #require(FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil))
+        var checked = 0
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            checked += 1
+            for needle in ["finderCut", "FinderCut", "kVK_ANSI_X"] {
+                #expect(!text.contains(needle), "\(needle) in \(url.lastPathComponent)")
+            }
+        }
+        #expect(checked > 50)
     }
 
-    // AC-41: the saved value is not rewritten, and the other add-ons still start.
-    @MainActor @Test func AC41_savedValueKeptAndOthersStillStart() {
+    // AC-44: an old saved list holding the removed id: it never starts or counts, the rest start.
+    @MainActor @Test func AC44_oldSavedIdIsIgnoredOthersStart() {
         let prefs = Preferences.shared
         let before = prefs.addonsOn
         defer { prefs.addonsOn = before }
-        prefs.addonsOn = ["finderCut", "snapWindows"]
+        let olds: [[String]] = [["finderCut"], ["snapWindows", "finderCut", "newFile"]] + AddOn.allCases.map { ["finderCut", $0.rawValue] }
+        for old in olds {
+            prefs.addonsOn = old
+            let center = AddOnCenter()
+            var driven: [AddOn: Bool] = [:]
+            center.isTrusted = { true }
+            center.driver = { driven[$0] = $1 }
+            center.refresh()
+            let known = Set(old.compactMap(AddOn.init(rawValue:)))
+            #expect(center.running == known, "\(old)")
+            #expect(Set(driven.filter(\.value).keys) == known)
+            #expect(driven.count == 5)
+            #expect(prefs.addonsOn == old)   // no other saved state changed
+        }
+    }
+
+    // AC-44: without Accessibility, only the unknown id saved: nothing is wanted, no watcher.
+    @MainActor @Test func AC44_onlyOldIdWaitsForNothing() {
+        let prefs = Preferences.shared
+        let before = prefs.addonsOn
+        defer { prefs.addonsOn = before }
+        prefs.addonsOn = ["finderCut"]
+        let center = AddOnCenter()
+        center.isTrusted = { false }
+        center.refresh()
+        #expect(center.running.isEmpty && !center.isPolling && !center.isListening)
+        // Others saved with it do wait for Accessibility, as before.
+        prefs.addonsOn = ["finderCut", "newFile"]
+        center.refresh()
+        #expect(center.running.isEmpty && center.isPolling)
+        center.isTrusted = { true }
+        center.refresh()
+        #expect(!center.isPolling)
+    }
+
+    // AC-44: the live subscription path (start()) also drops the unknown id.
+    @MainActor @Test func AC44_startPathIgnoresOldId() async {
+        let prefs = Preferences.shared
+        let before = prefs.addonsOn
+        defer { prefs.addonsOn = before }
+        prefs.addonsOn = ["finderCut", "mouseScroll"]
         let center = AddOnCenter()
         var driven: [AddOn: Bool] = [:]
         center.isTrusted = { true }
         center.driver = { driven[$0] = $1 }
+        center.start()
+        for _ in 0..<100 where center.running != [.mouseScroll] { try? await Task.sleep(nanoseconds: 50_000_000) }
+        #expect(driven[.mouseScroll] == true)
+        #expect(center.running == [.mouseScroll])
+    }
+
+    // AC-44: empty and malformed stored values read as "all off" (the same read Preferences does).
+    @MainActor @Test func AC44_emptyAndMalformedSavedValues() {
+        let cases: [Any?] = [nil, [String](), "finderCut", 7, ["a": "b"], [1, 2], [Any]()]
+        for value in cases {
+            let name = "perch.test.malformed.\(UUID().uuidString)"
+            let d = UserDefaults(suiteName: name)!
+            defer { d.removePersistentDomain(forName: name) }
+            if let value { d.set(value, forKey: "addonsOn") }
+            let saved = Preferences.readAddonsOn(d)   // Preferences' own read
+            let center = AddOnCenter()
+            var driven: [AddOn: Bool] = [:]
+            center.isTrusted = { true }
+            center.driver = { driven[$0] = $1 }
+            center.wantedProvider = { Set(saved.compactMap(AddOn.init(rawValue:))) }
+            center.refresh()
+            #expect(center.running.isEmpty, "\(String(describing: value))")
+            #expect(driven.values.allSatisfy { !$0 })
+        }
+        // Junk entries inside a valid list are skipped, the real ones kept.
+        let junk = ["", "💥", "finderCut", "newFile", "NEWFILE"]
+        let center = AddOnCenter()
+        center.isTrusted = { true }
+        center.driver = { _, _ in }
+        center.wantedProvider = { Set(junk.compactMap(AddOn.init(rawValue:))) }
         center.refresh()
-        #expect(prefs.addonsOn == ["finderCut", "snapWindows"])
-        #expect(driven[.finderCut] == nil)          // never even asked to start or stop
-        #expect(driven[.snapWindows] == true)
-        #expect(center.running == [.snapWindows])
-    }
-
-    // MARK: Finder cut (deferred feature: REQ-11 / AC-8 return in a later release; the logic is kept and tested)
-
-    @Test func finderCutTurnsCommandXIntoACut() {
-        #expect(FinderCut.decide(key: 7, flags: .maskCommand, editingText: false, cutPending: false, clipboardUnchanged: true) == .cut)
-    }
-
-    @Test func finderPasteMovesOnlyAfterACut() {
-        #expect(FinderCut.decide(key: 9, flags: .maskCommand, editingText: false, cutPending: true, clipboardUnchanged: true) == .move)
-        #expect(FinderCut.decide(key: 9, flags: .maskCommand, editingText: false, cutPending: false, clipboardUnchanged: true) == .pass)
-        // Something else was copied since: an ordinary paste.
-        #expect(FinderCut.decide(key: 9, flags: .maskCommand, editingText: false, cutPending: true, clipboardUnchanged: false) == .pass)
-    }
-
-    @Test func renamingKeepsTextCutAndPaste() {
-        #expect(FinderCut.decide(key: 7, flags: .maskCommand, editingText: true, cutPending: false, clipboardUnchanged: true) == .pass)
-        #expect(FinderCut.decide(key: 9, flags: .maskCommand, editingText: true, cutPending: true, clipboardUnchanged: true) == .pass)
-    }
-
-    @Test func otherShortcutsPassThrough() {
-        #expect(FinderCut.decide(key: 7, flags: [.maskCommand, .maskShift], editingText: false, cutPending: false, clipboardUnchanged: true) == .pass)
-        #expect(FinderCut.decide(key: 9, flags: [.maskCommand, .maskAlternate], editingText: false, cutPending: true, clipboardUnchanged: true) == .pass)
-        #expect(FinderCut.decide(key: 8, flags: .maskCommand, editingText: false, cutPending: false, clipboardUnchanged: true) == .pass)
-        // Caps Lock doesn't stop it.
-        #expect(FinderCut.decide(key: 7, flags: [.maskCommand, .maskAlphaShift], editingText: false, cutPending: false, clipboardUnchanged: true) == .cut)
+        #expect(center.running == [.newFile])
     }
 
     // MARK: mouse scroll

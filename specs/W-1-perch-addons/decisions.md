@@ -21,3 +21,9 @@
 ## 2026-12-24 (user, in chat; spec revision 7)
 
 - Cut and paste (REQ-11, AC-8): DEFERRED to a later release. The user said: "yes commit add-ons first with cut and paste off" (earlier: "we will look into the cut and paste at the last"). It still fails hands-on checks. This release ships Add-ons with cut and paste off and hidden (new REQ-43, AC-41): not in the list, Settings, search, help or tour; never starts even if saved as on; the saved preference is left untouched so it can return later. REQ-11 and AC-8 keep their text for that release. Supersedes nothing else. Revision 7 needs the user's approval again.
+
+## 2026-12-24 (user, in chat; spec revision 8)
+
+- Question: Keep working on Cut and paste files? Answer: DROP it and remove its code (the keyboard watching, its stored setting, its test-channel commands and its tests). Reason: it is the riskiest add-on (a wrong move or double copy can lose or duplicate files; once made 2 copies in the user's test), and Finder already moves files (copy, then Option-Command-V "Move Item Here"). A one-line tip replaces it in Settings > Add-ons: "In Finder, copy a file, then press ⌥⌘V to move it." A stored setting from older builds must be ignored safely. Supersedes the revision 7 "deferred" decision. Revisit only if people ask (see specs/TODO.md).
+- Question: Keep working on Switch between windows? Answer: FREEZE it. No new work; stays as today, off until turned on. Known limits (not requirements): sometimes misses windows or apps.
+

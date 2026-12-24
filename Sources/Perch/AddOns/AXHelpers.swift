@@ -160,20 +160,4 @@ enum AX {
         }
         return count
     }
-
-    /// Whether the app is typing into a text field right now; nil = unknown.
-    static func isEditingText(pid: pid_t) -> Bool? {
-        switch element(app(pid), kAXFocusedUIElementAttribute) {
-        case .unknown: return nil
-        case .absent: return false
-        case .value(let focused):
-            switch read(focused, kAXRoleAttribute) {
-            case .unknown: return nil
-            case .absent: return false
-            case .value(let r):
-                let role = r as? String ?? ""
-                return role == kAXTextFieldRole || role == kAXTextAreaRole || role == "AXComboBox" || role == "AXSearchField"
-            }
-        }
-    }
 }

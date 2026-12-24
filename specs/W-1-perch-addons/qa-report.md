@@ -1,3 +1,39 @@
+# QA round: T-119, cut and paste removal and Finder move tip (spec rev 8)
+
+Date 2026-12-25. Tested: work copy scratchpad/w1/T-118 (main b3a464f plus T-118; diff against main covers 11 Sources files, 6 Tests files, CHANGELOG). Main repo not edited. Legend: PASS, FAIL, NOT RUN.
+
+| AC | REQs | Result | Evidence |
+|---|---|---|---|
+| 42 | 44 | PASS (live: Accessibility granted, some on); other states unit/read-only | Live debug copy: screenshot of Settings > Add-ons shows the line "In Finder, copy a file, then press ⌥⌘V to move it." once, below the cards, plain text, no switch. Live search "move file" lists Add-ons > "Move files in Finder". Unit AC42_tipLineIsExactAndSearchable, AC42_tipIsPlainTextShownOnce pass; source read: Text(Self.moveTip) sits in its own Section with no condition on trust or on any add-on. NOT RUN live: Accessibility not granted, all off. VoiceOver NOT RUN (plain Text, so it reads as is, by code reading only) |
+| 43 | 45,6,10 | PASS (live partial) | Grep of Sources, Tests, scripts, README, CHANGELOG: no finderCut/FinderCut/cut-and-paste in Sources or scripts; test channel has no command or state for it; AC43_* unit tests pass; settings-index.py run twice: SettingsIndex.swift byte-identical. MediaKeyTap.swift (Services/MediaKeyTap.swift, 109 lines) read in full: only NX_SYSDEFINED media keys (sound, brightness, mute, play, next, previous), nothing for ⌘X/⌘V. The other two key taps (IslandKeys: bare arrows, space, esc only, and EventTaps for scroll wheel) and all hot keys (⌃⌥ arrows/N, ⌥Tab, ⌥Esc) read: no X or V key code. Live, Finder front, all debug add-ons: `sample` of the debug app for 3 s shows 0 event-tap frames and no cut symbols; state file shows front com.apple.finder, running [snapWindows] only. Five cards live. NOT RUN: pressing ⌘X/⌘V in Finder (nothing was pressed; no tap exists in the sample). Tour's Add-ons step not driven (unit welcomeTourOffersAddOnsLast passes) |
+| 44 | 46 | PASS | Live: saved addonsOn [finderCut, snapWindows], debug copy launched with Accessibility on: no crash (no new crash report), five cards, snap switch on, state `on` shows both saved ids, `running` [snapWindows], saved list unchanged afterwards. Unit AC44_* (4 tests) pass. Weak spot: the malformed-value test re-uses Preferences' read expression on a fresh domain instead of reading through Preferences itself. NOT RUN live: without Accessibility; with each of the other add-ons |
+| 45 | 47 | PASS | CHANGELOG.md Unreleased has "Settings › Add-ons shows a tip for moving files in Finder: copy a file, then press ⌥⌘V."; case-insensitive grep for "cut and paste" in Unreleased: no matches |
+| 1-4, 6 (regression, five add-ons) | 1-6,9 | PASS (unit), live partial | 474 tests pass x3. Live: five cards, switch reflects saved on state, only snapWindows running with snapKeys 5 and trusted true |
+| 10-14, 20, 21, 23, 24 (other add-ons) | 12-16,23,24,26,27 | PASS (unit and build only) | Covered by the green suite and the release build (assertions in AddOnTests, FinderNewFileTests, WindowSwitcher tests, AccessibilityTimeoutTests). Not re-run live this round: scroll, newfile, switcher, OCR (last live run is the 2026-12-24 report below) |
+| 5, 22 | 7,8,25 | NOT RUN | Accessibility revoke and energy check not repeated |
+
+## Failures
+None for AC-42 to AC-45.
+
+## Findings, not failures
+1. Spec conflict: AC-43 says no "test use" of finderCut remains, but AC-44 requires tests that save the old id. The tests do use the string "finderCut" (AddOnTests.swift, in the AC-44 tests and the AC-43 source-scan test as a needle). Sources are clean. The reviewer should decide that this is intended.
+2. FinderNewFileTests.returnPostedWhenFinderStillFront flakes on plain main (b3a464f, built from `git archive` in scratchpad/qa119-main): 6 serial runs of the full suite and 6 of the filtered suite passed; under load (14 busy loops) 1 of 10 full runs failed at FinderNewFileTests.swift:97 `posted == 1` (a fixed 0.3 s sleep after a 0.05 s delay). Reported, not fixed; the W-8 trial fix (poll up to 5 s) is the right shape. It did not fail in the 3 unloaded T-118 runs.
+3. `.serialized` on the "Add-ons" suite (only change to the suite line): reasonable. Its tests write `Preferences.shared.addonsOn`; a grep of Tests shows no other suite reads or writes `addonsOn`, so serialising only this suite is enough and costs nothing (suite runs in well under a second). Does not hide the flake above (different suite). Note the AC42_tipIsPlainTextShownOnce test matches an exact comment string in the source, which breaks on any wording edit to that comment.
+4. Cosmetic: AddOn.swift has a mis-indented `case .mouseScroll:` line after the edit.
+5. The debug copy's Settings search showed an old "Perch quit unexpectedly" banner; it is from the existing 2026-12-24 09:39 crash report, no new report was written.
+
+## Test run summary
+- `swift test` in T-118, 3 runs: each "Test run with 474 tests in 69 suites passed" (and 25 XCTests, 0 failures), exit 0.
+- `swift build -c release`: Build complete (incremental, 1.4 s).
+- scripts/check-ax-timeouts.sh: ok, all Accessibility calls go through AXHelpers.swift.
+- scripts/settings-index.py: 212 entries, output identical to the committed SettingsIndex.swift.
+- Live: DEBUG build of T-118 at scratchpad/handson/app/Perch.app. Prefs backed up to scratchpad/handson/prefs-backup15.plist before; debug copy quit, backup imported (addonsOn is [snapWindows] again), /Applications/Perch.app reopened. No media touched, no key pressed.
+- No tests added: every AC has a test already.
+
+Verdict: AC-42 to AC-45 pass; task goes to review.
+
+---
+
 # QA report, W-1 Perch add-ons (T-19 live checks, T-42 energy speed-ups)
 
 Date 2026-12-24, spec revision 4. Live checks ran in the idle window the user gave (HIDIdleTime 70 to 185 s before each live part, no "Playing audio" assertion). Debug build ran from the repo folder only (./Perch.app, now deleted); /Applications/Perch.app was never replaced. Prefs backed up first and restored: `defaults export` before and after are identical. Test-channel pokes can reset idle for a moment (the script itself and short blips at about 01:48 and 01:51 are the only times idle dropped under 8 s; one blip was flagged "Mac in use" by the energy script).

@@ -2457,7 +2457,7 @@ final class NotchController: NSObject {
         case "addon":
             // addon:<id>:on|off, or addon:all:on|off
             guard parts.count > 2 else { return }
-            let which = parts[1] == "all" ? AddOn.offered : AddOn(rawValue: parts[1]).map { [$0] }?.filter(\.isOffered) ?? []
+            let which = parts[1] == "all" ? AddOn.allCases : AddOn(rawValue: parts[1]).map { [$0] } ?? []
             which.forEach { prefs.setOn($0, parts[2] == "on") }
         case "pack":
             // pack:<id>: a new user's switches, then the pack replaces the island (no undo saved).

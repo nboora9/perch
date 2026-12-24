@@ -439,7 +439,7 @@ struct OnboardingCard: View {
                     }
                 }
                 VStack(spacing: 2) {
-                    ForEach(AddOn.offered) { addOn in
+                    ForEach(AddOn.allCases) { addOn in
                         HStack(spacing: 8) {
                             Image(systemName: addOn.symbol).font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.white).frame(width: 22, height: 22)

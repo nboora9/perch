@@ -1,5 +1,56 @@
 # W-1 review (T-20): Add-ons, Copy Text in Image, energy speed-ups
 
+## Review T-120: cut and paste removal and Finder move tip (spec rev 8, 2026-12-25)
+
+Reviewer, T-120. Spec revision 8 (approved 34e260d3a647be65, read from the main repo). Reviewed: work copy scratchpad/w1/T-118 against main b3a464f (`diff -ru`, excluding .build, Perch.app, .git and untracked non-W-1 files). QA round T-119 read.
+
+**Verdict: no blockers, 2 should-fix (tests only), 4 nits.** Every source change traces to REQ-44 to REQ-47 or to removing retired REQ-11/REQ-43 code. The board refused `team move T-120 doing` ("QA must pass first", T-119 still in review) but then accepted `team move T-120 done` (todo -> done); the QA gate applies only to `doing`.
+
+Checks run (in the work copy):
+- `swift build`: Build complete. Full `swift test` twice: 474 tests in 69 suites passed both times, plus 25 XCTests, 0 failures.
+- `python3 scripts/settings-index.py`: 212 entries; SettingsIndex.swift content identical to the T-118 copy (only diff from main is the new "Move files in Finder" row). Note: this run rewrote the file in place (same bytes, new mtime).
+- Grep of Sources and scripts for `finderCut`, `FinderCut`, `isOffered`, `.offered`, `kVK_ANSI_X`, `kVK_ANSI_V`, `isEditingText`, "cut and paste": none. The three remaining `CGEvent.tapCreate` calls (EventTaps: scroll wheel; IslandKeys; MediaKeyTap) do not handle X or V. No hot key for ⌘X/⌘V.
+- The other five add-ons: their files (MouseScroll, QuitOnLastWindow, WindowSnap, FinderNewFile, WindowSwitcher, EventTaps) are unchanged. AddOn.swift changes only remove the `finderCut` case from each switch and the `isOffered`/`offered` filter.
+
+### Traceability (REQ -> files)
+
+| REQ | Files |
+|---|---|
+| REQ-44 tip | Views/AddOnsSettings.swift (`moveTip`, its own Section, no condition), Views/SettingsHelp.swift ("Move files in Finder" help), Views/SettingsKeywords.swift (move/option/command/v/copy/paste), Views/SettingsIndex.swift (regenerated row); tests AC42_* |
+| REQ-45 code gone | deleted AddOns/FinderCut.swift, Tests FinderCutTests.swift, CutAndPasteHiddenTests.swift; AddOn.swift (case, `isOffered`, `offered`, `KeyPoster.isOurs`), AXHelpers.swift (`isEditingText`), AddOnDiagnostics.swift (finderCut* state fields), ShortcutConflicts.swift, NotchController.swift (test channel `addon:`), Onboarding.swift (tour list), AccessibilityTimeoutTests.swift, ShortcutConflictTests.swift; tests AC43_* |
+| REQ-46 old id ignored | AddOn.swift (`compactMap(AddOn.init(rawValue:))` in start() and wantedProvider), AddOnsSettings.swift (warning counts only known ids); tests AC44_* |
+| REQ-47 CHANGELOG | CHANGELOG.md (Unreleased tip line; Add-ons entry lists the five; no "cut and paste" in Unreleased) |
+| Retired REQ-11/43 | removal of their code and tests (above) |
+
+No change lacks a REQ. `.serialized` on the "Add-ons" suite is test hygiene for the REQ-46 tests that write `Preferences.shared.addonsOn`; accepted.
+
+Checked against the brief: no ⌘X/⌘V handling remains; the other five add-ons are untouched; an old saved `finderCut` is dropped by `AddOn(rawValue:)` -> nil, never started, listed or counted, and stays in the saved list until the person changes a switch (REQ-46 allows either); the tip text matches REQ-44 exactly ("In Finder, copy a file, then press ⌥⌘V to move it."); SettingsIndex is in step; CHANGELOG is correct.
+
+### Decisions on QA's findings
+
+1. **"finderCut" in tests vs AC-43: intended, not a finding.** AC-43 is about no use of the feature (the enum case, type, tap, state field or a test of its behaviour). AC-44 explicitly requires unit tests with saved values that contain the cut and paste identifier, and that identifier is the literal string `"finderCut"`; there is no other way to test it. Its use as a needle in the AC43 source-scan test is how the scan works. No test exercises cut and paste behaviour. Keep as is.
+2. **AC-44 malformed-value test re-implements Preferences' read: should-fix S2 (test strength), not a blocker.** See S2.
+3. **Mis-indent in AddOn.swift: nit N1.**
+4. **Brittle AC42 test that matches a source comment: nit N2.**
+
+### Findings
+
+**S1 (should-fix). Tests/PerchTests/AddOnTests.swift:208-220, `AC44_startPathIgnoresOldId`: fixed 0.3 s sleep.** It waits for `start()`'s `.receive(on: DispatchQueue.main)` sink with `Task.sleep(300 ms)`, then asserts. Failure: under load the main queue drains late and `driven[.mouseScroll]` is still nil, a false failure of the same shape QA saw in FinderNewFileTests (0.3 s fixed sleep, 1 in 10 under load). Fix: poll until `center.running == [.mouseScroll]` or 5 s pass, then assert.
+
+**S2 (should-fix). Tests/PerchTests/AddOnTests.swift:223-249, `AC44_emptyAndMalformedSavedValues`.** It copies Preferences' read (`d.stringArray(forKey: "addonsOn") ?? []`, Preferences.swift:463) into the test and injects the result through `wantedProvider`, so it checks Foundation and the test's own copy, not Perch's read. If Preferences' read changed (for example to `d.array(forKey:) as! [String]`), a malformed value would crash at launch and this test would still pass. Also AC-44 asks for the old id "together with each of the other five"; the tests cover snapWindows, newFile and mouseScroll only. Product risk today is low (the real read is that one safe Foundation call). Fix: move the read into `static func readAddonsOn(_ d: UserDefaults) -> [String]` on Preferences, use it at Preferences.swift:463 and in the test; and loop `["finderCut", a.rawValue]` over `AddOn.allCases` in AC44_oldSavedIdIsIgnoredOthersStart. Small; fold into the next touch of these tests.
+
+**N1 (nit). Sources/Perch/AddOns/AddOn.swift:126:** `case .mouseScroll:` is indented four spaces more than its siblings. Cosmetic; no behaviour. Fix the indent.
+
+**N2 (nit). Tests/PerchTests/AddOnTests.swift:131-141, `AC42_tipIsPlainTextShownOnce`:** asserts the line before `Text(Self.moveTip)` is the exact comment "// REQ-44: plain text, always shown, ...". It proves the comment, not the behaviour, and breaks on any rewording or reindent. The exact-text and search checks (AC42_tipLineIsExactAndSearchable) already cover AC-42's unit part. Fix: drop the comment match; if a structural check is wanted, assert no `if`/`Toggle` between the nearest `Section {` and `Text(Self.moveTip)`.
+
+**N3 (nit). Sources/Perch/AddOns/AddOn.swift:116** `let wanted = saved` is now a needless alias, and the KeyPoster comments (lines 206-214) still say "marked so Perch's own taps let it through" and mention "a posted ⌘⌥V", though nothing reads the marker since `isOurs` was removed. Harmless; tidy when next in the file.
+
+**N4 (nit). AddOnTests.swift:225:** `[String]()` and `[String]() as Any` are the same case twice.
+
+Board note: "Review T-120: no blockers. Should-fix S1 (fixed 0.3 s sleep in AC44_startPathIgnoresOldId), S2 (AC-44 malformed test copies Preferences' read; old id not paired with all five). Nits: AddOn.swift:126 indent, AC42 comment-matching test, stale KeyPoster comment, duplicate test case. QA finding 1 ('finderCut' in tests) is intended under AC-44. Build OK, 474 tests pass x2, SettingsIndex in step."
+
+---
+
 ## Pre-commit review after revision 7 / T-105 (2026-12-24, evening)
 
 Reviewer, T-20. Spec revision 7 (approved 7d82ababc5200550). Working tree on main, HEAD 8a15afe, everything uncommitted. Read-only git only; Perch was not launched; energy-check.sh not run.

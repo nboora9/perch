@@ -222,25 +222,6 @@ struct AccessibilityTimeoutTests {
         }
     }
 
-    // AC-27, AC-10
-    @Test func unknownEditingStatePassesKeysThrough() {
-        withFake { fake in
-            fake.stuck = [90001]
-            let editing = AX.isEditingText(pid: 90001)
-            #expect(editing == nil)
-            let d = FinderCut.decide(key: 7, flags: .maskCommand, editingText: editing ?? true,
-                                     cutPending: false, clipboardUnchanged: true)
-            #expect(d == .pass)
-
-            fake.stuck = []
-            fake.answers[90001] = [kAXFocusedUIElementAttribute: (.noValue, nil)]
-            #expect(AX.isEditingText(pid: 90001) == false)
-            fake.answers[90001] = [kAXFocusedUIElementAttribute: (.success, el(90002))]
-            fake.answers[90002] = [kAXRoleAttribute: (.success, kAXTextFieldRole as NSString)]
-            #expect(AX.isEditingText(pid: 90001) == true)
-        }
-    }
-
     // AC-27
     @Test func noAddOnCallsAccessibilityDirectly() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

@@ -45,6 +45,7 @@ Notable changes to Perch. Versions follow [Semantic Versioning](https://semver.o
 - **Shortcut in use:** a shortcut another app already holds is reported in Settings instead of
   failing silently.
 - Settings search finds the add-ons.
+- Settings › Add-ons shows a tip for moving files in Finder: copy a file, then press ⌥⌘V.
 
 ### Changed (24 December)
 - Lighter on energy: the Vitals page reads the system process list at most every 15 s instead of

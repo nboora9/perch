@@ -20,7 +20,7 @@ struct ShortcutConflictTests {
         // Switched off: no longer running, so no warning.
         #expect(ShortcutConflicts.conflicts(failed: keys.failed, running: [], finderInFront: false).isEmpty)
         // Other add-ons are not blamed.
-        #expect(ShortcutConflicts.conflicts(failed: keys.failed, running: [.windowSwitcher, .finderCut], finderInFront: true).isEmpty)
+        #expect(ShortcutConflicts.conflicts(failed: keys.failed, running: [.windowSwitcher], finderInFront: true).isEmpty)
     }
 
     @Test func successClearsAFailure() {
@@ -44,10 +44,9 @@ struct ShortcutConflictTests {
 
     // AC-30
     @Test func everyShortcutAddOnHasCombos() {
-        for a in AddOn.allCases where a.keys != nil && a != .finderCut {
+        for a in AddOn.allCases where a.keys != nil {
             #expect(!a.hotKeyCombos.isEmpty, "\(a)")
         }
-        #expect(AddOn.finderCut.hotKeyCombos.isEmpty)
         #expect(AddOn.snapWindows.hotKeyCombos.count == 5)
         #expect(AddOn.windowSwitcher.hotKeyCombos.count == 2)
     }

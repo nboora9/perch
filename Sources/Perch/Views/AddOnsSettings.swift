@@ -17,8 +17,11 @@ struct AddOnsSettingsPane: View {
     @State private var finderFront = ShortcutConflicts.finderIsInFront
     @State private var trusted = AXIsProcessTrusted()
 
+    /// REQ-44: the tip for moving files in Finder.
+    static let moveTip = "In Finder, copy a file, then press ⌥⌘V to move it."
+
     var body: some View {
-        if !trusted && prefs.addonsOn.contains { AddOn(rawValue: $0)?.isOffered == true } {
+        if !trusted && prefs.addonsOn.contains(where: { AddOn(rawValue: $0) != nil }) {
             Section {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
@@ -31,7 +34,7 @@ struct AddOnsSettingsPane: View {
         Section {
             let conflicts = ShortcutConflicts.conflicts(failed: hotKeys.failed, running: center.running,
                                                         finderInFront: finderFront)
-            ForEach(AddOn.offered) {
+            ForEach(AddOn.allCases) {
                 AddOnCard(addOn: $0, running: center.running.contains($0), conflict: conflicts.contains($0))
             }
                 .setting("Add-ons")
@@ -39,6 +42,14 @@ struct AddOnsSettingsPane: View {
             Text("Add-ons")
         } footer: {
             Footnote("All are off to begin with, and an add-on that's off does nothing at all. They use the Accessibility permission \(Brand.name) already has; New text file also asks once to control Finder.")
+        }
+        Section {
+            // REQ-44: plain text, always shown, read by VoiceOver as it stands; not a switch.
+            Text(Self.moveTip)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .setting("Move files in Finder")
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
             finderFront = ShortcutConflicts.finderIsInFront

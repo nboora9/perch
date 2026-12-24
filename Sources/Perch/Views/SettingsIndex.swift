@@ -32,6 +32,7 @@ extension SettingsView {
         (.features, "Day timeline", "Today tool"),
         (.addons, "Allow in Accessibility Settings", "Add-ons"),
         (.addons, "Add-ons", "Add-ons"),
+        (.addons, "Move files in Finder", "Move files in Finder"),
         (.appearance, "Material", "Tint strength"),
         (.appearance, "Skin", "Tint strength"),
         (.appearance, "Tint strength", "Tint strength"),
