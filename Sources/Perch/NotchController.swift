@@ -71,6 +71,12 @@ final class NotchController: NSObject {
         observeLockedCapabilities()
         observeUpdates()
         quietWatch.onChange = { [weak self] in self?.applyQuiet() }
+        quietWatch.onTick = { [weak self] in
+            guard let self else { return }
+            // Catches a missed unlock signal (at most a few seconds late), whatever the sharing setting.
+            if ClickThrough.needsLockReconcile(isScreenLocked: self.isScreenLocked,
+                                               lockShown: self.islands.contains { $0.lock?.isShown == true }) { self.reconcileLock() }
+        }
         quietWatch.start()
         ClipboardStore.shared.start()
         startAgents()
@@ -124,7 +130,7 @@ final class NotchController: NSObject {
 
         weak var island: Island?
         let root = NotchRootView(
-            onSizeChange: { size in island?.updateHitRegion(size: size) },
+            onSizeChange: { [weak self] size in island?.updateHitRegion(size: size); self?.updateClickThrough() },
             onOpenSettings: { [weak self] in self?.showSettings() },
             onGesture: { [weak self] gesture in self?.gesture(gesture, on: island) }
         )
@@ -151,10 +157,12 @@ final class NotchController: NSObject {
         state.pointerInside = { [weak made, weak self] in
             guard let made else { return false }
             let p = made.window.convertPoint(fromScreen: NSEvent.mouseLocation)
-            if made.host.interactiveFrame.contains(p) { return true }
+            let peek = made.state.mode == .peek
             // A Glance opened from near the island stays while the pointer is still near it.
-            guard let self, made.state.mode == .peek, made.nearOpened else { return false }
-            return made.nearZone(self.prefs.hoverReach.margin).contains(p)
+            let near = peek && made.nearOpened && self.map { made.nearZone($0.prefs.hoverReach.margin).contains(p) } == true
+            return ClickThrough.pointerCountsInside(p, interactive: made.host.interactiveFrame, inNearZone: near,
+                                                    windowSize: made.window.frame.size, notch: made.state.notchSize,
+                                                    hoverOpenedGlance: peek && made.hoverOpened, span: made.hoverSpan)
         }
         state.screenWidth = screen.frame.width
         made.updateHitRegion(size: state.size(prefs: prefs, live: liveContext, isDropTarget: false))
@@ -165,7 +173,8 @@ final class NotchController: NSObject {
                     .environmentObject(calendar).environmentObject(power).environmentObject(activities)
                     .environmentObject(bus).environmentObject(controls))
             }
-            if state.screenLocked || isScreenLocked { made.lock?.show(prefs.showOnLockScreen) }
+            made.lock?.onRegionChange = { [weak self] in self?.updateClickThrough() }
+            if state.screenLocked || isScreenLocked, SessionLock.isLocked() { made.lock?.show(prefs.showOnLockScreen) }
         }
         return made
     }
@@ -395,6 +404,7 @@ final class NotchController: NSObject {
 
     private func rebuildForScreenChange() {
         buildIslands()
+        reconcileLock()
     }
 
     // MARK: services
@@ -837,6 +847,24 @@ final class NotchController: NSObject {
 
     /// Between macOS's lock and unlock signals.
     private var isScreenLocked = false
+    /// What CGSession said at the last signal; click-through reads this, never CGSession per mouse move.
+    private var sessionLocked = false
+
+    /// Checks the real lock state. If the Mac is not locked, no lock-screen copy may stay up
+    /// (it would take every click in the top 420 pt); then re-runs click-through.
+    private func reconcileLock() {
+        let locked = SessionLock.isLocked()
+        isScreenLocked = locked
+        sessionLocked = locked
+        if !locked {
+            for island in islands where island.state.screenLocked || island.lock?.isShown == true {
+                island.state.screenLocked = false
+                island.state.moment = nil
+                island.lock?.show(false)
+            }
+        }
+        updateClickThrough()
+    }
 
     private func observeSystem() {
         NotificationCenter.default.addObserver(
@@ -849,12 +877,16 @@ final class NotchController: NSObject {
         distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.isScreenLocked = true
+            self.sessionLocked = true
             self.islands.forEach { $0.state.screenLocked = true; $0.lock?.show(self.prefs.showOnLockScreen) }
+            self.updateClickThrough()
         }
         distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.isScreenLocked = false
+            self.sessionLocked = false
             self.islands.forEach { $0.state.screenLocked = false; $0.state.moment = nil; $0.lock?.show(false) }
+            self.updateClickThrough()
             // Wait for the lock screen to clear, then play the Unlock moment.
             if self.prefs.idlePresence {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.playMoment(.unlock) }
@@ -867,6 +899,12 @@ final class NotchController: NSObject {
             guard let self else { return }
             self.media.start()
             self.power.update(from: self.powerService.read())
+            self.reconcileLock()
+        }
+        for name in [NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.reconcileLock()
+            }
         }
     }
 
@@ -1107,7 +1145,17 @@ final class NotchController: NSObject {
         if prefs.hapticFeedback, kind != .hover {
             NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
         }
+        let wasCollapsed = (island ?? activeIsland)?.state.mode == .collapsed
+        let spanBefore = (island ?? activeIsland).map { $0.host.interactiveFrame.minX...$0.host.interactiveFrame.maxX }
         perform(action, on: island ?? activeIsland, source: kind.rawValue)
+        if let i = island ?? activeIsland {
+            if ClickThrough.glanceOpenedByHover(isHover: kind == .hover, wasCollapsed: wasCollapsed, nowPeek: i.state.mode == .peek) {
+                i.hoverOpened = true
+                i.hoverSpan = spanBefore
+            } else if wasCollapsed || i.state.mode != .peek {
+                i.clearHoverOpen()
+            }
+        }
         // Teach the Controls gesture once, the first time the island is explored.
         if kind == .hover, !prefs.controlsTipShown, prefs.action(for: .swipeDownRight) == .showControls,
            let state = (island ?? activeIsland)?.state {
@@ -1394,6 +1442,11 @@ final class NotchController: NSObject {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp, handler: { [weak self] _ in
             self?.fileDragEnded()
         }) { dragMonitors.append(m) }
+        // A drop whose mouse-up lands on Perch's own window never reaches the global monitor.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp, handler: { [weak self] event in
+            self?.fileDragEnded()
+            return event
+        }) { dragMonitors.append(m) }
     }
 
     private func fileDragMoved() {
@@ -1462,15 +1515,29 @@ final class NotchController: NSObject {
             let local = island.window.convertPoint(fromScreen: screenPoint)
             let inside = !hidden && island.host.interactiveFrame.contains(local)
             trackNearHover(island, at: local, inside: inside)
-            if island.window.ignoresMouseEvents == inside {
-                island.window.ignoresMouseEvents = !inside
+            let ignore = ClickThrough.shouldIgnore(local, clickThroughInput(island, mouse: screenPoint))
+            if island.window.ignoresMouseEvents != ignore { island.window.ignoresMouseEvents = ignore }
+            // The lock-screen copy is decided by the same rule: only a really locked Mac lets it take clicks.
+            if let lock = island.lock {
+                let lockIgnore = ClickThrough.shouldIgnore(local, clickThroughInput(island, lock: true))
+                if lock.window.ignoresMouseEvents != lockIgnore { lock.window.ignoresMouseEvents = lockIgnore }
             }
         }
     }
 
+    private func clickThroughInput(_ island: Island, lock: Bool = false, mouse: CGPoint? = nil) -> ClickThrough.Input {
+        if lock {
+            return ClickThrough.Input(kind: .lock, hit: island.lock?.host.interactiveFrame ?? .zero,
+                                      lockShown: island.lock?.isShown == true, reallyLocked: sessionLocked)
+        }
+        return ClickThrough.Input(kind: .island, hit: island.host.interactiveFrame, steppedAside: island.state.steppedAside,
+                                  dragCatch: fileDragActive && island.state.fileDragNear,
+                                  pointerNearIsland: mouse.map { isNear($0, island) } ?? true)
+    }
+
     /// Hover reach (Settings › Hover): resting the pointer near the bare island, not just on
-    /// it, opens the Glance after the usual rest. The window doesn't take the mouse there, so the
-    /// menu bar beside the notch keeps every click.
+    /// it, opens the Glance after the usual rest. Inside the menu-bar strip only the notch itself
+    /// counts (ClickThrough.hoverZone), so the menu bar beside the notch is never covered.
     #if DEBUG
     /// Test channel "bare:1": treat a wide island as bare, to check the hover area without
     /// pausing whatever is playing.
@@ -1488,6 +1555,7 @@ final class NotchController: NSObject {
         if Self.testTreatsIslandAsBare { isBare = true }
         #endif
         if state.mode == .collapsed { island.nearOpened = false }
+        if state.mode != .peek { island.clearHoverOpen() }
         let margin = isBare || island.nearOpened ? prefs.hoverReach.margin : 0
         let inZone = margin > 0 && prefs.expandOnHover && !state.steppedAside && !state.editing
             && island.nearZone(margin).contains(point)
@@ -1512,6 +1580,14 @@ final class NotchController: NSObject {
                 state.scheduleCollapse(after: prefs.hoverGrace, prefs: prefs)
             }
         }
+        // In the menu-bar strip a hover-opened Glance stays open only over the notch itself. The
+        // collapse fires after the grace (pointerInside and the view's onHover agree it isn't inside).
+        let leaving = island.hoverOpened && state.mode == .peek
+            && !ClickThrough.stripKeepsGlance(point, windowSize: island.window.frame.size, notch: state.notchSize, span: island.hoverSpan)
+        if leaving, !island.stripArmed {
+            island.stripArmed = true
+            state.scheduleCollapse(after: prefs.hoverGrace, prefs: prefs)
+        } else if !leaving { island.stripArmed = false }
     }
 
     // MARK: settings
@@ -2050,6 +2126,12 @@ final class NotchController: NSObject {
         } else if command == "lockpreview:1" || command == "lockpreview:0" {
             // Shows the lock-screen island without locking, to check what it draws.
             islands.forEach { $0.lock?.show(command == "lockpreview:1") }
+            updateClickThrough()
+        } else if command == "fakewake" {
+            // What a wake or session-active signal does: re-check the real lock state.
+            reconcileLock()
+        } else if command == "clickprobe" {
+            runClickProbe()
         } else if command == "lockexpand" {
             islands.forEach { $0.lock?.model.expanded.toggle() }
         } else if command == "shelftab:clips" || command == "shelftab:files" {
@@ -2297,6 +2379,68 @@ final class NotchController: NSObject {
         }
     }
 
+    private var clickProbeResults: [[String: Any]] = []
+
+    /// "clickprobe": for each island state the channel can set (collapsed, peek, open, a file drag
+    /// near, an alert, the lock-screen copy shown), runs click-through at points in the menu-bar
+    /// strip and beside the island, and records for the main and lock windows whether they would
+    /// ignore the click. Results land under "clickprobe" in state.json. Pass: every point outside
+    /// the island's hit region reports ignore=true for both windows (the lock one only when
+    /// macOS isn't really locked).
+    private func runClickProbe() {
+        guard let island = islands.first(where: { $0.state.hasPhysicalNotch }) ?? islands.first else { return }
+        clickProbeResults = []
+        let f = island.screen.frame
+        let midX = f.midX
+        // Screen offsets from the notch centre, as (dx, distance below the top): menu items either
+        // side of the notch (the 1470 pt layout's 560, 600, 900, 1200), the traffic lights, and the notch.
+        let points: [(String, CGFloat, CGFloat)] = [("menu-left-1", -175, 12), ("menu-left-2", -135, 12), ("menu-right-1", 165, 12),
+                                                    ("menu-right-2", 465, 12), ("traffic-lights", -665, 45), ("notch", 0, 12)]
+        let states = ["collapsed", "peek", "open", "dragnear", "alert", "lockpreview"]
+        func settle() {
+            island.state.mode = .collapsed
+            island.state.fileDragNear = false
+            fileDragActive = false
+            islands.forEach { $0.lock?.show(false) }
+            updateClickThrough(at: NSPoint(x: midX, y: f.minY + 100))
+        }
+        func step(_ i: Int) {
+            guard i < states.count else {
+                settle()
+                writeDiagnostics()
+                return
+            }
+            let name = states[i]
+            settle()
+            switch name {
+            case "peek": withAnimation(.island) { island.state.mode = .peek }
+            case "open": withAnimation(.island) { island.state.mode = .expanded }
+            case "dragnear": fileDragActive = true; withAnimation(.island) { island.state.fileDragNear = true }
+            case "alert":
+                island.state.present(Transient(kind: .alert(symbol: "checkmark.circle.fill", title: "Click probe", detail: "test", tint: .green), duration: 6))
+            case "lockpreview": island.lock?.show(true)
+            default: break
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                for (label, dx, below) in points {
+                    let screenPoint = NSPoint(x: midX + dx, y: f.maxY - below)
+                    updateClickThrough(at: screenPoint)
+                    let local = island.window.convertPoint(fromScreen: screenPoint)
+                    let inHit = island.host.interactiveFrame.contains(local)
+                    let mainIgnores = island.window.ignoresMouseEvents
+                    let lockIgnores = island.lock?.window.ignoresMouseEvents ?? true
+                    clickProbeResults.append([
+                        "state": name, "point": label, "x": Int(midX + dx - f.minX), "yFromTop": Int(below),
+                        "inHitRegion": inHit, "mainIgnores": mainIgnores, "lockIgnores": lockIgnores,
+                        "pass": lockIgnores && (inHit || name == "dragnear" || mainIgnores),
+                    ])
+                }
+                step(i + 1)
+            }
+        }
+        step(0)
+    }
+
     private func writeDiagnostics() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perch-diagnostics")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -2350,6 +2494,9 @@ final class NotchController: NSObject {
                     "log": island.state.eventLog,
                     "ignoresMouse": island.window.ignoresMouseEvents,
                     "hitRegion": "\(island.host.interactiveFrame)",
+                    "lockShown": island.lock?.isShown ?? false,
+                    "lockIgnoresMouse": island.lock?.window.ignoresMouseEvents ?? true,
+                    "lockHitRegion": island.lock.map { "\($0.host.interactiveFrame)" } ?? "none",
                     "windowFrame": "\(island.window.frame)",
                 ]
             },
@@ -2389,6 +2536,7 @@ final class NotchController: NSObject {
                 "vitals": vitalsDiagnostics(),
             ] as [String: Any],
             "voice": "\(voice.phase)",
+            "clickprobe": clickProbeResults,
             "keyboardLight": KeyboardBacklight.isAvailable ? KeyboardBacklight.level : -1,
             "insights": usage.insights.map(\.title),
             "suggestion": usage.suggestion?.name ?? "",
@@ -2552,11 +2700,18 @@ final class Island {
     var inNearZone = false
     /// The Glance showing now was opened from near the island, so nearness keeps it open.
     var nearOpened = false
+    /// The Glance showing now was opened by hover (from the notch or from near it), not by a click or key.
+    var hoverOpened = false
+    /// A strip collapse is already scheduled for this stretch in the menu bar.
+    var stripArmed = false
+    /// The collapsed island's horizontal span (window coordinates) when hover opened the Glance.
+    var hoverSpan: ClosedRange<CGFloat>?
+    func clearHoverOpen() { hoverOpened = false; stripArmed = false; hoverSpan = nil }
 
-    /// The island's hit area grown by `margin` beside and below it (the top is the screen edge).
-    func nearZone(_ margin: CGFloat) -> CGRect {
-        let f = host.interactiveFrame
-        return CGRect(x: f.minX - margin, y: f.minY - margin, width: f.width + margin * 2, height: f.height + margin)
+    /// The island's hit area grown by `margin` beside and below it, but never into the menu-bar strip beside the notch.
+    func nearZone(_ margin: CGFloat) -> ClickThrough.HoverZone {
+        ClickThrough.hoverZone(hit: host.interactiveFrame,
+                               barHeight: state.notchSize.height, windowSize: window.frame.size, margin: margin)
     }
 
     /// Keeps clicks passing through everywhere except the island itself.

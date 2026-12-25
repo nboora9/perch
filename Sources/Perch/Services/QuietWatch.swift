@@ -10,6 +10,8 @@ import Foundation
 final class QuietWatch {
     /// Called with, for each screen, whether it should be quiet and why.
     var onChange: () -> Void = {}
+    /// Called on every timer tick whatever the sharing setting (cheap safety re-checks).
+    var onTick: () -> Void = {}
 
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
@@ -25,7 +27,9 @@ final class QuietWatch {
             })
         }
         let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
-            guard let self, self.prefs.quietWhileSharing else { return }
+            guard let self else { return }
+            self.onTick()
+            guard self.prefs.quietWhileSharing else { return }
             self.onChange()
         }
         t.tolerance = 1

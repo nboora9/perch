@@ -154,7 +154,8 @@ struct NotchRootView: View {
             guard prefs.expandOnHover, !state.editing else { return }
             hoverWork?.cancel()
             if inside {
-                state.cancelCollapse()
+                // Not while the strip rule says a hover-opened Glance no longer counts the pointer as inside.
+                if state.pointerInside() || state.mode != .peek { state.cancelCollapse() }
                 // Back inside before the grace period ran out: nothing to do.
                 guard state.mode == .collapsed else { return }
                 // A short rest before acting, so sweeping past the menu bar doesn't make

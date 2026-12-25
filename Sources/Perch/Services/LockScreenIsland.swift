@@ -59,6 +59,9 @@ final class LockIsland {
     let host: HitTestHostingView<AnyView>
     let model = LockIslandModel()
     private let state: IslandState
+    /// The controller owns the window's click-through (ClickThrough.shouldIgnore); it hears of region changes here.
+    var onRegionChange: (() -> Void)?
+    var isShown: Bool { model.visible }
 
     init(screen: NSScreen, state: IslandState, environment: (AnyView) -> AnyView) {
         self.state = state
@@ -78,7 +81,8 @@ final class LockIsland {
         model.expanded = false
         model.visible = shown
         window.alphaValue = shown ? 1 : 0
-        window.ignoresMouseEvents = !shown
+        // The controller decides whether a shown copy takes clicks; hiding always lets them through.
+        if !shown { window.ignoresMouseEvents = true }
         if shown { window.orderFrontRegardless() }
     }
 
@@ -86,6 +90,7 @@ final class LockIsland {
         let bounds = window.frame.size
         host.interactiveFrame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - size.height,
                                        width: size.width, height: size.height)
+        onRegionChange?()
     }
 }
 
