@@ -58,6 +58,31 @@ enum AgentTool: String, Codable, CaseIterable, Identifiable {
     static let chatApps: [AgentTool] = [.claudeApp, .chatGPT]
 }
 
+/// Something that halts an agent until you act, as the island knows it. Only short, cleaned
+/// text is kept (never a plan's body or a question's options), and only while it is waiting.
+struct AgentWait: Equatable {
+    enum Kind: String, Equatable { case question, plan, input, permission, idle }
+    var kind: Kind
+    /// A question's header (up to 40 characters).
+    var header: String? = nil
+    /// The question, or the message Claude gave (up to 200 characters).
+    var text: String? = nil
+    /// Questions after the first.
+    var more: Int = 0
+    var toolUseID: String? = nil
+    var promptID: String? = nil
+
+    /// How specific it is, for merging repeats: question and plan 3, input 2, permission 1, idle 0.
+    var rank: Int {
+        switch kind {
+        case .question, .plan: return 3
+        case .input: return 2
+        case .permission: return 1
+        case .idle: return 0
+        }
+    }
+}
+
 /// One thing an agent told Perch, the same shape whichever tool said it.
 struct AgentEvent: Equatable {
     enum Kind: Equatable {
@@ -67,6 +92,8 @@ struct AgentEvent: Equatable {
         case needsApproval(action: String, detail: String)
         /// It asked you something (a question, a choice).
         case needsInput(String)
+        /// It is halted until you act: a question, a plan, a form, an idle wait.
+        case waits(AgentWait)
         /// Back to work after waiting (a tool ran).
         case resumed
         /// The turn finished; its last words.
@@ -84,6 +111,10 @@ struct AgentEvent: Equatable {
     /// worked on in a word or two (a file name, a command).
     var step: String? = nil
     var stepDetail: String? = nil
+    /// The tool call this event is about (PreToolUse and PostToolUse carry one), and whether
+    /// a helper agent sent it.
+    var toolUseID: String? = nil
+    var subagent = false
 
     /// Perch's key for the session: the same id can't clash across tools.
     var key: String { tool.rawValue + ":" + session }
@@ -156,17 +187,32 @@ enum AgentHookParser {
         let session = (json["session_id"] as? String) ?? "default"
         let cwd = json["cwd"] as? String
         func event(_ kind: AgentEvent.Kind) -> AgentEvent { AgentEvent(tool: tool, session: session, cwd: cwd, kind: kind) }
+        let promptID = json["prompt_id"] as? String
 
         switch json["hook_event_name"] as? String {
         case "UserPromptSubmit":
             return event(.started)
+        case "PreToolUse":
+            // Only the question and plan tools matter; the hook's matcher keeps the rest away.
+            guard var w = questionWait(json) else { return nil }
+            w.promptID = promptID
+            var e = event(.waits(w)); e.toolUseID = w.toolUseID
+            return e
         case "PermissionRequest":
+            // A question or a plan is the app's to answer: shown, never offered Allow or Deny.
+            if var w = questionWait(json) {
+                w.promptID = promptID
+                var e = event(.waits(w)); e.toolUseID = w.toolUseID
+                return e
+            }
             let name = (json["tool_name"] as? String) ?? "a tool"
             return event(.needsApproval(action: name, detail: describe(json["tool_input"])))
         case "PostToolUse":
             var e = event(.resumed)
             e.step = json["tool_name"] as? String
             e.stepDetail = AgentStep.brief(json["tool_input"])
+            e.toolUseID = json["tool_use_id"] as? String
+            e.subagent = json["agent_id"] != nil
             return e
         case "Stop":
             // A subagent's own stop isn't the session's turn ending.
@@ -175,16 +221,44 @@ enum AgentHookParser {
         case "StopFailure":
             return event(.failed(json["last_assistant_message"] as? String))
         case "Notification":
-            // permission_prompt repeats a PermissionRequest that's already showing; the rest
-            // (signed in, quotas) aren't about the work.
-            let asks: Set = ["elicitation_dialog", "agent_needs_input"]
-            guard let type = json["notification_type"] as? String, asks.contains(type) else { return nil }
-            return event(.needsInput((json["message"] as? String) ?? "\(tool.name) has a question"))
+            // permission_prompt repeats a request that's already waiting (it only merges into it);
+            // sign-in, quota and plugin notices aren't about the work.
+            let message = (json["message"] as? String).map { String(clean($0).prefix(textLimit)) }
+            switch json["notification_type"] as? String {
+            case "permission_prompt":
+                return event(.waits(AgentWait(kind: .permission, promptID: promptID)))
+            case "idle_prompt":
+                return event(.waits(AgentWait(kind: .idle, promptID: promptID)))
+            case "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input":
+                return event(.waits(AgentWait(kind: .input, text: message?.isEmpty == false ? message : nil, promptID: promptID)))
+            case "elicitation_complete", "elicitation_response":
+                return event(.resumed)
+            default:
+                return nil
+            }
         case "SessionEnd":
             return event(.ended)
         default:
             return nil
         }
+    }
+
+    static let headerLimit = 40
+    static let textLimit = 200
+
+    /// A question or plan wait from a tool call naming AskUserQuestion or ExitPlanMode; nil for
+    /// any other tool. Reads only the first question's header and text and how many there are.
+    static func questionWait(_ json: [String: Any]) -> AgentWait? {
+        guard let name = json["tool_name"] as? String, AgentHookConfig.questionTools.contains(name) else { return nil }
+        let id = json["tool_use_id"] as? String
+        if name == "ExitPlanMode" { return AgentWait(kind: .plan, toolUseID: id) }
+        var w = AgentWait(kind: .question, toolUseID: id)
+        if let questions = (json["tool_input"] as? [String: Any])?["questions"] as? [[String: Any]], let first = questions.first {
+            if let h = first["header"] as? String { let c = String(clean(h).prefix(headerLimit)); w.header = c.isEmpty ? nil : c }
+            if let q = first["question"] as? String { let c = String(clean(q).prefix(textLimit)); w.text = c.isEmpty ? nil : c }
+            w.more = questions.count - 1
+        }
+        return w
     }
 
     /// `perch notify "Build finished"`, with an optional status and title.
@@ -216,9 +290,19 @@ enum AgentHookParser {
         return ""
     }
 
+    private static func isUnsafeScalar(_ u: Unicode.Scalar) -> Bool {
+        if u.properties.generalCategory == .control { return true }
+        switch u.value {
+        case 0x202A...0x202E, 0x2066...0x2069, 0x200E, 0x200F, 0x061C: return true
+        default: return false
+        }
+    }
+
     /// Whitespace collapsed to single spaces.
     static func clean(_ s: String) -> String {
-        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let line = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // No control or bidi-control characters in anything shown. Joiners (emoji, Persian) stay.
+        return String(String.UnicodeScalarView(line.unicodeScalars.filter { !isUnsafeScalar($0) }))
     }
 
     /// An agent's last message, as one line worth reading in the notch: its first real
@@ -275,6 +359,8 @@ struct AgentSession: Identifiable, Equatable {
     /// The last few steps' tools, oldest first.
     var trail: [String] = []
     static let trailLength = 6
+    /// What it is halted on, while it is. Never kept once the wait clears.
+    var wait: AgentWait?
 
     var title: String { project.isEmpty ? tool.name : "\(tool.name) · \(project)" }
 }
@@ -286,15 +372,35 @@ struct AgentLedger: Equatable {
     /// Finished work stays listed this long, then drops off.
     static let keepFinished: TimeInterval = 2 * 3600
 
+    /// What an event did to the session's wait, for the island's card.
+    enum WaitChange: Equatable { case none, shown, cleared }
+
+    /// Tool call ids of questions and plans that were already answered, per session (ids only,
+    /// no text), so a late event for an answered question doesn't bring it back.
+    private var answered: [String: [String]] = [:]
+
     @discardableResult
     mutating func apply(_ e: AgentEvent, at now: Date = Date(), host: (bundle: String?, pid: Int32?) = (nil, nil), holdWaiting: Bool = false) -> AgentSession? {
+        applyReporting(e, at: now, host: host, holdWaiting: holdWaiting).session
+    }
+
+    mutating func applyReporting(_ e: AgentEvent, at now: Date = Date(), host: (bundle: String?, pid: Int32?) = (nil, nil), holdWaiting: Bool = false) -> (session: AgentSession?, change: WaitChange) {
         prune(now)
+        let hadWait = sessions.first { $0.id == e.key }?.wait != nil
         if case .ended = e.kind {
             // A closed session that finished stays listed so its result can still be read.
             sessions.removeAll { $0.id == e.key && ($0.state == .working || $0.state == .waiting) }
-            return nil
+            answered[e.key] = nil
+            return (nil, hadWait ? .cleared : .none)
         }
-        var s = sessions.first { $0.id == e.key }
+        let existing = sessions.first { $0.id == e.key }
+        if case .waits(let n) = e.kind {
+            if let id = n.toolUseID, answered[e.key]?.contains(id) == true { return (existing, .none) }
+            // The generic permission notice only repeats a wait that is already showing: it
+            // never starts a card, replaces one or changes one.
+            if n.kind == .permission { return (existing, .none) }
+        }
+        var s = existing
             ?? AgentSession(id: e.key, tool: e.tool, project: AgentHookParser.project(e.cwd), state: .working, since: now)
         if let cwd = e.cwd, !cwd.isEmpty { s.project = AgentHookParser.project(cwd) }
         if let b = host.bundle { s.hostBundle = b }
@@ -304,37 +410,78 @@ struct AgentLedger: Equatable {
         let hold = holdWaiting && was == .waiting
         switch e.kind {
         case .finished, .failed:
-            if hold { return s }
+            if hold { return (s, .none) }
         default: break
         }
+        var shown = false
         switch e.kind {
         case .started:
-            s.state = .working; s.line = nil; s.turnStarted = now; s.seen = false
+            s.state = .working; s.line = nil; s.turnStarted = now; s.seen = false; s.wait = nil
             s.step = nil; s.stepDetail = nil; s.stepAt = nil; s.steps = 0; s.trail = []
         case .resumed:
             // A step of a turn in progress. A late tool event never reopens a finished turn,
             // nor brings back a session that has gone.
-            guard sessions.contains(where: { $0.id == s.id }), s.state == .working || s.state == .waiting else { return s }
+            guard existing != nil, s.state == .working || s.state == .waiting else { return (s, .none) }
             if let step = e.step {
                 s.step = step; s.stepDetail = e.stepDetail; s.stepAt = now; s.steps += 1
                 s.trail = Array((s.trail + [step]).suffix(AgentSession.trailLength))
             }
-            if s.state == .waiting, !hold { s.state = .working; s.line = nil }
+            if s.state == .waiting, !hold {
+                // A helper agent's tool is not the answer to a question the main agent asked.
+                // A helper agent's tool never answers a question or plan, with or without an id.
+                let helperOnly = e.subagent && [.question, .plan].contains(s.wait?.kind) && (s.wait?.toolUseID == nil || e.toolUseID != s.wait?.toolUseID)
+                if !helperOnly { s.state = .working; s.line = nil; s.wait = nil }
+            }
+            // The answer to a question or plan: remember it, even if its own PreToolUse is late.
+            if let id = e.toolUseID, let step = e.step, AgentHookConfig.questionTools.contains(step) {
+                answered[e.key] = Array(((answered[e.key] ?? []) + [id]).suffix(8))
+            }
         case .needsApproval(let action, let detail):
             s.state = .waiting; s.line = detail.isEmpty ? action : detail; s.seen = false
+            s.wait = AgentWait(kind: .permission)
             if s.turnStarted == nil { s.turnStarted = now }
         case .needsInput(let text):
             s.state = .waiting; s.line = AgentHookParser.summary(text); s.seen = false
+            s.wait = AgentWait(kind: .input, text: String(AgentHookParser.clean(text).prefix(AgentHookParser.textLimit)))
+        case .waits(let n):
+            if s.state == .waiting, let w = s.wait {
+                let bothIDs = n.toolUseID != nil && w.toolUseID != nil
+                let repeated = bothIDs ? n.toolUseID == w.toolUseID : (n.rank < w.rank || (n.rank == w.rank && n.kind == w.kind))
+                if repeated {
+                    // The same wait again: keep one, fill in what it didn't have.
+                    var merged = w
+                    if merged.header == nil { merged.header = n.header }
+                    if merged.text == nil { merged.text = n.text }
+                    if merged.toolUseID == nil { merged.toolUseID = n.toolUseID }
+                    if merged.promptID == nil { merged.promptID = n.promptID }
+                    s.wait = merged
+                    if let i = sessions.firstIndex(where: { $0.id == s.id }) { sessions[i] = s }
+                    return (s, .none)
+                }
+            }
+            s.state = .waiting; s.line = nil; s.seen = false; s.wait = n; shown = true
+            if s.turnStarted == nil { s.turnStarted = now }
         case .finished(let text):
-            s.state = .done; s.line = AgentHookParser.summary(text); s.seen = false
+            s.state = .done; s.line = AgentHookParser.summary(text); s.seen = false; s.wait = nil
         case .failed(let text):
-            s.state = .failed; s.line = AgentHookParser.summary(text) ?? "Stopped with an error"; s.seen = false
+            s.state = .failed; s.line = AgentHookParser.summary(text) ?? "Stopped with an error"; s.seen = false; s.wait = nil
         case .ended:
             break
         }
         if s.state != was { s.since = now }
         if let i = sessions.firstIndex(where: { $0.id == s.id }) { sessions[i] = s } else { sessions.append(s) }
-        return s
+        let change: WaitChange = shown ? .shown : (hadWait && s.wait == nil ? .cleared : .none)
+        return (s, change)
+    }
+
+    /// The session's host app quit while it was waiting: it is gone, with its wait. Sessions
+    /// not waiting on something are left alone. True when a wait was cleared.
+    @discardableResult
+    mutating func endWaiting(_ id: String) -> Bool {
+        guard let s = sessions.first(where: { $0.id == id }), s.wait != nil else { return false }
+        sessions.removeAll { $0.id == id }
+        answered[id] = nil
+        return true
     }
 
     mutating func markSeen(_ id: String? = nil) {
@@ -344,11 +491,15 @@ struct AgentLedger: Equatable {
     mutating func remove(_ id: String) { sessions.removeAll { $0.id == id } }
 
     /// Answered from the notch: back to work.
-    mutating func resume(_ id: String, at now: Date = Date()) {
-        guard let i = sessions.firstIndex(where: { $0.id == id }), sessions[i].state == .waiting else { return }
+    @discardableResult
+    mutating func resume(_ id: String, at now: Date = Date()) -> Bool {
+        guard let i = sessions.firstIndex(where: { $0.id == id }), sessions[i].state == .waiting else { return false }
+        let hadWait = sessions[i].wait != nil
         sessions[i].state = .working
         sessions[i].line = nil
+        sessions[i].wait = nil
         sessions[i].since = now
+        return hadWait
     }
 
     /// Finished results older than `keepFinished` drop off; working ones stay, however long.
@@ -385,16 +536,27 @@ enum AgentHookConfig {
     static let marker = "perch-hook"
 
     /// The events each tool reports, and a timeout for the one that waits for you.
-    static func events(for tool: AgentTool) -> [(name: String, timeout: Int?, async: Bool)] {
+    static func events(for tool: AgentTool) -> [(name: String, timeout: Int?, async: Bool, matcher: String?)] {
         switch tool {
         case .claudeCode:
-            return [("UserPromptSubmit", 5, false), ("PermissionRequest", 600, false), ("PostToolUse", 5, true),
-                    ("Notification", 5, false), ("Stop", 5, false), ("StopFailure", 5, false), ("SessionEnd", 2, false)]
+            return [("UserPromptSubmit", 5, false, nil), ("PermissionRequest", 600, false, nil),
+                    ("PreToolUse", 5, true, questionMatcher), ("PostToolUse", 5, true, nil),
+                    ("Notification", 5, false, nil), ("Stop", 5, false, nil), ("StopFailure", 5, false, nil), ("SessionEnd", 2, false, nil)]
         case .codex:
-            return [("UserPromptSubmit", 5, false), ("PermissionRequest", 600, false), ("Stop", 5, false), ("SessionEnd", 2, false)]
+            return [("UserPromptSubmit", 5, false, nil), ("PermissionRequest", 600, false, nil), ("Stop", 5, false, nil), ("SessionEnd", 2, false, nil)]
         default:
             return []
         }
+    }
+
+    /// The tools whose waits are the app's to answer: Perch shows them, never Allow or Deny.
+    static let questionTools: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
+    static let questionMatcher = "AskUserQuestion|ExitPlanMode"
+
+    /// No matcher, "" and "*" all mean every tool.
+    static func sameMatcher(_ a: String?, _ b: String?) -> Bool {
+        func norm(_ m: String?) -> String? { (m == "" || m == "*") ? nil : m }
+        return norm(a) == norm(b)
     }
 
     static func isOurs(_ hook: Any) -> Bool {
@@ -410,7 +572,9 @@ enum AgentHookConfig {
             if let t = e.timeout { handler["timeout"] = t }
             if e.async { handler["async"] = true }
             var groups = (hooks[e.name] as? [Any]) ?? []
-            groups.append(["hooks": [handler]])
+            var group: [String: Any] = ["hooks": [handler]]
+            if let m = e.matcher { group["matcher"] = m }
+            groups.append(group)
             hooks[e.name] = groups
         }
         root["hooks"] = hooks
@@ -462,12 +626,16 @@ enum AgentHookConfig {
         guard let hooks = root["hooks"] as? [String: Any] else { return .none }
         var anyOurs = false, allCurrent = true
         for e in events(for: tool) {
-            let handlers: [[String: Any]] = ((hooks[e.name] as? [Any]) ?? []).flatMap { group -> [[String: Any]] in
-                ((group as? [String: Any])?["hooks"] as? [Any])?.filter(isOurs).compactMap { $0 as? [String: Any] } ?? []
+            let handlers: [(handler: [String: Any], matcher: String?)] = ((hooks[e.name] as? [Any]) ?? []).flatMap { group -> [(handler: [String: Any], matcher: String?)] in
+                let g = group as? [String: Any]
+                return (g?["hooks"] as? [Any])?.filter(isOurs).compactMap { h in
+                    (h as? [String: Any]).map { ($0, g?["matcher"] as? String) }
+                } ?? []
             }
             if !handlers.isEmpty { anyOurs = true }
             let ok = handlers.contains { h in
-                (h["timeout"] as? Int) == e.timeout && ((h["async"] as? Bool) ?? false) == e.async
+                (h.handler["timeout"] as? Int) == e.timeout && ((h.handler["async"] as? Bool) ?? false) == e.async
+                    && Self.sameMatcher(h.matcher, e.matcher)
             }
             if !ok { allCurrent = false }
         }

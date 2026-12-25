@@ -23,12 +23,12 @@ struct AgentHookParserTests {
         #expect(e?.kind == .needsApproval(action: "Bash", detail: "swift test --filter X"))
     }
 
-    @Test func onlyQuestionsFromNotificationsCount() {
+    @Test func onlyWaitsFromNotificationsCount() {
         let ask = AgentHookParser.parse(tool: .claudeCode, ["hook_event_name": "Notification", "session_id": "s",
                                                            "notification_type": "elicitation_dialog", "message": "Pick one"])
-        #expect(ask?.kind == .needsInput("Pick one"))
-        // The permission prompt repeats a PermissionRequest; sign-ins aren't about the work.
-        for type in ["permission_prompt", "auth_success", "idle_prompt"] {
+        #expect(ask?.kind == .waits(AgentWait(kind: .input, text: "Pick one")))
+        // Sign-ins and the like aren't about the work.
+        for type in ["auth_success", "agent_completed", "quota"] {
             #expect(AgentHookParser.parse(tool: .claudeCode, ["hook_event_name": "Notification", "session_id": "s", "notification_type": type]) == nil)
         }
     }

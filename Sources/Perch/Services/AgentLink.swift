@@ -85,7 +85,7 @@ enum AgentHookClient {
             let data = FileHandle.standardInput.readDataToEndOfFile()
             payload = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
         }
-        let waits = payload["hook_event_name"] as? String == "PermissionRequest"
+        let waits = shouldWait(payload)
         let envelope: [String: Any] = ["tool": tool.rawValue, "payload": payload, "ancestors": AgentLink.ancestors()]
         guard var line = try? JSONSerialization.data(withJSONObject: envelope) else { exit(0) }
         line.append(0x0A)
@@ -121,6 +121,14 @@ enum AgentHookClient {
             FileHandle.standardOutput.write(Data((text + "\n").utf8))
         }
         exit(0)
+    }
+
+    /// Whether the hook waits for an answer: only for a real permission request. A question or a
+    /// plan is the app's to answer, so the hook writes and leaves at once and prints nothing.
+    static func shouldWait(_ payload: [String: Any]) -> Bool {
+        guard payload["hook_event_name"] as? String == "PermissionRequest" else { return false }
+        if let name = payload["tool_name"] as? String, AgentHookConfig.questionTools.contains(name) { return false }
+        return true
     }
 
     /// `perch-hook notify "Build finished"` or `perch-hook notify --failed --title Deploy "It broke"`.

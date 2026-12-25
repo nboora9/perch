@@ -29,11 +29,22 @@ enum AgentStyle {
     static func cardSize(_ kind: AgentCard.Kind, notch: CGSize) -> CGSize {
         let top = max(notch.height, 32)
         let width = max(notch.width + 330, 520)
-        return CGSize(width: width, height: top + (kind == .approval ? 104 : 54))
+        // A question carries a header, up to two lines of text and where to answer.
+        return CGSize(width: width, height: top + (kind == .approval ? 104 : kind == .question ? 80 : 54))
     }
     static func listSize(rows: Int, notch: CGSize) -> CGSize {
         let top = max(notch.height, 32)
         return CGSize(width: max(notch.width + 310, 500), height: top + 14 + CGFloat(max(min(rows, 4), 1)) * 50 + 12)
+    }
+}
+
+/// How often a waiting clock needs to update: every second for the first minute, then once a
+/// minute, so a card left up for a long time doesn't wake Perch every second.
+struct AgentElapsedSchedule: TimelineSchedule {
+    let since: Date
+    static func gap(elapsed: TimeInterval) -> TimeInterval { elapsed < 60 ? 1 : 60 }
+    func entries(from start: Date, mode: TimelineScheduleMode) -> UnfoldFirstSequence<Date> {
+        sequence(first: start) { d in d.addingTimeInterval(Self.gap(elapsed: d.timeIntervalSince(since))) }
     }
 }
 
@@ -211,6 +222,34 @@ struct AgentCardView: View {
     /// What the card says when only the agent's own prompt can answer.
     static func waitingText(_ app: String) -> String { "Waiting for your OK in \(app)" }
 
+    /// What a wait says, from the live wait only: title, header chip and where to answer.
+    /// Permission or no wait keeps the old wording (no place line).
+    static func waitWords(_ wait: AgentWait?, tool: String, app: String, canOpen: Bool = true) -> (title: String, header: String?, place: String?) {
+        guard let wait else { return (waitingText(app), nil, nil) }
+        // No known app (tmux, ssh, a script): say so in plain words.
+        let place = canOpen ? "Answer in \(app)" : "Answer in your terminal"
+        switch wait.kind {
+        case .question:
+            return (wait.text ?? "\(tool) has a question", wait.header, place + (wait.more > 0 ? " · +\(wait.more) more" : ""))
+        case .plan: return ("A plan is waiting for your OK", nil, place)
+        case .input: return (wait.text ?? "\(tool) needs your input", nil, place)
+        case .idle: return ("Waiting for your next instruction", nil, place)
+        case .permission: return (waitingText(app), nil, nil)
+        }
+    }
+
+    /// The same, read aloud.
+    static func waitSpoken(_ w: (title: String, header: String?, place: String?), tool: String) -> String {
+        [w.header.map { "\(tool) asks: \($0)." }, w.title + ".", w.place.map { $0.replacingOccurrences(of: " · +", with: ". Plus ") + "." }]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The live wait words when this card is about a wait that says more than "waiting".
+    private var wordsForWait: (title: String, header: String?, place: String?)? {
+        guard card.kind == .question, let w = agents.ledger.sessions.first(where: { $0.id == card.session.id })?.wait, w.kind != .permission, case .goThere(let app, let canOpen) = form else { return nil }
+        return Self.waitWords(w, tool: session.tool.name, app: app, canOpen: canOpen)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The camera row: the tool on the left, how long on the right.
@@ -221,7 +260,7 @@ struct AgentCardView: View {
                     .lineLimit(1)
                 Spacer(minLength: state.notchSize.width + 12)
                 // Counts up while it waits.
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                TimelineView(AgentElapsedSchedule(since: session.since)) { _ in
                     Text(elapsed).font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.primary.opacity(0.55))
                         .lineLimit(1)
@@ -235,8 +274,23 @@ struct AgentCardView: View {
                     .foregroundStyle(tint)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
+                    if let w = wordsForWait {
+                        if let h = w.header {
+                            Text(h).font(.system(size: 10.5, weight: .semibold))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.primary.opacity(0.12)))
+                                .lineLimit(1)
+                        }
+                        Text(w.title).font(.system(size: 13, weight: .semibold)).lineLimit(2).truncationMode(.tail)
+                        if let place = w.place {
+                            Text(place).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.7)).lineLimit(1)
+                        }
+                    } else {
                     Text(headline).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
-                    if card.kind == .approval {
+                    }
+                    if wordsForWait != nil {
+                        EmptyView()
+                    } else if card.kind == .approval {
                         Text(approvalDetail)
                             .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                             .lineLimit(2).truncationMode(.middle)
@@ -244,7 +298,7 @@ struct AgentCardView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.09)))
                             .padding(.top, 3)
-                    } else if let line = session.line ?? card.session.line {
+                    } else if let line = session.line {
                         Text(line).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.7))
                             .lineLimit(1).truncationMode(.tail)
                     }
@@ -266,7 +320,8 @@ struct AgentCardView: View {
         .padding(.bottom, 10)
         .foregroundStyle(.primary)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(headline). \(card.kind == .approval ? approvalDetail : (session.line ?? ""))")
+        .accessibilityLabel(wordsForWait.map { Self.waitSpoken($0, tool: session.tool.name) }
+                            ?? "\(headline). \(card.kind == .approval ? approvalDetail : (session.line ?? ""))")
     }
 
     @ViewBuilder
@@ -277,6 +332,10 @@ struct AgentCardView: View {
                 if canOpen {
                     AgentPill(title: "Open", symbol: "arrow.up.forward") { goThere() }
                         .accessibilityLabel("Open \(app)")
+                } else if card.halts {
+                    // Nothing to bring forward: just a way to put the card away.
+                    AgentPill(title: nil, symbol: "xmark") { onClose() }
+                        .accessibilityLabel("Close")
                 }
             } else {
                 answerButtons
@@ -417,7 +476,7 @@ struct AgentRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(s.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    TimelineView(AgentElapsedSchedule(since: s.since)) { _ in
                         Text(Self.stateWords(s)).font(.system(size: 10.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.primary.opacity(0.5)).lineLimit(1)
                     }
@@ -452,7 +511,10 @@ struct AgentRow: View {
         if let approval, agents.canAnswer(approvalID: approval.id) {
             return approval.action == "Bash" ? "$ " + approval.detail : "\(approval.action): \(approval.detail)"
         }
-        if s.state == .waiting { return AgentCardView.waitingText(agents.hostName(s)) }
+        if s.state == .waiting {
+            let w = AgentCardView.waitWords(s.wait, tool: s.tool.name, app: agents.hostName(s), canOpen: agents.canOpen(s))
+            return w.header.map { "\($0): \(w.title)" } ?? w.title
+        }
         return s.line ?? (s.state == .working ? "Working…" : "")
     }
 
@@ -580,7 +642,7 @@ struct AgentsTile: View {
     private func words(_ s: AgentIntegrations.Status?) -> String {
         switch s ?? .off {
         case .on: return "Working"
-        case .needsReinstall: return "Needs reinstall"
+        case .needsReinstall: return "Update needed"
         case .off: return "Not connected"
         case .notFound: return "Not installed"
         case .unreadable: return "Settings unreadable"

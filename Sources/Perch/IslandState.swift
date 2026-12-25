@@ -186,6 +186,17 @@ final class IslandState: ObservableObject {
     /// An agent finished or needs you: its card, in place of the resting island.
     @Published var agentCard: AgentCard?
     private var agentCardWork: DispatchWorkItem?
+    /// A question, plan, form or idle card that folded into the waiting count after its minute.
+    /// Hovering or clicking the island brings it back. Only the card's identity is kept; the
+    /// text is read live from the ledger.
+    private(set) var foldedWait: AgentCard?
+    /// How long a wait card stays full size before it folds (REQ-17).
+    static var foldDelay: TimeInterval = 60
+    /// After a hover brings the card back it folds again this soon (and only once the pointer
+    /// has left, as the fold retries while the pointer is on the island).
+    static var hoverRefold: TimeInterval = 2
+    /// Wait cards you put away yourself: a hover doesn't bring those back. Session keys only.
+    private var closedWaits: Set<String> = []
     /// The lock or unlock moment playing right now.
     @Published var moment: Moment?
     /// A file is being dragged near this island: it opens into a drop target to catch it.
@@ -465,12 +476,46 @@ final class IslandState: ObservableObject {
     /// Shows an agent's card; results go by themselves, a request stays until it's answered.
     func showAgentCard(_ card: AgentCard) {
         agentCardWork?.cancel()
+        // Another kind of card (a result, a request) doesn't lose the folded wait.
+        if card.halts || foldedWait?.session.id == card.session.id { foldedWait = nil }
+        if card.halts { closedWaits.remove(card.session.id) }
         withAnimation(.island) { agentCard = card }
+        // A request stays until it's answered. A card for something that halts the agent stays
+        // until it clears, but folds into the waiting count after a minute (one shot).
+        if card.halts { scheduleFold(card.id, after: Self.foldDelay); return }
         let stay: TimeInterval? = card.kind == .approval ? nil : (card.kind == .done ? 9 : 14)
         guard let stay else { return }
         scheduleCardDismiss(card.id, after: stay)
     }
 
+    private func scheduleFold(_ id: UUID, after delay: TimeInterval) {
+        agentCardWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let card = self.agentCard, card.id == id else { return }
+            // Not while you're reading it.
+            if self.pointerInside() { self.scheduleFold(id, after: 2); return }
+            self.foldedWait = card
+            withAnimation(.island) { self.agentCard = nil }
+        }
+        agentCardWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Hover or click on the island while a wait card is folded: show it again, for a full
+    /// minute. False when there is nothing folded (or its wait has cleared meanwhile).
+    /// `fallback` names the oldest still-waiting session that isn't in the given set, for when
+    /// the folded card itself was lost. A hover shows it only briefly; a click, a full minute.
+    @discardableResult
+    func unfoldWait(byHover: Bool = false, stillWaiting: (String) -> Bool,
+                    fallback: (_ excluding: Set<String>) -> AgentCard? = { _ in nil }) -> Bool {
+        guard agentCard == nil, !isOpenPanel else { return false }
+        var found = foldedWait
+        if let f = found, !stillWaiting(f.session.id) { foldedWait = nil; found = nil }
+        guard let card = found ?? fallback(closedWaits) else { return false }
+        showAgentCard(card)
+        if byHover { scheduleFold(card.id, after: Self.hoverRefold) }
+        return true
+    }
     private func scheduleCardDismiss(_ id: UUID, after delay: TimeInterval) {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.agentCard?.id == id else { return }
@@ -512,8 +557,19 @@ final class IslandState: ObservableObject {
         withAnimation(.island) { pagePrompt = nil }
     }
 
+    /// The session's wait is over: a wait card for it goes.
+    func dismissAgentCard(session key: String) {
+        if foldedWait?.session.id == key { foldedWait = nil }
+        closedWaits.remove(key)
+        guard let card = agentCard, card.kind == .question, card.session.id == key else { return }
+        agentCardWork?.cancel()
+        withAnimation(.island) { agentCard = nil }
+    }
+
     func dismissAgentCard(_ id: UUID? = nil) {
         guard let card = agentCard, id == nil || card.id == id || card.approvalID == id else { return }
+        if card.halts { closedWaits.insert(card.session.id) }
+        if foldedWait?.session.id == card.session.id { foldedWait = nil }
         agentCardWork?.cancel()
         withAnimation(.island) { agentCard = nil }
     }

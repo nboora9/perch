@@ -240,7 +240,7 @@ struct AgentAllowTests {
 
         let stale = AgentIntegrations.status(.claudeCode, file: file)
         #expect(stale == .needsReinstall)
-        #expect(AgentsSettingsPane.statusLine(stale, heard: nil).lowercased().contains("needs reinstall"))
+        #expect(AgentsSettingsPane.statusLine(stale, heard: nil).lowercased().contains("update needed"))
         #expect(AgentsSettingsPane.buttonTitle(stale) == "Reinstall")
 
         if case .failure = AgentIntegrations.connect(.claudeCode, file: file, command: "'/x/perch-hook' claude") { Issue.record("reinstall failed") }
@@ -257,5 +257,36 @@ struct AgentAllowTests {
         hooks["PermissionRequest"] = [["hooks": [["type": "command", "command": "perch-hook codex", "timeout": 30]]]]
         root["hooks"] = hooks
         #expect(AgentHookConfig.installState(root, tool: .codex) == .stale)
+    }
+}
+
+// W-9 · log checks that need the shared log tap, so they live in the serialized suite above.
+extension AgentAllowTests {
+    private func qEvent(_ name: String, _ extra: [String: Any] = [:]) -> [String: Any] {
+        var p: [String: Any] = ["hook_event_name": name, "session_id": "q1", "cwd": "/Users/x/proj"]
+        for (k, v) in extra { p[k] = v }
+        return p
+    }
+
+    // AC-10 (REQ-10) of W-9
+    @Test func W9_AC10_questionTextIsNotLoggedOrKeptAfterItClears() {
+        let (c, _, _, _) = center()
+        let secret = "ZQX-SECRET-417"
+        let input: [String: Any] = ["questions": [["question": secret, "header": "H", "options": [["label": "A"]], "multiSelect": false] as [String: Any]]]
+        c.inject(tool: .claudeCode, payload: qEvent("PreToolUse", ["tool_name": "AskUserQuestion", "tool_use_id": "t1", "tool_input": input]))
+        c.injectRequest(tool: .claudeCode, payload: qEvent("PermissionRequest", ["tool_name": "AskUserQuestion", "tool_input": input]), host: (nil, nil), channel: StubChannel())
+        #expect(String(describing: c.ledger).contains(secret))   // while it waits
+        c.inject(tool: .claudeCode, payload: qEvent("PostToolUse", ["tool_name": "AskUserQuestion", "tool_use_id": "t1", "tool_input": [:] as [String: Any]]))
+        #expect(!String(describing: c.ledger).contains(secret))
+        #expect(!sink.lines.joined().contains(secret))
+        #expect(sink.lines.joined().contains("waits.question"))
+    }
+
+    // AC-9 (REQ-9) of W-9: a Codex permission still works and logs no error.
+    @Test func W9_AC9_codexPermissionStillAsksWithoutErrors() {
+        let (c, _, cards, _) = center()
+        c.injectRequest(tool: .codex, payload: request(), host: ("com.apple.Terminal", nil), channel: StubChannel())
+        #expect(cards.value.last?.kind == .approval)
+        #expect(!sink.lines.joined().lowercased().contains("error"))
     }
 }

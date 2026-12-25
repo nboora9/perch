@@ -712,6 +712,7 @@ final class NotchController: NSObject {
         let center = AgentCenter.shared
         center.onCard = { [weak self] card in self?.showAgentCard(card) }
         center.onApprovalGone = { [weak self] id in self?.islands.forEach { $0.state.dismissAgentCard(id) } }
+        center.onWaitCleared = { [weak self] key in self?.islands.forEach { $0.state.dismissAgentCard(session: key) } }
         center.start()
     }
 
@@ -722,10 +723,20 @@ final class NotchController: NSObject {
         let center = AgentCenter.shared
         guard prefs.isOn(.agents), let state = activeIsland?.state else { return }
         if card.kind == .done, !prefs.agentsShowDone { return }
-        if card.kind != .approval, center.isWatched(card.session) { center.markSeen(card.session.id); return }
-        guard prefs.isImportant(.agents), !state.editing, !state.showsVoice else { return }
+        // Questions, plans, forms and idle waits show even when AI agents isn't Important.
+        let halts = card.halts
+        func hidden(_ reason: String) { AgentLog.note("card hidden reason=\(reason) kind=\(card.kind)") }
+        if card.kind != .approval, center.isWatched(card.session) {
+            center.markSeen(card.session.id)
+            if halts { center.holdWhileWatched(card.session.id) }
+            hidden("app-in-front"); return
+        }
+        guard halts || prefs.isImportant(.agents) else { hidden("not-important"); return }
+        guard !state.editing, !state.showsVoice else { hidden("editing"); return }
         let inCall = AudioDevices.micInUse || AudioDevices.cameraInUse
-        if focusService.currentFocus != nil || inCall || state.quiet != nil { return }
+        if focusService.currentFocus != nil { hidden("focus"); return }
+        if inCall { hidden("call"); return }
+        if state.quiet != nil { hidden("quiet"); return }
         if state.isOpenPanel {
             // Don't cover what's open: a line along the top instead; the card waits in the list.
             let title = card.kind == .done ? "\(card.session.tool.name) finished" : card.kind == .failed ? "\(card.session.tool.name) stopped" : "\(card.session.tool.name) needs you"
@@ -1116,6 +1127,13 @@ final class NotchController: NSObject {
         // A stepped-aside island ignores hovers and gestures; keys and voice still work.
         // Unless you've called it back by reaching for the top edge.
         if let state = (island ?? activeIsland)?.state, state.quiet != nil, !state.summoned { return }
+        // A folded wait card comes back when the island is hovered or clicked.
+        if kind == .hover || kind == .click, prefs.isOn(.agents), let state = (island ?? activeIsland)?.state, !state.editing,
+           state.unfoldWait(byHover: kind == .hover,
+                            stillWaiting: { id in AgentCenter.shared.ledger.sessions.contains { $0.id == id && $0.wait != nil } },
+                            fallback: { AgentCenter.shared.oldestWaitingCard(excluding: $0) }) {
+            return
+        }
         // A click on an alert you can act on opens it, whatever a click is set to do.
         if kind == .click, openTarget(of: island) { return }
         // A click on a quick view (agents on hover, a Live Activity's details, the music Glance)

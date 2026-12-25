@@ -138,7 +138,7 @@ struct AgentsSettingsPane: View {
                 return "Working · last heard \(heard.formatted(.relative(presentation: .named)))"
             }
             return "Working · start a new session to begin"
-        case .needsReinstall: return "Needs reinstall · Allow from the notch won't work until it's reinstalled"
+        case .needsReinstall: return "Update needed · some alerts won't show until you reinstall"
         case .off: return "Not connected"
         case .notFound: return "Not found on this Mac"
         case .unreadable: return "Its settings file isn't valid JSON, so \(Brand.name) leaves it alone"

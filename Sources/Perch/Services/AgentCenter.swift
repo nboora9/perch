@@ -13,6 +13,13 @@ struct AgentCard: Identifiable, Equatable {
     var action: String?
 
     static func == (a: AgentCard, b: AgentCard) -> Bool { a.id == b.id && a.session == b.session }
+
+    /// A card for something that halts the agent (question, plan, form, idle wait from a hooked
+    /// tool): it stays until the wait clears. Permission and script cards leave on their own.
+    var halts: Bool {
+        kind == .question && AgentTool.hooked.contains(session.tool)
+            && [.question, .plan, .input, .idle].contains(session.wait?.kind)
+    }
 }
 
 /// Follows every connected agent: who's working, who's waiting for you, what finished.
@@ -41,6 +48,8 @@ final class AgentCenter: ObservableObject {
     var onCard: (AgentCard) -> Void = { _ in }
     /// A request was answered or withdrawn: a card showing it should go.
     var onApprovalGone: (UUID) -> Void = { _ in }
+    /// A session's wait is over (answered, resumed, finished, ended): its card should go.
+    var onWaitCleared: (_ sessionKey: String) -> Void = { _ in }
 
     // Seams, so tests never look at the real front app, the real preference or real windows.
     var isFront: (_ pid: Int32?, _ bundle: String?) -> Bool = { AgentCenter.isFront($0, bundle: $1) }
@@ -53,6 +62,8 @@ final class AgentCenter: ObservableObject {
     /// A Stop that arrived while a request was open: shown when the request is gone.
     private var pendingStop: [String: (event: AgentEvent, host: (bundle: String?, pid: Int32?))] = [:]
     private var hostNames: [String: String] = [:]
+    /// Sessions whose wait card was held back because you were looking at their app. Keys only.
+    private var hiddenWhileWatched: Set<String> = []
 
     private let server = AgentSocketServer()
     private let chatWatch = ChatAppWatch()
@@ -72,6 +83,11 @@ final class AgentCenter: ObservableObject {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             self?.cameToFront(app)
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.hostQuit(pid: app.processIdentifier, bundle: app.bundleIdentifier)
         })
         // Results drop off after a while even when nothing else happens.
         let t = Timer(timeInterval: 300, repeats: true) { [weak self] _ in self?.ledger.prune(Date()) }
@@ -115,8 +131,9 @@ final class AgentCenter: ObservableObject {
         lastHeard[tool] = Date()
 
         guard case .needsApproval(let action, let detail) = event.kind else {
+            // A question or plan is answered in the app itself: no decision from Perch, ever.
             channel.reply(nil)
-            AgentLog.note("event \(tool.rawValue) \(Self.name(event.kind)) host=\(host.bundle ?? "-")")
+            AgentLog.note("event \(tool.rawValue) \(Self.name(event.kind)) src=\(Self.knownSource(payload["hook_event_name"])) host=\(host.bundle ?? "-")")
             apply(event, host: host)
             return
         }
@@ -140,11 +157,19 @@ final class AgentCenter: ObservableObject {
         announce(AgentCard(kind: .approval, session: session, approvalID: approval.id, action: action))
     }
 
+    /// The hook event's name for the log, only if it is one Perch knows; anything else is "-".
+    static func knownSource(_ value: Any?) -> String {
+        let known: Set<String> = ["UserPromptSubmit", "PermissionRequest", "PreToolUse", "PostToolUse", "Notification", "Stop", "StopFailure", "SessionEnd"]
+        guard let s = value as? String, known.contains(s) else { return "-" }
+        return s
+    }
+
     private static func name(_ kind: AgentEvent.Kind) -> String {
         switch kind {
         case .started: return "started"
         case .needsApproval: return "needsApproval"
         case .needsInput: return "needsInput"
+        case .waits(let w): return "waits.\(w.kind.rawValue)"
         case .resumed: return "resumed"
         case .finished: return "finished"
         case .failed: return "failed"
@@ -159,7 +184,8 @@ final class AgentCenter: ObservableObject {
         // finishing, a step, a stop): it ends when answered, when its connection closes, or
         // when the session ends or a new prompt is sent.
         let live = approvals.contains { $0.session == event.key }
-        let session = ledger.apply(event, host: host, holdWaiting: live)
+        let (session, change) = ledger.applyReporting(event, host: host, holdWaiting: live)
+        if change == .cleared { clearedWait(event.key) }
         switch event.kind {
         case .finished, .failed:
             if live { pendingStop[event.key] = (event, host) }
@@ -184,12 +210,58 @@ final class AgentCenter: ObservableObject {
             announce(AgentCard(kind: .failed, session: session))
         case .needsInput:
             announce(AgentCard(kind: .question, session: session))
+        case .waits:
+            if change == .shown { announce(AgentCard(kind: .question, session: session)) }
         default: break
         }
         return session
     }
 
     private func announce(_ card: AgentCard) { onCard(card) }
+
+    /// The card for the oldest session still halted on a question, plan, form or idle wait.
+    func oldestWaitingCard(excluding: Set<String>) -> AgentCard? {
+        ledger.sessions
+            .filter { $0.state == .waiting && !excluding.contains($0.id) }
+            .sorted { $0.since < $1.since }
+            .map { AgentCard(kind: .question, session: $0) }
+            .first { $0.halts }
+    }
+
+    /// An app quit: sessions that were waiting in it are gone, with their waits and cards.
+    /// Matched by process when it is known, else by app. Other sessions are left alone.
+    func hostQuit(pid: Int32, bundle: String?) {
+        for s in ledger.sessions where s.wait != nil {
+            let mine = s.hostPID != nil ? s.hostPID == pid : (s.hostBundle != nil && s.hostBundle == bundle)
+            guard mine else { continue }
+            if ledger.endWaiting(s.id) {
+                AgentLog.note("wait cleared host quit")
+                clearedWait(s.id)
+            }
+        }
+    }
+
+    /// The session's wait is over: its card goes, and nothing is left to re-show.
+    private func clearedWait(_ key: String) {
+        hiddenWhileWatched.remove(key)
+        onWaitCleared(key)
+    }
+
+    /// The wait card was held back because you were in the agent's app. Remembered by key only,
+    /// so the card can come back if you leave while it is still waiting.
+    func holdWhileWatched(_ sessionKey: String) { hiddenWhileWatched.insert(sessionKey) }
+
+    /// You moved to another app: waits held back for being watched show now, if still waiting.
+    func reshowHiddenWaits() {
+        for key in hiddenWhileWatched {
+            guard let s = ledger.sessions.first(where: { $0.id == key }), s.state == .waiting, s.wait != nil else {
+                hiddenWhileWatched.remove(key); continue
+            }
+            guard !isFront(s.hostPID, s.hostBundle ?? s.tool.bundleID) else { continue }
+            hiddenWhileWatched.remove(key)
+            announce(AgentCard(kind: .question, session: s))
+        }
+    }
 
     // MARK: answering
 
@@ -213,7 +285,7 @@ final class AgentCenter: ObservableObject {
         AgentLog.note("answer \(a.tool.rawValue) \(allow ? "allow" : "deny") sent")
         drop(id)
         pendingStop[a.session] = nil   // answered: the agent carries on, that Stop is stale
-        ledger.resume(a.session)   // allowed or not, it carries on
+        if ledger.resume(a.session) { clearedWait(a.session) }   // allowed or not, it carries on
         return .sent
     }
 
@@ -279,7 +351,7 @@ final class AgentCenter: ObservableObject {
         let expired = now().timeIntervalSince(a.asked) >= Self.hookTimeout - 15
         drop(id, closeCard: !expired)
         if replayStop(a.session) { return }
-        if !expired, !approvals.contains(where: { $0.session == a.session }) { ledger.resume(a.session) }
+        if !expired, !approvals.contains(where: { $0.session == a.session }), ledger.resume(a.session) { clearedWait(a.session) }
     }
 
     private func drop(_ id: UUID, closeCard: Bool = true) {
@@ -289,6 +361,7 @@ final class AgentCenter: ObservableObject {
 
     /// You went to the app an agent is waiting in: its own prompt takes over from the notch.
     private func cameToFront(_ app: NSRunningApplication) {
+        reshowHiddenWaits()
         for a in approvals {
             guard let s = ledger.sessions.first(where: { $0.id == a.session }) else { continue }
             if s.hostPID == app.processIdentifier || (s.hostPID == nil && s.hostBundle == app.bundleIdentifier) { AgentLog.note("release host came to front"); release(a.id) }
