@@ -10,7 +10,9 @@ enum WidgetTestHooks {
         case focus(String)          // start | stop | complete
         case callFake(Bool)
         case pin(String)
+        case fill(Int)              // clip:fill:N, N throwaway in-memory copies so the tile has pages
         case widgetsPage
+        case todayPage
     }
 
     /// Pure: "feature:meetingMode:off" -> .feature(.meetingMode, false). Nil for anything else.
@@ -27,10 +29,13 @@ enum WidgetTestHooks {
             guard p.count == 3, p[1] == "fake", p[2] == "on" || p[2] == "off" else { return nil }
             return .callFake(p[2] == "on")
         case "clip":
-            guard p.count == 3, p[1] == "pin", !p[2].isEmpty else { return nil }
-            return .pin(p[2])
+            guard p.count == 3, !p[2].isEmpty else { return nil }
+            if p[1] == "pin" { return .pin(p[2]) }
+            if p[1] == "fill", let n = Int(p[2]), n > 0 { return .fill(min(n, 40)) }
+            return nil
         case "widgets":
-            return p.count == 2 && p[1] == "page" ? .widgetsPage : nil
+            guard p.count == 2 else { return nil }
+            return p[1] == "page" ? .widgetsPage : p[1] == "today" ? .todayPage : nil
         default: return nil
         }
     }
@@ -69,6 +74,12 @@ enum WidgetTestHooks {
             CallWatch.shared.apply(detect: on ? fakeCall : nil, muted: false, now: Date())
         case .pin(let text):
             pin(text)
+        case .fill(let n):
+            // Recent copies live in memory only (nothing is saved), so this never touches the Pinned folder.
+            for i in 1...n { ClipboardStore.shared.remember(.text("energy probe copy \(i)")) }
+        case .todayPage:
+            let prefs = Preferences.shared
+            prefs.design.addPage(CanvasGeometry.fullPage(.today))
         case .widgetsPage:
             let prefs = Preferences.shared
             prefs.design.addPage(CanvasGeometry.page(from: [.focus, .meeting, .clipboard], customs: prefs.customWidgets))

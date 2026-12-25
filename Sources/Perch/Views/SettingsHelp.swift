@@ -20,7 +20,7 @@ enum SettingsHelp {
         // Features
         "Special tools": "Switch each tool on or off; ★ lets it open the notch to alert you",
         "Focus tool": "A timed block with a countdown on the island",
-        "Meeting mode tool": "Mute or go to your call from the island while one is running",
+        "Meeting mode tool": "Mute, go back to your call or join the next one; it never hears audio",
         "Clipboard tool": "Search, pin and copy back what you copied; pins are saved on this Mac",
         "Turn on Do Not Disturb during a block": "Runs two Shortcuts you make, only when a block starts and ends",
         "Apps left out": "Copies made in these apps are never recorded",
@@ -169,7 +169,7 @@ enum SettingsHelp {
         // Privacy & Data
         "Usage patterns": "How long to keep the record of which apps you use",
         "Vitals history": "How long to keep Vitals' readings",
-        "Clipboard copies": "Recent copies stay in memory; pinned copies are saved on this Mac",
+        "Clipboard copies": "Recent copies go when Perch quits; pins are saved on this Mac",
         "Pinned copies": "Remove every copy you pinned from this Mac",
         "Focus blocks": "When each Focus block finished, kept for 14 days",
         "Shelf": "Items on the Shelf",

@@ -196,7 +196,7 @@ private final class SlowRunner: ShortcutRunner {
 @MainActor
 @Suite("Focus Do Not Disturb never left on", .serialized)
 struct FocusDNDSafetyTests {
-    private func make(runner: ShortcutRunner, held: Box? = nil) -> (FocusController, ActivityCenter, UserDefaults) {
+    private func make(runner: ShortcutRunner, held: Box? = nil, offMain: Bool = false) -> (FocusController, ActivityCenter, UserDefaults) {
         let d = UserDefaults(suiteName: "focus-dnd-\(UUID().uuidString)")!
         let o = WidgetOptions(defaults: d)
         o.focusUsesDoNotDisturb = true
@@ -204,7 +204,9 @@ struct FocusDNDSafetyTests {
         o.focusShortcutOff = "Off"
         let center = ActivityCenter()
         let c = FocusController(center: center, options: o, defaults: d, runner: runner, focusNow: { nil }, readable: { true },
-                                background: { work in if let held { held.jobs.append(work) } else { work() } },
+                                background: { work in
+                                    if offMain { DispatchQueue.global().async(execute: work) }
+                                    else if let held { held.jobs.append(work) } else { work() } },
                                 featureOn: Just(true).eraseToAnyPublisher())
         c.watch()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
@@ -264,6 +266,94 @@ struct FocusDNDSafetyTests {
         while !held.jobs.isEmpty { held.jobs.removeFirst()() }
         #expect(runner.ran == ["On", "Off"])
         #expect(!c.dndTurnedOnByPerch)
+    }
+
+    // AC-8 / S12: a block starts while the previous block's Off is still running: On waits for Off, never overlaps it.
+    @Test func AC8_startWhileOffRunningWaitsThenTurnsOn() {
+        let runner = SlowRunner()
+        let held = Box()
+        let (c, center, _) = make(runner: runner, held: held)
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        held.jobs.removeFirst()()                                // On done
+        center.pomodoroEvents.send(.stopped(duringFocus: true))  // Off queued, not yet run
+        #expect(held.jobs.count == 1)
+        center.pomodoroEvents.send(.focusStarted(round: 1))      // second block while Off is in flight
+        #expect(held.jobs.count == 1)                            // no second shortcut launched yet
+        held.jobs.removeFirst()()                                // Off finishes; On follows
+        #expect(runner.ran == ["On", "Off"])
+        while !held.jobs.isEmpty { held.jobs.removeFirst()() }
+        #expect(runner.ran == ["On", "Off", "On"])
+        #expect(c.dndTurnedOnByPerch)                            // the running block has Do Not Disturb on
+    }
+
+    // AC-8 / S12: a block that starts and ends while Off is running does not turn On afterwards.
+    @Test func AC8_startThenStopWhileOffRunningStaysOff() {
+        let runner = SlowRunner()
+        let held = Box()
+        let (c, center, _) = make(runner: runner, held: held)
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        held.jobs.removeFirst()()
+        center.pomodoroEvents.send(.stopped(duringFocus: true))
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        center.pomodoroEvents.send(.stopped(duringFocus: true))
+        while !held.jobs.isEmpty { held.jobs.removeFirst()() }
+        #expect(runner.ran == ["On", "Off"])
+        #expect(!c.dndTurnedOnByPerch)
+    }
+
+    // AC-8 / S12: a shortcut that never finishes is stopped at the time limit and counted as failed (no real Shortcuts).
+    @Test func AC8_runnerTimeoutStopsHungProcess() {
+        let started = Date()
+        let r = SystemShortcutRunner.execute("/bin/sleep", ["30"], timeout: 0.5)
+        #expect(!r.ok)
+        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(SystemShortcutRunner.timeLimit <= 20)
+    }
+
+    // AC-8 / S12: an Off that never completes must not block the next block's On once the feature comes back.
+    @Test func AC8_featureOffClearsHungOff() {
+        let subject = CurrentValueSubject<Bool, Never>(true)
+        let d = UserDefaults(suiteName: "focus-hung-\(UUID().uuidString)")!
+        let o = WidgetOptions(defaults: d)
+        o.focusUsesDoNotDisturb = true
+        o.focusShortcutOn = "On"
+        o.focusShortcutOff = "Off"
+        let runner = SlowRunner()
+        let held = Box()
+        let center = ActivityCenter()
+        let c = FocusController(center: center, options: o, defaults: d, runner: runner, focusNow: { nil }, readable: { true },
+                                background: { work in held.jobs.append(work) }, featureOn: subject.eraseToAnyPublisher())
+        c.watch()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        held.jobs.removeFirst()()                                // On done
+        center.pomodoroEvents.send(.stopped(duringFocus: true))  // Off queued and never run (hung)
+        held.jobs.removeAll()
+        subject.send(false); RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        subject.send(true); RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        // Perch still owns Do Not Disturb from before; the new block must not be stuck behind the dead Off.
+        center.pomodoroEvents.send(.stopped(duringFocus: true))
+        #expect(held.jobs.count == 1)                            // an Off was launched again
+        while !held.jobs.isEmpty { held.jobs.removeFirst()() }
+        #expect(runner.ran == ["On", "Off"])
+        #expect(!c.dndTurnedOnByPerch)
+    }
+
+    // AC-8 / S12 window: On has finished and recorded success, its completion is still queued; start, stop, start
+    // in that gap must not turn Do Not Disturb off during the second block.
+    @Test func AC8_startStopStartInsideOnCompletionGap() {
+        let runner = SlowRunner()
+        let (c, center, _) = make(runner: runner, held: nil, offMain: true)
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        let deadline = Date().addingTimeInterval(3)
+        while !c.dndTurnedOnByPerch && Date() < deadline { usleep(1000) }   // main thread blocked: completion cannot run yet
+        #expect(c.dndTurnedOnByPerch)
+        center.pomodoroEvents.send(.stopped(duringFocus: true))
+        center.pomodoroEvents.send(.focusStarted(round: 1))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        #expect(runner.ran == ["On"])
+        #expect(c.dndTurnedOnByPerch)
     }
 
     // AC-8 / S15: the "turning on" marker is saved before On runs and cleared when it ends.

@@ -18,6 +18,9 @@ import Testing
         #expect(WidgetTestHooks.parse("call:real:on") == nil)
         #expect(WidgetTestHooks.parse("clip:pin:hello:world") == .pin("hello:world"))
         #expect(WidgetTestHooks.parse("widgets:page") == .widgetsPage)
+        #expect(WidgetTestHooks.parse("clip:fill:20") == .fill(20))   // AC-3 energy states
+        #expect(WidgetTestHooks.parse("clip:fill:x") == nil)
+        #expect(WidgetTestHooks.parse("widgets:today") == .todayPage)
         #expect(WidgetTestHooks.parse("open:1") == nil)
     }
 

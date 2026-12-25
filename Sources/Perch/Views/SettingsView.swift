@@ -1483,7 +1483,7 @@ struct SettingsView: View {
                 Text(prefs.clipboardHistory ? "Last \(prefs.clipboardLimit)" : "Off").foregroundStyle(.secondary)
             } label: {
                 Text("Clipboard copies")
-                Text("Recent copies stay in memory and are gone when \(Brand.name) quits, never passwords. Pinned copies are saved on this Mac until you unpin them")
+                Text("Recent copies are forgotten when \(Brand.name) quits, and copies from password apps, and anything that looks like a password, are never kept. Pinned copies are saved on this Mac until you unpin them")
             }
             .setting("Clipboard copies")
             LabeledContent {

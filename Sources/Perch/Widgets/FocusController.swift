@@ -9,17 +9,40 @@ protocol ShortcutRunner {
 
 /// `/usr/bin/shortcuts list` and `run`. Blocking: call it off the main thread.
 struct SystemShortcutRunner: ShortcutRunner {
-    private func shortcuts(_ args: [String]) -> (ok: Bool, out: String) {
+    /// A shortcut that hasn't finished by then is stopped and counted as failed.
+    static let timeLimit: TimeInterval = 15
+
+    /// Runs a program and waits at most `timeout` seconds; on timeout the process is stopped and the result is a failure.
+    static func execute(_ path: String, _ args: [String], timeout: TimeInterval) -> (ok: Bool, out: String) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = Pipe()
-        do { try p.run() } catch { return (false, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return (p.terminationStatus == 0, String(decoding: data, as: UTF8.self))
+        let done = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var data = Data()
+        pipe.fileHandleForReading.readabilityHandler = { h in
+            let chunk = h.availableData
+            lock.lock(); data.append(chunk); lock.unlock()
+        }
+        p.terminationHandler = { _ in done.signal() }
+        do { try p.run() } catch { pipe.fileHandleForReading.readabilityHandler = nil; return (false, "") }
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            pipe.fileHandleForReading.readabilityHandler = nil
+            return (false, "")
+        }
+        // Whatever is left in the pipe after the process ended.
+        let rest = pipe.fileHandleForReading.readDataToEndOfFile()
+        pipe.fileHandleForReading.readabilityHandler = nil
+        lock.lock(); data.append(rest); let out = data; lock.unlock()
+        return (p.terminationStatus == 0, String(decoding: out, as: UTF8.self))
+    }
+
+    private func shortcuts(_ args: [String]) -> (ok: Bool, out: String) {
+        Self.execute("/usr/bin/shortcuts", args, timeout: Self.timeLimit)
     }
 
     func exists(_ name: String) -> Bool {
@@ -79,6 +102,12 @@ final class FocusController: ObservableObject, WidgetService {
     private let onRunning = DispatchGroup()
     /// The block ended while the On shortcut was still running: turn Do Not Disturb off once it is done.
     private var offWhenOnDone = false
+    /// The Off shortcut is running (main thread only): a block that starts now waits for it, so On never overlaps Off.
+    private var offRunning = false
+    /// A block started while Off was running: run On once Off is done, if that block is still going.
+    private var startWhenOffDone = false
+    /// A block is running right now (set by the events, main thread only).
+    private var blockRunning = false
     /// How long quitting waits for each of the two shortcut steps, at most (so up to about twice this).
     var quitWait: TimeInterval = 3
 
@@ -142,6 +171,10 @@ final class FocusController: ObservableObject, WidgetService {
         guard isRunning else { return }
         eventWatch = nil
         isRunning = false
+        // An Off that never finishes must not block the next block's On after the feature comes back.
+        offRunning = false
+        startWhenOffDone = false
+        blockRunning = false
         if dndTurnedOnByPerch || turningOn { finishDND() }
         note = nil
     }
@@ -188,12 +221,15 @@ final class FocusController: ObservableObject, WidgetService {
         guard isRunning else { return }
         switch event {
         case .focusStarted:
+            blockRunning = true
             startDND()
         case .focusCompleted(_, let minutes):
+            blockRunning = false
             record(minutes: minutes)
             finishDND()
         case .stopped:
             // A block skipped or stopped early is not a completion: nothing is logged.
+            blockRunning = false
             finishDND()
         }
     }
@@ -220,9 +256,13 @@ final class FocusController: ObservableObject, WidgetService {
     // MARK: Do Not Disturb
 
     private func startDND() {
-        guard options.focusUsesDoNotDisturb, !dndTurnedOnByPerch else { return }
-        // The previous block's On shortcut is still running: this block just keeps it.
+        guard options.focusUsesDoNotDisturb else { return }
+        // The previous block's On shortcut is still running: this block just keeps it. Checked first:
+        // the On may already have recorded "Perch turned it on" while its completion is still queued.
         if turningOn { offWhenOnDone = false; return }
+        // The previous block's Off is still running: wait for it, then turn On again (never overlap).
+        if offRunning { startWhenOffDone = true; return }
+        guard !dndTurnedOnByPerch else { return }
         // A Focus the user already has on is theirs: leave it alone.
         if readable(), focusNow() != nil { return }
         let name = options.focusShortcutOn
@@ -251,20 +291,30 @@ final class FocusController: ObservableObject, WidgetService {
 
     /// The block is over (finished, stopped, skipped, feature switched off, app quitting).
     private func finishDND() {
+        startWhenOffDone = false
         if turningOn { offWhenOnDone = true; return }
+        if offRunning { return }
         guard dndTurnedOnByPerch else { return }
         // If Perch can't see Focus state, it doesn't turn it off by itself: it offers a pill.
         if readable() { runOff() } else { offPending = true }
     }
 
     private func runOff() {
+        guard !offRunning else { return }
+        offRunning = true
         let name = options.focusShortcutOff
         background { [weak self] in
             guard let self else { return }
             let ok = self.runner.exists(name) && self.runner.run(name)
             self.post {
+                self.offRunning = false
                 if ok { self.dndTurnedOnByPerch = false; self.offPending = false }
                 else { self.offPending = true; self.note = "Couldn't turn off Do Not Disturb" }
+                // A new block started while Off ran: turn On for it now.
+                if self.startWhenOffDone {
+                    self.startWhenOffDone = false
+                    if self.blockRunning { self.startDND() }
+                }
             }
         }
     }

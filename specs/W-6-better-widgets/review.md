@@ -506,3 +506,68 @@ Full diff of main against the trial tree: `rev50/plan/main-to-merge2.diff`. It c
   - AC15_voiceOverRowAndButtons
   - noAddOnCallsAccessibilityDirectly (this needs scripts/)
 - Not done (barred, or T-49's job): the energy check (AC-3), and the live and visual checks listed in qa-report.md.
+
+---
+
+## T-152 review (2026-12-25): energy check states, wording, Focus re-entry fix
+
+Reviewed: the export of main fc67683 with T-62, T-63 and T-151 applied (`diff -ru` on Sources, Tests, scripts). `swift test`: 591 tests in 80 suites passed. `bash -n scripts/energy-check.sh`: OK. The energy script was not run. The `.DS_Store` differences are ignored by git. The untracked `scripts/share-kit/*` files are in the repo only, not in this change.
+
+### Traceability
+
+| REQ / item | Files | Status |
+|---|---|---|
+| REQ-4, REQ-16, AC-3 (energy states; T-62), S11, S14 | scripts/energy-check.sh, Widgets/WidgetTestHooks.swift (`clip:fill:N`, `widgets:today`), Tests/WidgetTestHooksTests.swift | done; see SF1 |
+| REQ-20 (Clipboard paging measured, no timers) | energy-check.sh "Clipboard on, 20 copies (paging)" | state added, but it doesn't actually page (SF1) |
+| REQ-13 (Today timeline) energy | energy-check.sh `widgets:today`, WidgetTestHooks `.todayPage` | done |
+| REQ-8, AC-8, S12 (T-151) | Widgets/FocusController.swift, Tests/FocusTests.swift | done; see SF2 |
+| REQ-9, REQ-10, REQ-11, decision 8 (T-63 wording) | Views/SettingsHelp.swift, Views/SettingsView.swift | done; see SF3, N1 |
+| Decision 18 (REQ-14 unused, no rival claims) | specs export decisions.md only | consistent: the new text makes no rival claims |
+
+No untraced hunks. Every REQ in scope for this task has code.
+
+### S11: resolved
+- The script runs `defaults write com.nishant.perch focusUsesDoNotDisturb -bool false` after the backup and after `trap restore EXIT`, and before `open -n`. The probe uses the same Info.plist, so it reads the same domain.
+- The `focus:start` hook also forces the option off in the app, and the script refuses to start a block unless `defaults read` says 0. That is three separate layers.
+- Ctrl-C: INT and TERM run `exit 130`, then the EXIT trap runs `defaults import` of the backup. The guard's `exit 2` also restores.
+
+### S12: resolved, no new race found
+- `turningOn` is now checked before `dndTurnedOnByPerch`. This closes the window where On has already recorded "Perch turned it on" but its completion is still queued.
+- `offRunning` and `startWhenOffDone` keep On from ever overlapping Off. `finishDND` clears the pending start, so a start followed by a stop during Off stays off.
+- Traced cases with no fault: start, stop, start during On; start, stop, start, stop during Off; Off fails (DND is kept for the new block and the pill shows); feature switched off during Off; the user presses the pill while Off runs.
+
+### Test hooks: release-safe
+- `WidgetTestHooks.swift` is wrapped in `#if DEBUG || ENERGY_PROBE`.
+- The NotchController call sites (1913, 2678, 2684) are inside `#if DEBUG` and `#if ENERGY_PROBE` blocks.
+- `fill` only adds recent copies in memory. Pins still go to the sandbox store.
+
+### Findings
+
+**SF1 (should-fix). The "20 copies (paging)" state doesn't page with default settings** (`scripts/energy-check.sh` ~267-269, `WidgetTestHooks.run(.fill)`).
+- `ClipboardStore.remember` keeps only `prefs.clipboardLimit` copies (`ClipboardStore.swift:135`). That limit is 4 by default and at most 20.
+- Failure: with the default of 4, `clip:fill:20` leaves 4 copies. The medium tile shows 4 per page, so no page row appears. The state is labelled "20 copies (paging)" but measures one page, and the per-page loop doesn't measure paging either. The comment "more than one page on every tile size" is untrue unless the user's limit is above 8.
+- Fix: add `defaults write "$DOMAIN" clipboardLimit -int 20` next to the focusUsesDoNotDisturb write (the trap's import restores it), or set `Preferences.shared.clipboardLimit = 20` in the `fill` hook. Optionally check the count through `state` before measuring.
+
+**SF2 (should-fix). An Off shortcut that never finishes blocks Do Not Disturb for the rest of the session** (`FocusController.runOff`; `SystemShortcutRunner` uses `waitUntilExit` with no timeout).
+- Failure: the user's Off shortcut hangs, for example on a prompt. `offRunning` stays true, so every later block hits `startWhenOffDone` and never turns On, and the pill's `runOff` does nothing.
+- This gate is new in T-151. The On side has always had the same property.
+- Fix: give the shortcut runner a timeout (for example, terminate after 15 s and return false), or clear `offRunning` in `deactivate()`.
+
+**SF3 (should-fix). Meeting mode help says "Mute or join your call from the island; it never hears audio"** (`SettingsHelp.swift:23`).
+- During a call the button is "Go to call", which only brings the call window forward (REQ-9). "Join" exists only for an upcoming meeting's link (MeetingTile:89).
+- "Join your call" suggests Perch joins the call you are in. The old "go to your call" was accurate. "It never hears audio" is accurate (REQ-10).
+- Fix: "Mute, go back to your call, or join your next meeting from the island; it never hears audio".
+
+**N1 (nit). "passwords are never kept"** (`SettingsView.swift`, Privacy, Clipboard copies).
+- Perch skips copies that apps mark as concealed or transient, copies from known password apps, and copies shaped like a password. A plain password copied from Notes may still be kept, so "never" overstates it. The old text made the same claim.
+- Fix: "copies from password managers, and anything that looks like a password, are never kept".
+
+**N2 (nit). The trap doesn't catch HUP** (`energy-check.sh`, `trap 'exit 130' INT TERM`). This was already there before this change.
+- Closing the Terminal window may skip the restore under macOS's bash 3.2.
+- Fix: `trap 'exit 130' INT TERM HUP`.
+
+**N3 (nit).** No test covers the reordered `turningOn` check, where On has set `dndTurnedOnByPerch` but its completion is still queued. Tests post synchronously, so this window can't be reached there. A test with a deferred `post` would lock it in.
+
+Verdict: **no blockers.** SF1 should be fixed before QA runs the energy check, or that state's number means less than its label says.
+
+Board: `team move T-152 doing` was refused with "QA must pass first", so the task never showed as in progress. `team move T-152 done` then worked (todo -> done).

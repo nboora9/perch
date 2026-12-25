@@ -94,13 +94,20 @@ restore() {
   if [ -n "$WAS_RUNNING" ]; then open -a /Applications/Perch.app && echo "==> Your Perch is running again"; fi
 }
 trap restore EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 echo "==> Quitting your Perch for the check"
 osascript -e 'tell application id "com.nishant.perch" to quit' >/dev/null 2>&1
 sleep 2
 pkill -f "/Applications/Perch.app/Contents/MacOS/Perch" 2>/dev/null
 sleep 1
+
+# Focus must never run the user's real Do Not Disturb Shortcuts: switch the option off before the
+# probe starts (it shares this defaults domain; the trap's `defaults import` puts it back).
+defaults write "$DOMAIN" focusUsesDoNotDisturb -bool false
+# The Clipboard tile pages over the history length (default 4): allow 20 so "20 copies" is true.
+# Restored with everything else by the trap's `defaults import`.
+defaults write "$DOMAIN" clipboardLimit -int 20
 
 open -n "$PROBE_APP"
 for _ in $(seq 20); do
@@ -206,8 +213,10 @@ post "agent:Stop:energy-wait"
 measure "Agent finished, not yet seen"
 post "agent:SessionEnd:energy-wait"
 
-# MARK: W-6 Better widgets (Focus, Meeting mode, Clipboard): each at rest, all on, all off.
-# Uses the probe's widget hooks.
+# MARK: W-6 Better widgets (Focus, Meeting mode, Clipboard, Today timeline): each at rest, all on, all off.
+# Uses the probe's widget hooks. Never runs real Do Not Disturb Shortcuts (option forced off above);
+# never touches playback; the page/prefs it changes are put back by the settings restore on exit.
+# Not measured here: talking while muted (needs a microphone grant and speech; QA does it by hand).
 widget_work() {   # the widgets that have anything running, as JSON, e.g. ["focus"]
   post state; sleep 0.4
   plutil -extract widgetWork json -o - "$STATE_FILE" 2>/dev/null | tr -d ' \n'
@@ -238,6 +247,7 @@ fi
 widgets_set focus=on meetingMode=off clipboard=off
 widget_state "Focus on, resting (no block)" '["focus"]'
 
+[ "$(defaults read "$DOMAIN" focusUsesDoNotDisturb 2>/dev/null)" = "0" ] || { echo "focusUsesDoNotDisturb is not off: refusing to start a block"; exit 2; }
 post "focus:start"; sleep 1
 widget_state "Focus block running, island closed" '["focus"]'
 post "focus:stop"; sleep 1
@@ -257,11 +267,18 @@ widgets_set focus=off meetingMode=off clipboard=on
 post "clip:pin:energy"; sleep 1   # pins go to a temporary folder, never the real Pinned folder
 widget_state "Clipboard on, resting" '["clipboard"]'
 
+# Clipboard with a full history (more than one page on every tile size). Copies are in memory only.
+post "clip:fill:20"; sleep 1
+widget_state "Clipboard on, 20 copies (paging)" '["clipboard"]'
+
 widgets_set focus=on meetingMode=on clipboard=on
 widget_state "Every new widget on, resting" '["focus","meetingMode","clipboard"]'
 
 # A page holding the three tiles, so the per-page loop below measures it too.
 post "widgets:page"; sleep 1
+
+# And a Today page (day timeline) of its own, so it is measured whatever the user's pages are.
+post "widgets:today"; sleep 1
 
 PAGES="$(state pages)"
 for ((i = 0; i < ${PAGES:-0}; i++)); do

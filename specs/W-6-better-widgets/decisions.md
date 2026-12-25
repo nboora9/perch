@@ -26,3 +26,6 @@ User: "yes go with your recommendations on both widget decisions"
 15. Switching clipboard history off clears recent copies only; pins stay until unpinned or Clear Pins...; Settings says so. A "Clear Pins..." control with confirmation lives in Settings > Privacy (pins are saved on this Mac in Application Support/Perch/Pinned). User: "Keep pins"
 16. The type filter (Text, Links, Images) is a compact menu at every size. User: "Small menu is fine"
 17. VoiceOver on the Clipboard tile page row: "Older copies, page N of M", buttons "Newer copies" / "Older copies" (from review).
+
+## 2026-12-25 (wording and claims, T-63)
+18. REQ-14 stays unused for now: no widget outside the first four (Focus, Meeting mode, Clipboard, Today timeline) is picked yet. When one is picked, the spec is revised with its own acceptance criteria first. No rival comparison is verified, so none is published (REQ-17); widget text was checked and none was found.
