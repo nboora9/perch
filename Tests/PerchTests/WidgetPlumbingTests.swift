@@ -5,7 +5,7 @@ import Combine
 
 /// W-6 shared plumbing: features, tiles, call activities, Pomodoro events, shield, permission gate.
 @MainActor
-@Suite("Better widgets: plumbing", .serialized)
+@Suite("Better widgets: plumbing", .serialized, .scratch)
 struct WidgetPlumbingTests {
     private let widgetFeatures: [Feature] = [.focus, .meetingMode, .clipboard]
 
@@ -267,8 +267,8 @@ struct WidgetPlumbingTests {
     // MARK: options
 
     @Test func optionsStartWithTheDocumentedDefaults() {
-        let suite = UserDefaults(suiteName: "app.perch.test.widgetoptions")!
-        suite.removePersistentDomain(forName: "app.perch.test.widgetoptions")
+        let suite = Scratch.defaults("app.perch.test.widgetoptions")
+        suite.removePersistentDomain(forName: Scratch.domain("app.perch.test.widgetoptions"))
         let o = WidgetOptions(defaults: suite)
         #expect(!o.focusUsesDoNotDisturb)
         #expect(o.focusShortcutOn == "Perch Do Not Disturb On" && o.focusShortcutOff == "Perch Do Not Disturb Off")
@@ -276,7 +276,7 @@ struct WidgetPlumbingTests {
         o.clipboardExcludedApps = ["com.apple.TextEdit"]
         let again = WidgetOptions(defaults: suite)
         #expect(again.clipboardExcludedApps == ["com.apple.TextEdit"])
-        suite.removePersistentDomain(forName: "app.perch.test.widgetoptions")
+        suite.removePersistentDomain(forName: Scratch.domain("app.perch.test.widgetoptions"))
     }
 
     // Decision 7: off for existing installs, on for new ones.
@@ -286,9 +286,9 @@ struct WidgetPlumbingTests {
         defer { prefs.featuresOff = saved }
         func run(existing: Bool, features: [Feature] = WidgetOptions.featuresOffForUpgraders) -> [String] {
             let name = "app.perch.test.widgetdefaults"
-            let suite = UserDefaults(suiteName: name)!
-            suite.removePersistentDomain(forName: name)
-            defer { suite.removePersistentDomain(forName: name) }
+            let suite = Scratch.defaults(name)
+            suite.removePersistentDomain(forName: Scratch.domain(name))
+            defer { suite.removePersistentDomain(forName: Scratch.domain(name)) }
             prefs.featuresOff = []
             WidgetOptions(defaults: suite).applyDefaults(to: prefs, isExistingInstall: existing, features: features)
             return prefs.featuresOff
@@ -301,9 +301,9 @@ struct WidgetPlumbingTests {
 
     @Test func defaultsApplyOnlyOnceSoLaterChoicesStick() {
         let name = "app.perch.test.widgetdefaults2"
-        let suite = UserDefaults(suiteName: name)!
-        suite.removePersistentDomain(forName: name)
-        defer { suite.removePersistentDomain(forName: name) }
+        let suite = Scratch.defaults(name)
+        suite.removePersistentDomain(forName: Scratch.domain(name))
+        defer { suite.removePersistentDomain(forName: Scratch.domain(name)) }
         let prefs = Preferences.shared
         let saved = prefs.featuresOff
         defer { prefs.featuresOff = saved }
@@ -318,9 +318,9 @@ struct WidgetPlumbingTests {
 
     @Test func existingInstallIsDetectedFromSavedLayout() {
         let name = "app.perch.test.widgetinstall"
-        let suite = UserDefaults(suiteName: name)!
-        suite.removePersistentDomain(forName: name)
-        defer { suite.removePersistentDomain(forName: name) }
+        let suite = Scratch.defaults(name)
+        suite.removePersistentDomain(forName: Scratch.domain(name))
+        defer { suite.removePersistentDomain(forName: Scratch.domain(name)) }
         #expect(!WidgetOptions.isExistingInstall(defaults: suite))
         suite.set(true, forKey: "hasLaunchedBefore")
         #expect(WidgetOptions.isExistingInstall(defaults: suite))
@@ -330,9 +330,9 @@ struct WidgetPlumbingTests {
     // created, before any launch code runs. A new install must still be seen as new.
     @Test func freshInstallIsNotMistakenForUpgradeAfterPreferencesSaved() {
         let name = "app.perch.test.widgetfresh"
-        let suite = UserDefaults(suiteName: name)!
-        suite.removePersistentDomain(forName: name)
-        defer { suite.removePersistentDomain(forName: name) }
+        let suite = Scratch.defaults(name)
+        suite.removePersistentDomain(forName: Scratch.domain(name))
+        defer { suite.removePersistentDomain(forName: Scratch.domain(name)) }
         for key in ["layout", "design", "pagesRefreshed1", "vitalsPageAdded", "screenTimePage1"] { suite.set(Data(), forKey: key) }
         #expect(!WidgetOptions.isExistingInstall(defaults: suite))
         let prefs = Preferences.shared

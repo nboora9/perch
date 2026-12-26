@@ -4,6 +4,7 @@ import Foundation
 
 // W-7 QA re-check of review fixes F-1, F-2, F-4. Stubs only: no socket, no real agent, temp data only.
 
+extension AgentLogTapTests {
 @Suite("W-7 QA recheck", .serialized)
 @MainActor
 struct W7QARecheckTests {
@@ -103,4 +104,5 @@ struct W7QARecheckTests {
         MediaLog.tap = nil
         #expect(MediaLog.tap == nil)
     }
+}
 }

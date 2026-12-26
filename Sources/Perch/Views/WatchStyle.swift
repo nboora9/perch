@@ -142,8 +142,11 @@ struct RingsTile: View {
 
     private var compact: some View {
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
-            let s = ScreenTimeStats.make(usage.appUsage, now: ctx.date)
+            let lookup = AppTypeLookup.shared
+            let overrides = prefs.appTypeOverrides
+            let s = ScreenTimeStats.make(usage.appUsage, now: ctx.date, typeOf: { lookup.type(of: $0, overrides: overrides) })
             let goal = prefs.screenTimeGoal * 3600
+            let showType = style == .summary && prefs.learnFromUsage && s.today >= 60
             let small = tileSize.map { TileFit($0) == .small } ?? false
             let ring = min(max((tileSize?.height ?? 132) - 44, 56), 120)
             HStack(spacing: 14) {
@@ -156,7 +159,19 @@ struct RingsTile: View {
                     GoalRing(value: s.today / goal, over: s.today > goal, caption: "of \(Int(prefs.screenTimeGoal)) h")
                         .frame(width: ring, height: ring)
                 }
-                if !small { VStack(alignment: .leading, spacing: 4) {
+                if !small { ViewThatFits(in: .vertical) {
+                    if showType { tileText(s, goal: goal, withType: true) }
+                    tileText(s, goal: goal, withType: false)
+                } }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The text column of the standard tile. With the type line it is tried first, and the
+    /// plain column is used when there is no room, so the tile never grows or clips.
+    private func tileText(_ s: ScreenTimeStats, goal: Double, withType: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
                     Text("SCREEN TIME").font(.system(size: 8, weight: .bold)).tracking(0.5)
                         .foregroundStyle(s.today > goal ? PKTint.orange : PKTint.blue)
                     Text(ScreenTimeStats.short(s.today)).font(.system(size: 20, weight: .semibold)).monospacedDigit()
@@ -165,6 +180,7 @@ struct RingsTile: View {
                         Text(abs(d) < 600 ? "About usual" : "\(ScreenTimeStats.short(abs(d))) \(d > 0 ? "more" : "less") than usual")
                             .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.primary.opacity(0.55)).lineLimit(1)
                     }
+                    if withType { TopTypeLine(types: s.todayTypes, total: s.today, size: 9.5) }
                     HStack(spacing: 6) {
                         ForEach(s.apps.prefix(3)) { app in
                             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
@@ -178,9 +194,6 @@ struct RingsTile: View {
                         }
                     }
                     .padding(.top, 2)
-                } }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

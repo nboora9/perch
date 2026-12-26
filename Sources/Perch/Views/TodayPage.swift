@@ -238,7 +238,9 @@ enum PopMenu {
     struct Item {
         let title: String
         let action: (() -> Void)?
-        init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+        /// Shows a checkmark beside the item.
+        var on = false
+        init(_ title: String, on: Bool = false, action: @escaping () -> Void) { self.title = title; self.on = on; self.action = action }
         private init() { title = "-"; action = nil }
         static let separator = Item()
     }
@@ -257,6 +259,7 @@ enum PopMenu {
             guard let action = item.action else { menu.addItem(.separator()); continue }
             let mi = NSMenuItem(title: item.title, action: #selector(Target.run(_:)), keyEquivalent: "")
             mi.tag = actions.count
+            if item.on { mi.state = .on }
             actions.append(action)
             menu.addItem(mi)
         }

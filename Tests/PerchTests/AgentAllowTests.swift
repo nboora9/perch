@@ -19,6 +19,7 @@ private final class LogSink {
     deinit { AgentLog.tap = nil }   // never leave a tap behind for another suite
 }
 
+extension AgentLogTapTests {
 @Suite("AI Agents · Allow", .serialized)
 @MainActor
 struct AgentAllowTests {
@@ -259,9 +260,10 @@ struct AgentAllowTests {
         #expect(AgentHookConfig.installState(root, tool: .codex) == .stale)
     }
 }
+}
 
 // W-9 · log checks that need the shared log tap, so they live in the serialized suite above.
-extension AgentAllowTests {
+extension AgentLogTapTests.AgentAllowTests {
     private func qEvent(_ name: String, _ extra: [String: Any] = [:]) -> [String: Any] {
         var p: [String: Any] = ["hook_event_name": name, "session_id": "q1", "cwd": "/Users/x/proj"]
         for (k, v) in extra { p[k] = v }

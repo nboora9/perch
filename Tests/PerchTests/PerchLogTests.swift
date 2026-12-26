@@ -3,7 +3,7 @@ import Foundation
 @testable import Perch
 
 /// W-8 T-86: the activity log (REQ-14..17).
-@Suite("Perch activity log", .serialized)
+@Suite("Perch activity log", .serialized, .scratch)
 struct PerchLogTests {
     final class Clock { var t = Date(timeIntervalSince1970: 1_800_000_000); func now() -> Date { t } }
 
@@ -14,7 +14,7 @@ struct PerchLogTests {
     }
     /// Each log watches its own private defaults, so other tests changing real settings can't leak in.
     private func make(_ dir: URL, _ c: Clock, defaults: UserDefaults? = nil) -> PerchLog {
-        PerchLog(folder: dir, now: c.now, defaults: defaults ?? UserDefaults(suiteName: "perchlog-\(UUID().uuidString)")!)
+        PerchLog(folder: dir, now: c.now, defaults: defaults ?? Scratch.defaults("perchlog-\(UUID().uuidString)"))
     }
 
     // AC-14: each line is a time plus fixed words; markers from outside never appear.
@@ -63,9 +63,9 @@ struct PerchLogTests {
     // AC-14: a setting change logs its name only, never the value.
     @Test func test_AC14_settingChangeLogsNameNotValue() {
         let suite = "perchlog-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = Scratch.defaults(suite)
         let c = Clock(), dir = folder(), log = make(dir, c, defaults: defaults)
-        defer { try? FileManager.default.removeItem(at: dir); defaults.removePersistentDomain(forName: suite) }
+        defer { try? FileManager.default.removeItem(at: dir); defaults.removePersistentDomain(forName: Scratch.domain(suite)) }
         log.start()
         defaults.set("VALUE-MARKER-123", forKey: "showNowPlaying")
         let text = log.text()

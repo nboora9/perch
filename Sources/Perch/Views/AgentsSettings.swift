@@ -16,6 +16,8 @@ struct AgentsSettingsPane: View {
     @State private var status: [AgentTool: AgentIntegrations.Status] = [:]
     @State private var problem: String?
     @State private var copied = false
+    @State private var copiedCommand = false
+    @State private var copiedInstruction = false
 
     var body: some View {
         // 1. The tools.
@@ -61,10 +63,36 @@ struct AgentsSettingsPane: View {
 
         // 3. Anything else.
         Section {
+            Toggle(isOn: $prefs.agentsResultNotices) {
+                Text("Result notices from agents and scripts")
+                Text("Done, failed or needs your decision, sent with the command below. Failed and decisions show even when AI Agents isn't Important.")
+            }
+            .setting("Result notices from agents and scripts")
+            LabeledContent {
+                Button(copiedCommand ? "Copied" : "Copy") {
+                    Self.copyToPasteboard(Self.resultCommand(launcher: launcherPath))
+                    copiedCommand = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedCommand = false }
+                }
+            } label: {
+                Text("Send a result")
+                Text(Self.resultCommand(launcher: launcherPath)).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            .setting("Send a result")
+            LabeledContent {
+                Button(copiedInstruction ? "Copied" : "Copy") {
+                    Self.copyToPasteboard(Self.agentInstruction(launcher: launcherPath))
+                    copiedInstruction = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedInstruction = false }
+                }
+            } label: {
+                Text("Agent instruction")
+                Text(Self.agentInstruction(launcher: launcherPath)).font(.caption).textSelection(.enabled)
+            }
+            .setting("Agent instruction")
             LabeledContent {
                 Button(copied ? "Copied" : "Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(notifyExample, forType: .string)
+                    Self.copyToPasteboard(notifyExample)
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 }
@@ -76,15 +104,35 @@ struct AgentsSettingsPane: View {
         } header: {
             Text("Other tools")
         } footer: {
-            Footnote("Add it to the end of a build, a test run or any agent: \(Brand.name) says it's done. Add --failed when it went wrong.")
+            Footnote("Add it to the end of a build, a test run or any agent: \(Brand.name) says it's done. Add --failed when it went wrong. Set PERCH_NOTIFY=off in a project or script to keep it quiet.")
         }
         .onAppear(perform: refresh)
     }
 
     /// Works pasted into any shell: $HOME expands inside double quotes.
-    private var notifyExample: String {
-        let path = AgentLink.launcher.path.replacingOccurrences(of: NSHomeDirectory(), with: "$HOME")
-        return "\"\(path)\" notify \"Build finished\""
+    private var launcherPath: String {
+        AgentLink.launcher.path.replacingOccurrences(of: NSHomeDirectory(), with: "$HOME")
+    }
+
+    private var notifyExample: String { "\"\(launcherPath)\" notify \"Build finished\"" }
+
+    /// The three result types, one command each.
+    static func resultCommand(launcher: String) -> String {
+        """
+        "\(launcher)" notify --result success "Ready to commit"
+        "\(launcher)" notify --result failed "Tests failed"
+        "\(launcher)" notify --result needs-decision "Pick a database"
+        """
+    }
+
+    /// One sentence to paste into an agent's own instructions. Only the pasteboard is written.
+    static func agentInstruction(launcher: String) -> String {
+        "When you finish a task, run \"\(launcher)\" notify --result success \"<one short line>\"; use --result failed if the build or tests failed, or --result needs-decision if you need me to decide before you can go on."
+    }
+
+    private static func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private func refresh() {

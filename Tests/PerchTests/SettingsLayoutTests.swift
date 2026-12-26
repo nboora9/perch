@@ -44,6 +44,28 @@ struct SettingsLayoutTests {
     }
 }
 
+@Suite("App types in Settings")
+struct AppTypeSettingsTests {
+    /// AC-13
+    @Test func appTypeSearch() {
+        for words in ["app types", "entertainment", "productivity", "reset app type"] {
+            let hits = SettingsView.search(words).filter { $0.pane == .insights && $0.anchor != nil }
+            #expect(!hits.isEmpty, "\(words)")
+        }
+        #expect(SettingsView.search("entertainment").contains { $0.anchor == "Change an app's type" })
+        #expect(SettingsView.search("reset app type").contains { $0.anchor == "Reset All App Types to Automatic…" })
+    }
+
+    /// AC-14
+    @Test func appTypeHelp() {
+        let foot = SettingsHelp.appTypesFootnote
+        for word in ["Browsers", "this Mac", "Screen Time page"] { #expect(foot.contains(word), "\(word)") }
+        #expect(SettingsHelp.info["Change an app's type"]?.text.contains("Browsers") == true)
+        #expect(SettingsHelp.tips["Change an app's type"] != nil)
+        #expect(SettingsHelp.tips["Reset All App Types to Automatic…"] != nil)
+    }
+}
+
 @Suite("Settings help and restore")
 struct SettingsHelpTests {
     private static let views = URL(fileURLWithPath: #filePath)

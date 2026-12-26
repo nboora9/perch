@@ -22,7 +22,7 @@ final class KeyMoveSpyWindow: NSWindow {
     override func selectPreviousKeyView(_ sender: Any?) { moves.append("previous") }
 }
 
-@Suite("Send feedback window")
+@Suite("Send feedback window", .scratch)
 struct SendFeedbackTests {
     static let sys = SystemInfo(perch: "9.9 (build 99)", macOS: "26.0.0", mac: "Mac99,1")
 
@@ -163,7 +163,7 @@ struct SendFeedbackTests {
     // AC-6 (REQ-6): a marker in the clipboard never reaches the report; with ticks off only the five fields.
     @Test func AC6_clipboardMarkerNeverInReport() {
         let r = Self.rig(); defer { try? FileManager.default.removeItem(at: r.base) }
-        let board = NSPasteboard(name: NSPasteboard.Name("perch-test-\(UUID().uuidString)"))
+        let board = Scratch.pasteboard("perch-test-\(UUID().uuidString)")
         board.setString("MARKER-CLIPBOARD-XYZ", forType: .string)
         r.model.text = "plain words"
         r.model.includeLog = true; r.model.includePicture = true
@@ -225,8 +225,8 @@ struct SendFeedbackTests {
         let reports = base.appendingPathComponent("Reports")
         try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
         let suite = "perch-test-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = Scratch.defaults(suite)
+        defer { defaults.removePersistentDomain(forName: Scratch.domain(suite)) }
         var clock = Date(timeIntervalSince1970: 1_800_000_000)
         let service = ReportService(folder: reports, defaults: defaults, now: { clock }, executable: "Perch")
         #expect(!service.scan())                      // first launch only starts the clock
@@ -452,7 +452,7 @@ struct SendFeedbackTests {
         let folder = base.appendingPathComponent("Reports")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let suite = "perch-test-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = Scratch.defaults(suite)
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         let service = ReportService(folder: folder, defaults: defaults, now: { now }, executable: "Perch")
         _ = service.scan()
@@ -469,7 +469,7 @@ struct SendFeedbackTests {
     // AC-13 (REQ-13): a hang alone is offered once, with no crash box, and nothing of it is bundled.
     @Test func AC13_hangAloneIsOfferedWithNoCrashBox() throws {
         let t = try Self.reportsRig()
-        defer { try? FileManager.default.removeItem(at: t.base); t.defaults.removePersistentDomain(forName: t.suite) }
+        defer { try? FileManager.default.removeItem(at: t.base); t.defaults.removePersistentDomain(forName: Scratch.domain(t.suite)) }
         t.tick()
         _ = try Self.drop("Perch_2026-12-24-101503_Nishants-MacBook-Pro.hang", text: "MARKER-APPLIST Safari Mail", in: t.folder, at: t.clock())
         t.tick()
@@ -491,7 +491,7 @@ struct SendFeedbackTests {
     // AC-13 (REQ-13): a crash with hang, spin and diag files: only the .ips is in the zip; offered once.
     @Test func AC13_onlyCrashFileIsBundled() throws {
         let t = try Self.reportsRig()
-        defer { try? FileManager.default.removeItem(at: t.base); t.defaults.removePersistentDomain(forName: t.suite) }
+        defer { try? FileManager.default.removeItem(at: t.base); t.defaults.removePersistentDomain(forName: Scratch.domain(t.suite)) }
         t.tick()
         let when = t.clock()
         let ips = try Self.drop("Perch-2026-12-24-101503.ips", text: "crash", in: t.folder, at: when)

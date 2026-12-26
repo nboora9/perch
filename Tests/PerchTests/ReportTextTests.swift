@@ -16,7 +16,7 @@ extension BundleInputs {
 }
 
 /// W-8 T-114: the readable report (REQ-19..24).
-@Suite("Report text")
+@Suite("Report text", .scratch)
 struct ReportTextTests {
     static let sys = SystemInfo(perch: "0.9.0 (build 3)", macOS: "27.0.1", mac: "Mac16,12", chip: "Apple M4", memoryGB: 16)
     static let now = BundleInputs.fixedNow
@@ -111,9 +111,9 @@ struct ReportTextTests {
     // AC-21 (REQ-22, REQ-15): plain fixed sentences; pages by name; no setting values; no markers.
     @Test func test_AC21_timelineLinesAreFixedSentences() throws {
         let suite = "reporttext-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = Scratch.defaults(suite)
         defaults.set("MARKER-VALUE", forKey: "hapticFeedback")
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { defaults.removePersistentDomain(forName: Scratch.domain(suite)) }
         let dir = Self.temp(); defer { try? FileManager.default.removeItem(at: dir) }
         let crash = try Self.crashFile(in: dir, modified: Self.at(30))
         let words = ["started version 0.9.0 build 3", "quit", "island opened page: today", "island opened page 3",

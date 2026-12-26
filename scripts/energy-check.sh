@@ -19,6 +19,12 @@
 # use, or with a chat app in front are marked: each adds CPU. For a release check, start it
 # with nothing playing and step away.
 #
+# W-13 result rows: a success card leaves after 9 s and a failed one after 14 s, shorter than a
+# window, so those two rows measure "the card, then the time just after it" and are named so. The
+# needs-decision card stays until put away, so its row measures the card for the whole window and is
+# the AC-13 evidence. Before the probe starts, result notices are turned on and AI agents set to
+# Important; the settings restore on exit puts both back exactly.
+#
 # Exit codes: 0 every state measured and within the limit; 1 a state is over the limit;
 # 2 the check could not run; 3 INCOMPLETE: a state could not be measured (NOT MEASURED).
 
@@ -54,7 +60,8 @@ done
 
 DOMAIN="com.nishant.perch"
 PROBE_APP="$PWD/Perch-Energy.app"
-WORK="$(mktemp -d -t perch-energy)"
+WORK="$(mktemp -d -t perch-energy)" || { echo "Couldn't make a work folder"; exit 2; }
+[ -n "$WORK" ] && [ -d "$WORK" ] || { echo "Couldn't make a work folder"; exit 2; }
 STATE_FILE="${TMPDIR%/}/perch-energy/state.json"
 SETTLE=6
 
@@ -84,23 +91,47 @@ post() { "$POSTER" "$1"; }
 
 WAS_RUNNING=""
 pgrep -f "/Applications/Perch.app/Contents/MacOS/Perch" >/dev/null && WAS_RUNNING=1
-defaults export "$DOMAIN" "$WORK/prefs-backup.plist" || { echo "Couldn't back up settings"; exit 2; }
+BACKUP="$WORK/prefs-backup.plist"
 
-restore() {
-  pkill -f "Perch-Energy.app/Contents/MacOS/Perch" 2>/dev/null
-  sleep 1
-  rm -rf "$HOME/Library/Application Support/Perch/Logs-probe"   # the probe keeps its own log folder
-  defaults import "$DOMAIN" "$WORK/prefs-backup.plist" && echo "==> Settings restored"
+reopen() {
   if [ -n "$WAS_RUNNING" ]; then open -a /Applications/Perch.app && echo "==> Your Perch is running again"; fi
 }
-trap restore EXIT
+
+# From here until the backup is verified, a failure only needs your Perch reopened; nothing has
+# been changed in your settings yet.
+trap 'reopen' EXIT
 trap 'exit 130' INT TERM HUP
 
+# Quit your Perch first so the backup holds everything it saved on the way out.
 echo "==> Quitting your Perch for the check"
 osascript -e 'tell application id "com.nishant.perch" to quit' >/dev/null 2>&1
 sleep 2
 pkill -f "/Applications/Perch.app/Contents/MacOS/Perch" 2>/dev/null
 sleep 1
+
+# `defaults export` exits 0 even when it writes nothing, so the backup must lint as a plist and
+# be a dictionary (a bare string lints fine but `defaults import` rejects it after the delete).
+backup_ok() { plutil -lint -s "$BACKUP" >/dev/null 2>&1 && plutil -convert xml1 -o - "$BACKUP" 2>/dev/null | grep -q '^<dict'; }
+defaults export "$DOMAIN" "$BACKUP" >/dev/null 2>&1
+backup_ok || { echo "Couldn't back up settings; nothing was changed"; exit 2; }
+
+restore() {
+  pkill -f "Perch-Energy.app/Contents/MacOS/Perch" 2>/dev/null
+  sleep 1
+  rm -rf "$HOME/Library/Application Support/Perch/Logs-probe"   # the probe keeps its own log folder
+  # Exact restore: wipe the domain first (the probe has quit), so keys the check added that did
+  # not exist before (agentsResultNotices, featuresImportant, screenTimeStyle, focusUsesDoNotDisturb, clipboardLimit) do not stay behind. Only ever delete when the backup still
+  # lints; otherwise touch nothing.
+  if backup_ok; then
+    defaults delete "$DOMAIN" 2>/dev/null
+    if defaults import "$DOMAIN" "$BACKUP"; then echo "==> Settings restored"
+    else echo "!! Couldn't restore settings; the backup is at $BACKUP"; fi
+  else
+    echo "!! The backup is unreadable, so settings were left as they are; the backup is at $BACKUP"
+  fi
+  reopen
+}
+trap restore EXIT
 
 # Focus must never run the user's real Do Not Disturb Shortcuts: switch the option off before the
 # probe starts (it shares this defaults domain; the trap's `defaults import` puts it back).
@@ -108,6 +139,19 @@ defaults write "$DOMAIN" focusUsesDoNotDisturb -bool false
 # The Clipboard tile pages over the history length (default 4): allow 20 so "20 copies" is true.
 # Restored with everything else by the trap's `defaults import`.
 defaults write "$DOMAIN" clipboardLimit -int 20
+# W-13 result rows: result notices on, and AI agents Important (a success card needs it). Restored
+# with everything else by the trap's `defaults import`.
+defaults write "$DOMAIN" agentsResultNotices -bool true
+if IMPORTANT_NOW="$(defaults read "$DOMAIN" featuresImportant 2>/dev/null)"; then
+  echo "$IMPORTANT_NOW" | grep -qw agents || defaults write "$DOMAIN" featuresImportant -array-add agents
+else
+  defaults write "$DOMAIN" featuresImportant -array vitals meetings agents   # Feature.defaultImportant
+fi
+# The Screen Time page measured in its fullest style (type breakdown and app rows), so the
+# "Screen Time" page rows and "Resting" show what the new type views cost. Restored by the same
+# trap. Note: the probe's post channel has no `addpage:` handler, so the page is measured when
+# the layout (or a starter pack) already has a Screen Time tile; otherwise add one by hand.
+defaults write "$DOMAIN" screenTimeStyle -string detailed
 
 open -n "$PROBE_APP"
 for _ in $(seq 20); do
@@ -142,7 +186,7 @@ not_measured() {   # not_measured "label" "reason": a state that could not be me
   printf "    %-38s %6s   %-12s %s\n" "$1" "-" "NOT MEASURED" "$2"
 }
 measure() {        # measure "label" [page index to keep open]
-  local label="$1" keep="${2:-}"
+  local label="$1" keep="${2:-}" limit="${ROW_LIMIT:-$LIMIT}"
   sleep "$SETTLE"
   kill -0 "$PID" 2>/dev/null || { echo "The probe quit during: $label"; exit 2; }
   local a b pct note="" playing="" reopened=0 fronts="" chunk=5 left="$SECONDS_PER_STATE"
@@ -171,7 +215,7 @@ measure() {        # measure "label" [page index to keep open]
   echo "$fronts" | grep -q -E "claudefordesktop|com.openai.chat" && note="${note:+$note, }chat app in front"
   [ "$reopened" -gt 0 ] && note="${note:+$note, }reopened ${reopened}x"
   local verdict="ok"
-  [ "$(echo "$pct > $LIMIT" | bc)" = 1 ] && verdict="OVER"
+  [ "$(echo "$pct > $limit" | bc)" = 1 ] && verdict="OVER"
   printf "%s\t%s\t%s\t%s\t%s\n" "$label" "$pct" "$verdict" "$note" "$wakes" >>"$RESULTS"
   printf "    %-38s %6s%%  %-4s %6s wake/s  %s\n" "$label" "$pct" "$verdict" "$wakes" "$note"
 }
@@ -212,6 +256,22 @@ measure "Agent waiting for you"
 post "agent:Stop:energy-wait"
 measure "Agent finished, not yet seen"
 post "agent:SessionEnd:energy-wait"
+
+# MARK: W-13 Agent results on the island (AC-13): a success, a failed and a needs-decision result
+# card, each measured while it is showing, judged with the agent limit of 0.8%. A pending decision
+# must add no periodic wake-ups (no polling, no timers). Fixed words only; `notice:clear` puts away
+# any pending decision. Use --seconds 600 for the 10-minute needs-decision run the spec names.
+ROW_LIMIT=0.8
+for kind in success failed needs-decision; do
+  post "notice:$kind"
+  case "$kind" in
+    needs-decision) label="Result card showing for the whole window: needs-decision (AC-13)" ;;
+    *) label="Result card, then the time after it: $kind" ;;
+  esac
+  measure "$label"
+  post "notice:clear"
+done
+ROW_LIMIT=""
 
 # MARK: W-6 Better widgets (Focus, Meeting mode, Clipboard, Today timeline): each at rest, all on, all off.
 # Uses the probe's widget hooks. Never runs real Do Not Disturb Shortcuts (option forced off above);

@@ -2,16 +2,25 @@
 // A tooltip is one short line. An ⓘ is only for the few settings whose name can't say what they do.
 
 enum SettingsHelp {
+    /// Under Insights › App types.
+    static let appTypesFootnote = "Each app's type comes from your choice first. Browsers count as one app and are Other: \(Brand.name) never sees which sites you visit. Otherwise it comes from the category the app's maker gave it, then \(Brand.name)'s own list of common apps, and anything else is Other. Change a type here or from the app's row on the Screen Time page; it applies to every day recorded. Types are worked out on this Mac and nothing is sent. Clearing history keeps your choices."
+
     /// Shown when the pointer rests on a row. Rows without an entry get no tooltip.
     static let tips: [String: String] = [
         // Layout
         "Put Back the Layout from Before": "Undo the last welcome pack and restore your pages",
         "Choose a Welcome Pack": "Start again from a ready-made island; asks before replacing your pages",
+        // Insights
+        "Change an app's type": "Work, Entertainment, Social or Other, for every day recorded",
+        "Reset All App Types to Automatic…": "Forget your choices; time is kept",
         // AI Agents
         "Claude Code": "Adds Perch's hooks to Claude Code's settings; Disconnect takes them out",
         "Codex": "Adds Perch's hooks to Codex; trust them once with /hooks in Codex",
         "Watch the Claude and ChatGPT apps": "Notices a reply finishing while you're in another app",
         "Allow and Deny from the notch": "Answer an agent's request from the notch, with the command shown",
+        "Result notices from agents and scripts": "Show done, failed or needs-your-decision notices sent by an agent or script",
+        "Send a result": "Copy the three result commands: success, failed, needs-decision",
+        "Agent instruction": "Copy one sentence to paste into an agent's instructions",
         "Say when an agent finishes": "A card with what it did, and Open to go to it",
         "Notify from a script": "Run this at the end of any script to hear it's done",
         "Agents": "The tools Perch follows",
@@ -190,6 +199,8 @@ enum SettingsHelp {
 
     /// What the ⓘ beside a setting opens: what it does, its default and what we recommend.
     static let info: [String: (text: String, byDefault: String, recommended: String)] = [
+        "Change an app's type": ("Each app's type comes from your choice first. Browsers count as one app and are Other: Perch never sees which sites you visit. Otherwise it comes from the category the app's maker gave it, then Perch's own list of common apps, and anything else is Other. Types are worked out on this Mac and nothing is sent.",
+                                 "Automatic", "Automatic"),
         "Feel": ("How every animation moves. Smooth eases in and out, Snappy arrives quickly and settles at once, Bouncy overshoots a little.",
                  "Smooth", "Smooth"),
         "Hover speed": ("How quickly the island swells when the pointer arrives. Calm takes longer and is easier on the eye; Snappy feels instant. Off while the hover style is Instant.",

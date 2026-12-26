@@ -4,7 +4,7 @@ import AppKit
 
 /// W-6 T-78 QA: AC-15 gaps (walk every page, no swipe gesture, labels, privacy still applies).
 @MainActor
-@Suite("Clipboard paging QA")
+@Suite("Clipboard paging QA", .scratch)
 struct ClipboardPagingQATests {
     private func clips(_ n: Int) -> [ClipboardStore.Clip] {
         (1...n).map { ClipboardStore.Clip(content: .text("c\($0)")) }
@@ -71,7 +71,7 @@ struct ClipboardPagingQATests {
     @Test func AC15_privateCopiesNeverReachPages() {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("perch-clipqa-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: d) }
-        let pb = NSPasteboard(name: NSPasteboard.Name("app.perch.test.\(UUID().uuidString)"))
+        let pb = Scratch.pasteboard("app.perch.test.\(UUID().uuidString)")
         let store = ClipboardStore(directory: d, pasteboard: pb)
         func copy(_ s: String, extra: String? = nil) {
             pb.clearContents(); pb.setString(s, forType: .string)

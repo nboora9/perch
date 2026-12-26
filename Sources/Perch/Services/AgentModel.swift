@@ -83,6 +83,24 @@ struct AgentWait: Equatable {
     }
 }
 
+/// A result an agent or script sent with `perch-hook notify --result`: done, failed, or waiting for
+/// your decision. Only short, cleaned text; kept in memory, never logged.
+struct AgentNotice: Equatable {
+    enum Kind: String, Equatable { case success, failed, needsDecision = "needs-decision" }
+    var kind: Kind
+    /// Up to 40 characters.
+    var title: String?
+    /// Up to 140 characters, one line.
+    var text: String?
+    /// A needs-decision notice not yet put away; false for the other types.
+    var pending: Bool
+    /// Joined while the session's turn was open (set by the ledger).
+    var duringTurn = false
+
+    static let titleLimit = 40
+    static let textLimit = 140
+}
+
 /// One thing an agent told Perch, the same shape whichever tool said it.
 struct AgentEvent: Equatable {
     enum Kind: Equatable {
@@ -99,6 +117,8 @@ struct AgentEvent: Equatable {
         /// The turn finished; its last words.
         case finished(String?)
         case failed(String?)
+        /// A result sent by `perch-hook notify` (REQ-1).
+        case notice(AgentNotice)
         /// The session closed.
         case ended
     }
@@ -261,18 +281,50 @@ enum AgentHookParser {
         return w
     }
 
+    /// What a `notify` payload's status says. Missing is success; the old words still work.
+    enum NoticeStatus: Equatable {
+        case notice(AgentNotice.Kind)
+        case started
+        /// Not a type Perch knows (REQ-2): nothing is shown.
+        case unknown
+    }
+
+    static func noticeStatus(_ json: [String: Any]) -> NoticeStatus {
+        guard let raw = json["status"] else { return .notice(.success) }
+        guard let word = (raw as? String)?.trimmingCharacters(in: .whitespaces).lowercased() else { return .unknown }
+        switch word {
+        case "", "success", "done": return .notice(.success)
+        case "failed", "error": return .notice(.failed)
+        case "needs-decision", "needs", "input", "waiting": return .notice(.needsDecision)
+        case "started", "working": return .started
+        default: return .unknown
+        }
+    }
+
+    /// One short line: cleaned (no control or bidi characters, no line breaks, one space between
+    /// words), cut to `limit` characters including the "…". Nil when nothing is left.
+    static func oneLine(_ s: String, limit: Int) -> String? {
+        let line = clean(s)
+        guard !line.isEmpty else { return nil }
+        if line.count <= limit { return line }
+        return String(line.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
     /// `perch notify "Build finished"`, with an optional status and title.
     private static func parseNotify(_ json: [String: Any]) -> AgentEvent? {
         let message = (json["message"] as? String).map(clean) ?? ""
         let title = (json["title"] as? String).map(clean)
         guard !message.isEmpty || title?.isEmpty == false else { return nil }
         let session = title?.isEmpty == false ? title! : "notify"
-        let text = message.isEmpty ? nil : message
-        switch json["status"] as? String {
-        case "failed", "error": return AgentEvent(tool: .script, session: session, cwd: nil, kind: .failed(text))
-        case "needs", "input", "waiting": return AgentEvent(tool: .script, session: session, cwd: nil, kind: .needsInput(text ?? session))
-        case "started", "working": return AgentEvent(tool: .script, session: session, cwd: nil, kind: .started)
-        default: return AgentEvent(tool: .script, session: session, cwd: nil, kind: .finished(text))
+        switch noticeStatus(json) {
+        case .unknown: return nil
+        case .started: return AgentEvent(tool: .script, session: session, cwd: nil, kind: .started)
+        case .notice(let kind):
+            let n = AgentNotice(kind: kind,
+                                title: (json["title"] as? String).flatMap { oneLine($0, limit: AgentNotice.titleLimit) },
+                                text: (json["message"] as? String).flatMap { oneLine($0, limit: AgentNotice.textLimit) },
+                                pending: kind == .needsDecision)
+            return AgentEvent(tool: .script, session: session, cwd: nil, kind: .notice(n))
         }
     }
 
@@ -361,6 +413,13 @@ struct AgentSession: Identifiable, Equatable {
     static let trailLength = 6
     /// What it is halted on, while it is. Never kept once the wait clears.
     var wait: AgentWait?
+    /// The full folder the agent works in, from its hook events. Memory only, never logged.
+    var cwd: String?
+    /// The latest result notice of this turn.
+    var notice: AgentNotice?
+
+    /// Halted on a wait, or on a needs-decision notice not yet put away.
+    var isHalted: Bool { wait != nil || notice?.pending == true }
 
     var title: String { project.isEmpty ? tool.name : "\(tool.name) · \(project)" }
 }
@@ -390,6 +449,8 @@ struct AgentLedger: Equatable {
         if case .ended = e.kind {
             // A closed session that finished stays listed so its result can still be read.
             sessions.removeAll { $0.id == e.key && ($0.state == .working || $0.state == .waiting) }
+            // One that stays listed keeps its words, but a decision can no longer be pending.
+            if let i = sessions.firstIndex(where: { $0.id == e.key }) { sessions[i].notice?.pending = false }
             answered[e.key] = nil
             return (nil, hadWait ? .cleared : .none)
         }
@@ -402,7 +463,7 @@ struct AgentLedger: Equatable {
         }
         var s = existing
             ?? AgentSession(id: e.key, tool: e.tool, project: AgentHookParser.project(e.cwd), state: .working, since: now)
-        if let cwd = e.cwd, !cwd.isEmpty { s.project = AgentHookParser.project(cwd) }
+        if let cwd = e.cwd, !cwd.isEmpty { s.project = AgentHookParser.project(cwd); s.cwd = cwd }
         if let b = host.bundle { s.hostBundle = b }
         if let p = host.pid { s.hostPID = p }
         let was = s.state
@@ -416,7 +477,7 @@ struct AgentLedger: Equatable {
         var shown = false
         switch e.kind {
         case .started:
-            s.state = .working; s.line = nil; s.turnStarted = now; s.seen = false; s.wait = nil
+            s.state = .working; s.line = nil; s.turnStarted = now; s.seen = false; s.wait = nil; s.notice = nil
             s.step = nil; s.stepDetail = nil; s.stepAt = nil; s.steps = 0; s.trail = []
         case .resumed:
             // A step of a turn in progress. A late tool event never reopens a finished turn,
@@ -461,8 +522,22 @@ struct AgentLedger: Equatable {
             }
             s.state = .waiting; s.line = nil; s.seen = false; s.wait = n; shown = true
             if s.turnStarted == nil { s.turnStarted = now }
+        case .notice(var n):
+            if AgentTool.hooked.contains(s.tool) {
+                // Joined to a followed session: the agent is still working; only its result is recorded.
+                n.duringTurn = s.state == .working || s.state == .waiting
+            } else {
+                switch n.kind {
+                case .success: s.state = .done
+                case .failed: s.state = .failed
+                case .needsDecision: s.state = .waiting; s.wait = nil
+                }
+                s.line = n.text
+            }
+            s.notice = n; s.seen = false
         case .finished(let text):
-            s.state = .done; s.line = AgentHookParser.summary(text); s.seen = false; s.wait = nil
+            s.state = .done; s.seen = false; s.wait = nil
+            s.line = s.notice?.duringTurn == true ? (s.notice?.text ?? AgentHookParser.summary(text)) : AgentHookParser.summary(text)
         case .failed(let text):
             s.state = .failed; s.line = AgentHookParser.summary(text) ?? "Stopped with an error"; s.seen = false; s.wait = nil
         case .ended:
@@ -478,10 +553,55 @@ struct AgentLedger: Equatable {
     /// not waiting on something are left alone. True when a wait was cleared.
     @discardableResult
     mutating func endWaiting(_ id: String) -> Bool {
-        guard let s = sessions.first(where: { $0.id == id }), s.wait != nil else { return false }
+        guard let i = sessions.firstIndex(where: { $0.id == id }), sessions[i].isHalted else { return false }
+        let s = sessions[i]
+        if s.wait == nil, s.state == .done || s.state == .failed {
+            // Only a decision was pending: the finished session stays listed, the decision is over.
+            sessions[i].notice?.pending = false
+            return true
+        }
         sessions.removeAll { $0.id == id }
         answered[id] = nil
         return true
+    }
+
+    /// A needs-decision notice was opened or closed: it is no longer pending, the result counts as
+    /// seen. A script session that was waiting for it is done. True when a decision was pending.
+    @discardableResult
+    mutating func putAway(_ id: String) -> Bool {
+        guard let i = sessions.firstIndex(where: { $0.id == id }) else { return false }
+        sessions[i].seen = true
+        guard sessions[i].notice?.pending == true else { return false }
+        sessions[i].notice?.pending = false
+        if !AgentTool.hooked.contains(sessions[i].tool), sessions[i].state == .waiting { sessions[i].state = .done }
+        return true
+    }
+
+    /// Where a notice from `cwd` belongs: the key of the followed Claude Code or Codex session in
+    /// that exact folder, in the same app. `ambiguous` when several turns are open there.
+    func joinResult(cwd: String?, host: (bundle: String?, pid: Int32?),
+                    normalize: (String) -> String = AgentLedger.normalizePath) -> (target: String?, ambiguous: Bool) {
+        guard let cwd, !cwd.isEmpty, host.bundle != nil || host.pid != nil else { return (nil, false) }
+        let folder = normalize(cwd)
+        let candidates = sessions.filter { s in
+            guard AgentTool.hooked.contains(s.tool), let c = s.cwd, normalize(c) == folder else { return false }
+            if let a = s.hostPID, let b = host.pid { return a == b }
+            if let a = s.hostBundle, let b = host.bundle { return a == b }
+            return false
+        }
+        let open = candidates.filter { $0.state == .working || $0.state == .waiting }
+        if open.count == 1 { return (open[0].id, false) }
+        if open.count > 1 { return (nil, true) }
+        return (candidates.max { $0.since < $1.since }?.id, false)
+    }
+
+    func joinTarget(cwd: String?, host: (bundle: String?, pid: Int32?),
+                    normalize: (String) -> String = AgentLedger.normalizePath) -> String? {
+        joinResult(cwd: cwd, host: host, normalize: normalize).target
+    }
+
+    static func normalizePath(_ p: String) -> String {
+        URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     mutating func markSeen(_ id: String? = nil) {
@@ -508,12 +628,13 @@ struct AgentLedger: Equatable {
     }
 
     var working: Int { sessions.filter { $0.state == .working }.count }
-    var waiting: Int { sessions.filter { $0.state == .waiting }.count }
+    var waiting: Int { sessions.filter { $0.state == .waiting || $0.notice?.pending == true }.count }
     /// Finished and not looked at yet.
     var unseenDone: Int { sessions.filter { ($0.state == .done || $0.state == .failed) && !$0.seen }.count }
     /// Waiting first, then working, then the newest results.
     var ordered: [AgentSession] {
         func rank(_ s: AgentSession) -> Int {
+            if s.isHalted { return 0 }
             switch s.state { case .waiting: return 0; case .working: return 1; case .failed: return 2; case .done: return 3 }
         }
         return sessions.sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0.since > $1.since }

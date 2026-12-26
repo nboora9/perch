@@ -80,7 +80,9 @@ enum AgentHookClient {
         let tool = args.first.flatMap(AgentTool.init(rawValue:)) ?? .script
         var payload: [String: Any]
         if tool == .script {
-            payload = notifyPayload(Array(args.dropFirst()))
+            // PERCH_NOTIFY=off: nothing is sent, nothing is printed.
+            guard let p = notifyPayload(Array(args.dropFirst())) else { exit(0) }
+            payload = p
         } else {
             let data = FileHandle.standardInput.readDataToEndOfFile()
             payload = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
@@ -131,21 +133,40 @@ enum AgentHookClient {
         return true
     }
 
-    /// `perch-hook notify "Build finished"` or `perch-hook notify --failed --title Deploy "It broke"`.
-    static func notifyPayload(_ args: [String]) -> [String: Any] {
-        var status = "done", title: String?, words: [String] = []
+    /// `perch-hook notify --result failed --title Deploy "It broke"`. Old flags are aliases:
+    /// `--failed`/`--error` = failed, `--needs`/`--waiting` = needs-decision, no flag = success.
+    /// Returns nil when `PERCH_NOTIFY` is exactly `off` (send nothing, exit 0). An unknown result
+    /// type gives `["status": "unknown"]` alone, so no text or folder leaves the process.
+    static func notifyPayload(_ args: [String],
+                              env: [String: String] = ProcessInfo.processInfo.environment,
+                              cwd: String = FileManager.default.currentDirectoryPath) -> [String: Any]? {
+        if env["PERCH_NOTIFY"] == "off" { return nil }
+        var status = "success", unknown = false, title: String?, words: [String] = []
+        func result(_ value: String?) {
+            switch value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "success": status = "success"; unknown = false
+            case "failed": status = "failed"; unknown = false
+            case "needs-decision": status = "needs-decision"; unknown = false
+            default: unknown = true
+            }
+        }
         var i = 0
         while i < args.count {
-            switch args[i] {
-            case "--failed", "--error": status = "failed"
-            case "--needs", "--waiting": status = "needs"
-            case "--started", "--working": status = "started"
+            let arg = args[i]
+            switch arg {
+            case "--result":
+                if i + 1 < args.count { i += 1; result(args[i]) } else { result(nil) }
+            case "--failed", "--error": status = "failed"; unknown = false
+            case "--needs", "--waiting": status = "needs-decision"; unknown = false
+            case "--started", "--working": status = "started"; unknown = false
             case "--title" where i + 1 < args.count: i += 1; title = args[i]
-            default: words.append(args[i])
+            default:
+                if arg.hasPrefix("--result=") { result(String(arg.dropFirst("--result=".count))) } else { words.append(arg) }
             }
             i += 1
         }
-        var out: [String: Any] = ["status": status, "message": words.joined(separator: " ")]
+        if unknown { return ["status": "unknown"] }
+        var out: [String: Any] = ["status": status, "message": words.joined(separator: " "), "cwd": cwd]
         if let title { out["title"] = title }
         return out
     }

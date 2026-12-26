@@ -187,6 +187,11 @@ final class Preferences: ObservableObject {
     @Published var vitalsRepeatHours: Double { didSet { d.set(vitalsRepeatHours, forKey: "vitalsRepeatHours") } }
     /// Bundle ID (or app name) → VitalsAppRule.
     @Published var vitalsAppRules: [String: String] { didSet { d.set(vitalsAppRules, forKey: "vitalsAppRules") } }
+    /// The user's choice of Screen Time type per app (bundle id to AppType raw value). Local only.
+    @Published var appTypeOverrides: [String: String] { didSet { d.set(appTypeOverrides, forKey: "appTypeOverrides") } }
+    /// nil goes back to the automatic type.
+    func setAppType(_ type: AppType?, for id: String) { appTypeOverrides = AppTypes.applying(type, for: id, to: appTypeOverrides) }
+    func resetAppTypes() { appTypeOverrides = [:] }
     @Published var vitalsHistoryDays: Int { didSet { d.set(vitalsHistoryDays, forKey: "vitalsHistoryDays") } }
     @Published var vitalsRestartFirst: Bool { didSet { d.set(vitalsRestartFirst, forKey: "vitalsRestartFirst") } }
     @Published var vitalsAllowForceQuit: Bool { didSet { d.set(vitalsAllowForceQuit, forKey: "vitalsAllowForceQuit") } }
@@ -291,6 +296,8 @@ final class Preferences: ObservableObject {
     @Published var agentsApproveFromNotch: Bool { didSet { d.set(agentsApproveFromNotch, forKey: "agentsApproveFromNotch") } }
     /// Say when an agent finishes, with what it did.
     @Published var agentsShowDone: Bool { didSet { d.set(agentsShowDone, forKey: "agentsShowDone") } }
+    /// Result notices (done, failed, needs your decision) sent with `perch-hook notify --result`.
+    @Published var agentsResultNotices: Bool { didSet { d.set(agentsResultNotices, forKey: "agentsResultNotices") } }
     /// What the island's right side shows while agents work on their own.
     @Published var agentsWing: AgentWingStyle { didSet { d.set(agentsWing.rawValue, forKey: "agentsWing") } }
     /// Watch the Claude and ChatGPT apps for a reply finishing.
@@ -456,6 +463,7 @@ final class Preferences: ObservableObject {
         vitalsWarnHeat = d.object(forKey: "vitalsWarnHeat") == nil ? true : d.bool(forKey: "vitalsWarnHeat")
         vitalsRepeatHours = d.object(forKey: "vitalsRepeatHours") == nil ? 1 : d.double(forKey: "vitalsRepeatHours")
         vitalsAppRules = d.dictionary(forKey: "vitalsAppRules") as? [String: String] ?? [:]
+        appTypeOverrides = d.dictionary(forKey: "appTypeOverrides") as? [String: String] ?? [:]
         vitalsHistoryDays = d.object(forKey: "vitalsHistoryDays") == nil ? 7 : d.integer(forKey: "vitalsHistoryDays")
         vitalsRestartFirst = d.object(forKey: "vitalsRestartFirst") == nil ? true : d.bool(forKey: "vitalsRestartFirst")
         vitalsAllowForceQuit = d.object(forKey: "vitalsAllowForceQuit") == nil ? true : d.bool(forKey: "vitalsAllowForceQuit")
@@ -466,6 +474,7 @@ final class Preferences: ObservableObject {
         featuresImportant = Self.importantFeatures(d)
         agentsApproveFromNotch = d.object(forKey: "agentsApproveFromNotch") == nil ? true : d.bool(forKey: "agentsApproveFromNotch")
         agentsShowDone = d.object(forKey: "agentsShowDone") == nil ? true : d.bool(forKey: "agentsShowDone")
+        agentsResultNotices = d.object(forKey: "agentsResultNotices") == nil ? true : d.bool(forKey: "agentsResultNotices")
         agentsWing = AgentWingStyle(rawValue: d.string(forKey: "agentsWing") ?? "") ?? .bird
         agentsWatchChatApps = d.object(forKey: "agentsWatchChatApps") == nil ? true : d.bool(forKey: "agentsWatchChatApps")
         voiceHotkey = d.object(forKey: "voiceHotkey") == nil ? true : d.bool(forKey: "voiceHotkey")

@@ -3,7 +3,7 @@ import AppKit
 import CoreAudio
 @testable import Perch
 
-@Suite("Add-ons", .serialized)
+@Suite("Add-ons", .serialized, .scratch)
 struct AddOnTests {
     @Test func everyAddOnExplainsItself() {
         #expect(AddOn.allCases.count == 5)   // AC-43: cut and paste is gone
@@ -104,8 +104,8 @@ struct AddOnTests {
     // AC-1 / REQ-2: a fresh defaults domain has every add-on off.
     @MainActor @Test func freshInstallHasAddOnsOff() {
         let name = "perch.test.fresh.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        defer { d.removePersistentDomain(forName: name) }
+        let d = Scratch.defaults(name)
+        defer { d.removePersistentDomain(forName: Scratch.domain(name)) }
         #expect(d.stringArray(forKey: "addonsOn") == nil)
         // Same expression Preferences uses at launch.
         #expect((d.stringArray(forKey: "addonsOn") ?? []).isEmpty)
@@ -224,8 +224,8 @@ struct AddOnTests {
         let cases: [Any?] = [nil, [String](), "finderCut", 7, ["a": "b"], [1, 2], [Any]()]
         for value in cases {
             let name = "perch.test.malformed.\(UUID().uuidString)"
-            let d = UserDefaults(suiteName: name)!
-            defer { d.removePersistentDomain(forName: name) }
+            let d = Scratch.defaults(name)
+            defer { d.removePersistentDomain(forName: Scratch.domain(name)) }
             if let value { d.set(value, forKey: "addonsOn") }
             let saved = Preferences.readAddonsOn(d)   // Preferences' own read
             let center = AddOnCenter()

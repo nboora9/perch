@@ -12,12 +12,12 @@ private final class FakeRunner: ShortcutRunner {
 }
 
 @MainActor
-@Suite("Focus widget", .serialized)
+@Suite("Focus widget", .serialized, .scratch)
 struct FocusTests {
     private func rig(dnd: Bool = true, focusOn: String? = nil, readable: Bool = true)
         -> (FocusController, ActivityCenter, FakeRunner, UserDefaults) {
         let suite = "focus-test-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: suite)!
+        let d = Scratch.defaults(suite)
         let o = WidgetOptions(defaults: d)
         o.focusUsesDoNotDisturb = dnd
         o.focusShortcutOn = "On"
@@ -138,7 +138,7 @@ struct FocusTests {
     // AC-2: with the feature off nothing listens.
     @Test func AC2_featureOffMeansNoListening() {
         let subject = CurrentValueSubject<Bool, Never>(false)
-        let d = UserDefaults(suiteName: "focus-test-\(UUID().uuidString)")!
+        let d = Scratch.defaults("focus-test-\(UUID().uuidString)")
         let o = WidgetOptions(defaults: d)
         o.focusUsesDoNotDisturb = true
         let runner = FakeRunner()
@@ -194,10 +194,10 @@ private final class SlowRunner: ShortcutRunner {
 }
 
 @MainActor
-@Suite("Focus Do Not Disturb never left on", .serialized)
+@Suite("Focus Do Not Disturb never left on", .serialized, .scratch)
 struct FocusDNDSafetyTests {
     private func make(runner: ShortcutRunner, held: Box? = nil, offMain: Bool = false) -> (FocusController, ActivityCenter, UserDefaults) {
-        let d = UserDefaults(suiteName: "focus-dnd-\(UUID().uuidString)")!
+        let d = Scratch.defaults("focus-dnd-\(UUID().uuidString)")
         let o = WidgetOptions(defaults: d)
         o.focusUsesDoNotDisturb = true
         o.focusShortcutOn = "On"
@@ -313,7 +313,7 @@ struct FocusDNDSafetyTests {
     // AC-8 / S12: an Off that never completes must not block the next block's On once the feature comes back.
     @Test func AC8_featureOffClearsHungOff() {
         let subject = CurrentValueSubject<Bool, Never>(true)
-        let d = UserDefaults(suiteName: "focus-hung-\(UUID().uuidString)")!
+        let d = Scratch.defaults("focus-hung-\(UUID().uuidString)")
         let o = WidgetOptions(defaults: d)
         o.focusUsesDoNotDisturb = true
         o.focusShortcutOn = "On"
@@ -369,7 +369,7 @@ struct FocusDNDSafetyTests {
 
     // AC-8 / S15: Perch quit while On was running; the next launch counts that as "Perch turned it on" and runs Off.
     @Test func AC8_leftoverMarkerAtLaunchRunsOff() {
-        let d = UserDefaults(suiteName: "focus-marker-\(UUID().uuidString)")!
+        let d = Scratch.defaults("focus-marker-\(UUID().uuidString)")
         d.set(true, forKey: "dndTurningOn")
         let o = WidgetOptions(defaults: d)
         o.focusUsesDoNotDisturb = true

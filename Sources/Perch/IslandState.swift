@@ -195,8 +195,12 @@ final class IslandState: ObservableObject {
     /// After a hover brings the card back it folds again this soon (and only once the pointer
     /// has left, as the fold retries while the pointer is on the island).
     static var hoverRefold: TimeInterval = 2
-    /// Wait cards you put away yourself: a hover doesn't bring those back. Session keys only.
-    private var closedWaits: Set<String> = []
+    /// Wait cards you put away yourself: a hover doesn't bring those back. Kept per session AND
+    /// per kind (a question, a needs-decision notice), so clearing one doesn't wipe the other's mark.
+    private struct ClosedWait: Hashable { let session: String; let decision: Bool }
+    private var closedWaits: Set<ClosedWait> = []
+    /// Test hook: the sessions with any closed wait mark.
+    var closedWaitSessions: Set<String> { Set(closedWaits.map(\.session)) }
     /// The lock or unlock moment playing right now.
     @Published var moment: Moment?
     /// A file is being dragged near this island: it opens into a drop target to catch it.
@@ -478,12 +482,12 @@ final class IslandState: ObservableObject {
         agentCardWork?.cancel()
         // Another kind of card (a result, a request) doesn't lose the folded wait.
         if card.halts || foldedWait?.session.id == card.session.id { foldedWait = nil }
-        if card.halts { closedWaits.remove(card.session.id) }
+        if card.halts { closedWaits.remove(ClosedWait(session: card.session.id, decision: card.kind == .result(.needsDecision))) }
         withAnimation(.island) { agentCard = card }
         // A request stays until it's answered. A card for something that halts the agent stays
         // until it clears, but folds into the waiting count after a minute (one shot).
         if card.halts { scheduleFold(card.id, after: Self.foldDelay); return }
-        let stay: TimeInterval? = card.kind == .approval ? nil : (card.kind == .done ? 9 : 14)
+        let stay: TimeInterval? = card.kind == .approval ? nil : (card.kind == .done || card.kind == .result(.success) ? 9 : 14)
         guard let stay else { return }
         scheduleCardDismiss(card.id, after: stay)
     }
@@ -511,7 +515,7 @@ final class IslandState: ObservableObject {
         guard agentCard == nil, !isOpenPanel else { return false }
         var found = foldedWait
         if let f = found, !stillWaiting(f.session.id) { foldedWait = nil; found = nil }
-        guard let card = found ?? fallback(closedWaits) else { return false }
+        guard let card = found ?? fallback(closedWaitSessions) else { return false }
         showAgentCard(card)
         if byHover { scheduleFold(card.id, after: Self.hoverRefold) }
         return true
@@ -559,16 +563,26 @@ final class IslandState: ObservableObject {
 
     /// The session's wait is over: a wait card for it goes.
     func dismissAgentCard(session key: String) {
-        if foldedWait?.session.id == key { foldedWait = nil }
-        closedWaits.remove(key)
+        if let f = foldedWait, f.session.id == key, f.kind == .question { foldedWait = nil }
+        closedWaits.remove(ClosedWait(session: key, decision: false))
         guard let card = agentCard, card.kind == .question, card.session.id == key else { return }
+        agentCardWork?.cancel()
+        withAnimation(.island) { agentCard = nil }
+    }
+
+    /// A needs-decision notice is over (put away, a new prompt, the session or its app ended):
+    /// its folded card and its open card go. A wait card of the same session stays.
+    func dismissDecisionCard(session key: String) {
+        if let f = foldedWait, f.session.id == key, f.kind == .result(.needsDecision) { foldedWait = nil }
+        closedWaits.remove(ClosedWait(session: key, decision: true))
+        guard let card = agentCard, card.kind == .result(.needsDecision), card.session.id == key else { return }
         agentCardWork?.cancel()
         withAnimation(.island) { agentCard = nil }
     }
 
     func dismissAgentCard(_ id: UUID? = nil) {
         guard let card = agentCard, id == nil || card.id == id || card.approvalID == id else { return }
-        if card.halts { closedWaits.insert(card.session.id) }
+        if card.halts { closedWaits.insert(ClosedWait(session: card.session.id, decision: card.kind == .result(.needsDecision))) }
         if foldedWait?.session.id == card.session.id { foldedWait = nil }
         agentCardWork?.cancel()
         withAnimation(.island) { agentCard = nil }

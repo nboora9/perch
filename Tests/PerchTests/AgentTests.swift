@@ -34,11 +34,12 @@ struct AgentHookParserTests {
     }
 
     @Test func notifyFromAScript() {
-        let done = AgentHookParser.parse(tool: .script, AgentHookClient.notifyPayload(["Build", "finished"]))
-        #expect(done?.kind == .finished("Build finished"))
-        let failed = AgentHookParser.parse(tool: .script, AgentHookClient.notifyPayload(["--failed", "--title", "Deploy", "It broke"]))
-        #expect(failed?.kind == .failed("It broke") && failed?.session == "Deploy")
-        #expect(AgentHookParser.parse(tool: .script, AgentHookClient.notifyPayload([])) == nil)
+        let done = AgentHookParser.parse(tool: .script, AgentHookClient.notifyPayload(["Build", "finished"])!)
+        // W-13: a script's finished is a result notice now.
+        #expect(done?.kind == .notice(AgentNotice(kind: .success, title: nil, text: "Build finished", pending: false)))
+        let failed = AgentHookParser.parse(tool: .script, AgentHookClient.notifyPayload(["--failed", "--title", "Deploy", "It broke"])!)
+        #expect(failed?.kind == .notice(AgentNotice(kind: .failed, title: "Deploy", text: "It broke", pending: false)) && failed?.session == "Deploy")
+        #expect(AgentHookParser.parse(tool: .script, AgentHookClient.notifyPayload([])!) == nil)
     }
 
     @Test func aSummaryIsTheFirstRealLineWithoutMarkdown() {

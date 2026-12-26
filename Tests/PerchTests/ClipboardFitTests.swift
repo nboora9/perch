@@ -7,10 +7,10 @@ import AppKit
 /// pins are saved atomically and tests never touch the real pins folder, and the privacy wording
 /// is true (decision 8). Private temp folders and pasteboards only.
 @MainActor
-@Suite("Clipboard fit and privacy", .serialized)
+@Suite("Clipboard fit and privacy", .serialized, .scratch)
 struct ClipboardFitTests {
     private func store(copies: Int, pins: Int, dir: URL) -> ClipboardStore {
-        let pb = NSPasteboard(name: NSPasteboard.Name("app.perch.test.\(UUID().uuidString)"))
+        let pb = Scratch.pasteboard("app.perch.test.\(UUID().uuidString)")
         let s = ClipboardStore(directory: dir, pasteboard: pb)
         let saved = Preferences.shared.clipboardLimit
         Preferences.shared.clipboardLimit = 20
@@ -92,7 +92,7 @@ struct ClipboardFitTests {
         #expect(names == ["pins.json"], "no temporary files left: \(names)")
         let attrs = try FileManager.default.attributesOfItem(atPath: d.appendingPathComponent("pins.json").path)
         #expect((attrs[.posixPermissions] as? Int) == 0o600)
-        let again = ClipboardStore(directory: d, pasteboard: NSPasteboard(name: NSPasteboard.Name("app.perch.test.\(UUID().uuidString)")))
+        let again = ClipboardStore(directory: d, pasteboard: Scratch.pasteboard("app.perch.test.\(UUID().uuidString)"))
         #expect(again.pinned.count == 2)
         let src = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/PerchTests/ClipboardFitTests.swift", with: "Sources/Perch/Services/ClipboardStore.swift"), encoding: .utf8)
         #expect(src.contains("replaceItemAt"))

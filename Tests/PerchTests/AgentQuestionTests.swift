@@ -336,9 +336,9 @@ struct AgentQuestionTests {
         c.approveFromNotch = { false }
         c.injectRequest(tool: .claudeCode, payload: perm("Bash", "s2"), host: ("com.apple.Terminal", nil), channel: StubChannel())
         #expect(cards.value.last?.kind == .question && cards.value.last?.halts == false)
-        // perch notify --needs too.
+        // perch notify --needs is a needs-decision result now (W-13: legacy flags are aliases).
         c.inject(tool: .script, payload: ["message": "Look", "title": "Job", "status": "needs"])
-        #expect(cards.value.last?.kind == .question && cards.value.last?.halts == false)
+        #expect(cards.value.last?.kind == .result(.needsDecision) && cards.value.last?.halts == true)
     }
 
     // T-144 S-2: a helper's tool never clears a question or plan, even without an id.

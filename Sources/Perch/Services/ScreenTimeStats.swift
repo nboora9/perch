@@ -8,6 +8,14 @@ struct ScreenTimeStats: Equatable {
         let seconds: Double
         /// The hour of today this app was used most.
         let peakHour: Int
+        /// The app's type (Work, Entertainment, Social, Other).
+        var type: AppType = .other
+    }
+
+    struct TypeTime: Equatable, Identifiable {
+        let type: AppType
+        let seconds: Double
+        var id: AppType { type }
     }
 
     struct Day: Equatable {
@@ -30,6 +38,11 @@ struct ScreenTimeStats: Equatable {
     let previousWeek: Double?
     /// Today's busiest hour.
     let peakHour: Int?
+    /// Today's time per type, largest first (a tie keeps AppType.allCases order); only types with time.
+    /// Adds up to `today`: apps under 30 s count here, ignored apps don't.
+    let todayTypes: [TypeTime]
+    /// The same over `week`; adds up to `weekTotal`.
+    let weekTypes: [TypeTime]
 
     var weekTotal: Double { week.reduce(0) { $0 + $1.seconds } }
 
@@ -47,7 +60,13 @@ struct ScreenTimeStats: Equatable {
     }
 
     static func make(_ usage: [String: [String: [Int: Double]]], ignored: Set<String> = UsageStore.ignoredApps,
-                     now: Date = Date(), calendar: Calendar = .current) -> ScreenTimeStats {
+                     now: Date = Date(), calendar: Calendar = .current,
+                     typeOf: (String) -> AppType = { _ in .other }) -> ScreenTimeStats {
+        var typeCache: [String: AppType] = [:]
+        func kind(_ id: String) -> AppType {
+            if let t = typeCache[id] { return t }
+            let t = typeOf(id); typeCache[id] = t; return t
+        }
         func key(_ d: Date) -> String {
             let c = calendar.dateComponents([.year, .month, .day], from: d)
             return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -65,7 +84,15 @@ struct ScreenTimeStats: Equatable {
         let todayApps = apps(now)
         var hourly = Array(repeating: 0.0, count: 24)
         for hours in todayApps.values { for (h, s) in hours where (0..<24).contains(h) { hourly[h] += s } }
+        let rawHourly = hourly
         hourly = hourly.map { min($0, 3600) }
+        var todayByType: [AppType: Double] = [:]
+        for (id, hours) in todayApps {
+            for (h, s) in hours where (0..<24).contains(h) {
+                let f = rawHourly[h] > 3600 ? 3600 / rawHourly[h] : 1
+                todayByType[kind(id), default: 0] += s * f
+            }
+        }
         var list: [App] = []
         for (id, hours) in todayApps {
             let seconds = hours.values.reduce(0, +)
@@ -73,7 +100,7 @@ struct ScreenTimeStats: Equatable {
             // The busiest hour; on a tie, the earlier one.
             var peak = hour, best = -1.0
             for h in hours.keys.sorted() where hours[h]! > best { best = hours[h]!; peak = h }
-            list.append(App(id: id, seconds: seconds, peakHour: peak))
+            list.append(App(id: id, seconds: seconds, peakHour: peak, type: kind(id)))
         }
         list.sort { $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds }
 
@@ -96,6 +123,16 @@ struct ScreenTimeStats: Equatable {
             guard let d = calendar.date(byAdding: .day, value: -back, to: start) else { return nil }
             return Day(date: d, seconds: back == 0 ? hourly.reduce(0, +) : total(d))
         }
+        var weekByType = todayByType
+        for back in 1...6 {
+            guard let d = calendar.date(byAdding: .day, value: -back, to: start) else { continue }
+            for (id, hours) in apps(d) { weekByType[kind(id), default: 0] += hours.values.reduce(0, +) }
+        }
+        func ranked(_ m: [AppType: Double]) -> [TypeTime] {
+            AppType.allCases.compactMap { t in (m[t] ?? 0) > 0 ? TypeTime(type: t, seconds: m[t]!) : nil }
+                .enumerated().sorted { $0.element.seconds == $1.element.seconds ? $0.offset < $1.offset : $0.element.seconds > $1.element.seconds }
+                .map(\.element)
+        }
         let before: [Double] = (7..<14).compactMap { back in
             calendar.date(byAdding: .day, value: -back, to: start).map(total)
         }
@@ -108,8 +145,26 @@ struct ScreenTimeStats: Equatable {
             usualByNow: earlier.isEmpty ? nil : earlier.reduce(0, +) / Double(earlier.count),
             week: week,
             previousWeek: before.contains { $0 > 0 } ? before.reduce(0, +) : nil,
-            peakHour: (peak.map { hourly[$0] } ?? 0) > 0 ? peak : nil
+            peakHour: (peak.map { hourly[$0] } ?? 0) > 0 ? peak : nil,
+            todayTypes: ranked(todayByType),
+            weekTypes: ranked(weekByType)
         )
+    }
+
+    /// Whole units shared out by largest remainder, so the parts add up to `whole` exactly
+    /// (when the parts are not all zero). The result is in the order of `parts`.
+    static func split(_ parts: [Double], into whole: Int) -> [Int] {
+        let sum = parts.reduce(0, +)
+        guard sum > 0, whole > 0 else { return parts.map { _ in 0 } }
+        let exact = parts.map { $0 / sum * Double(whole) }
+        var out = exact.map { Int($0.rounded(.down)) }
+        var left = whole - out.reduce(0, +)
+        let order = exact.indices.sorted {
+            let a = exact[$0] - Double(out[$0]), b = exact[$1] - Double(out[$1])
+            return a == b ? $0 < $1 : a > b
+        }
+        for i in order where left > 0 { out[i] += 1; left -= 1 }
+        return out
     }
 
     /// "1 h 25 min", "40 min", "under a minute".

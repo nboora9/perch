@@ -18,28 +18,42 @@ struct FeedbackQAViewTests {
 
     /// Renders the real view off-screen and reads the pixels back with text recognition.
     @MainActor static func ocr(_ model: SendFeedbackModel) -> String {
-        let host = NSHostingView(rootView: SendFeedbackView(model: model))
+        // Appearance-independent: always light, on an opaque white background (the Mac may be in Dark mode).
+        let aqua = NSAppearance(named: .aqua)
+        let host = NSHostingView(rootView: SendFeedbackView(model: model).environment(\.colorScheme, .light).background(Color.white))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = aqua
+        host.appearance = aqua
         window.contentView = host
         host.frame = NSRect(x: 0, y: 0, width: 520, height: 640)
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return "" }
         host.cacheDisplay(in: host.bounds, to: rep)
-        guard let cg = rep.cgImage else { return "" }
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: URL(fileURLWithPath: "/private/tmp/claude-501/s/694256421171/scratchpad/w8/qa2/window.png"))
+        // Read the picture in overlapping horizontal bands: on a whole window the recognizer can drop
+        // the small grey paragraphs, while each band reads them reliably.
+        guard let data = rep.representation(using: .png, properties: [:]), let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return "" }
+        var lines: [String] = []
+        let band = 240, step = 160
+        var y = 0
+        while y < cg.height {
+            let h = min(band, cg.height - y)
+            if let crop = cg.cropping(to: CGRect(x: 0, y: y, width: cg.width, height: h)) {
+                let req = VNRecognizeTextRequest()
+                req.recognitionLevel = .accurate
+                try? VNImageRequestHandler(cgImage: crop).perform([req])
+                lines += (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            }
+            if y + h >= cg.height { break }
+            y += step
         }
-        let req = VNRecognizeTextRequest()
-        req.recognitionLevel = .accurate
-        try? VNImageRequestHandler(cgImage: cg).perform([req])
-        return (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        return lines.joined(separator: "\n")
     }
 
     @Test @MainActor func QA_AC6b_renderedWindowShowsPictureLineAndPictureOff() {
         let r = SendFeedbackTests.rig(); defer { try? FileManager.default.removeItem(at: r.base) }
         #expect(!r.model.includePicture)
         let text = Self.ocr(r.model)
-        try? text.write(toFile: "/private/tmp/claude-501/s/694256421171/scratchpad/w8/qa2/ocr.txt", atomically: true, encoding: .utf8)
         let flat = text.replacingOccurrences(of: "\n", with: " ")
         #expect(flat.contains("what the island shows"))
         #expect(flat.contains("song") && flat.contains("meeting"))
@@ -52,8 +66,9 @@ struct FeedbackQAViewTests {
         let host = NSHostingView(rootView: SendFeedbackView(model: r.model))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        window.orderFrontRegardless()
-        window.makeKey()
+        // Never ordered onto the screen: a real window makes the window server send events, and one of
+        // those stops the test process's main run loop, which ends the whole run silently with exit 0
+        // (the "cut-off log" bug). The key equivalent works on a window that is not shown.
         host.layoutSubtreeIfNeeded()
         func key(_ flags: NSEvent.ModifierFlags) -> NSEvent {
             NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
@@ -62,7 +77,6 @@ struct FeedbackQAViewTests {
         #expect(r.mail.performed.count == 0, "plain Return must not send (handled=\(plain))")
         let handled = window.performKeyEquivalent(with: key(.command))
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        window.orderOut(nil)
         #expect(handled && r.mail.performed.count == 1, "Command-Return handled=\(handled) sends=\(r.mail.performed.count)")
     }
 }

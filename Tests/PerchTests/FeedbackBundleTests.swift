@@ -3,7 +3,7 @@ import Foundation
 import AppKit
 @testable import Perch
 
-@Suite("Feedback bundle")
+@Suite("Feedback bundle", .scratch)
 struct FeedbackBundleTests {
     static let sys = SystemInfo(perch: "9.9 (build 99)", macOS: "26.0.0", mac: "Mac99,1")
 
@@ -42,7 +42,7 @@ struct FeedbackBundleTests {
     // AC-6 (REQ-6): markers that are not in the inputs never appear anywhere, even with every tick on.
     @Test func AC6_markersNeverAppear() throws {
         let markers = ["MARKER-CLIP-7731", "MARKER-TITLE-7731", "MARKER-FILE-7731"]
-        let pb = NSPasteboard(name: NSPasteboard.Name("perch-test-\(UUID().uuidString)"))
+        let pb = Scratch.pasteboard("perch-test-\(UUID().uuidString)")
         pb.clearContents(); pb.setString(markers[0], forType: .string)
         let log = [LogEntry(time: BundleInputs.fixedNow.addingTimeInterval(-30), words: "island opened page: today"),
                    LogEntry(time: BundleInputs.fixedNow.addingTimeInterval(-25), words: "controls opened")]

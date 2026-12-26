@@ -4,11 +4,11 @@ import AppKit
 
 /// W-6 Clipboard tile. Uses a private named pasteboard and a temporary folder: never the real clipboard.
 @MainActor
-@Suite("Clipboard tile", .serialized)
+@Suite("Clipboard tile", .serialized, .scratch)
 struct ClipboardTileTests {
     private func makeStore(_ dir: URL? = nil) -> (ClipboardStore, NSPasteboard, URL) {
         let d = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("perch-clip-\(UUID().uuidString)")
-        let pb = NSPasteboard(name: NSPasteboard.Name("app.perch.test.\(UUID().uuidString)"))
+        let pb = Scratch.pasteboard("app.perch.test.\(UUID().uuidString)")
         return (ClipboardStore(directory: d, pasteboard: pb), pb, d)
     }
 
@@ -100,7 +100,7 @@ struct ClipboardTileTests {
         #expect(store.recents.first?.content == .text("old"))   // now the latest
         store.check(frontApp: nil)                             // our own write isn't a new copy
         #expect(store.recents.count == 2)
-        let other = NSPasteboard(name: NSPasteboard.Name("app.perch.test.\(UUID().uuidString)"))
+        let other = Scratch.pasteboard("app.perch.test.\(UUID().uuidString)")
         store.copy(old, to: other)
         #expect(other.string(forType: .string) == "old")
     }

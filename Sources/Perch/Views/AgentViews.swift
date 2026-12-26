@@ -30,7 +30,9 @@ enum AgentStyle {
         let top = max(notch.height, 32)
         let width = max(notch.width + 330, 520)
         // A question carries a header, up to two lines of text and where to answer.
-        return CGSize(width: width, height: top + (kind == .approval ? 104 : kind == .question ? 80 : 54))
+        var extra: CGFloat = 54
+        switch kind { case .approval: extra = 104; case .question, .result: extra = 80; default: break }
+        return CGSize(width: width, height: top + extra)
     }
     static func listSize(rows: Int, notch: CGSize) -> CGSize {
         let top = max(notch.height, 32)
@@ -244,6 +246,96 @@ struct AgentCardView: View {
             .compactMap { $0 }.joined(separator: " ")
     }
 
+    static func resultSymbol(_ k: AgentNotice.Kind) -> String {
+        k == .success ? "checkmark.circle.fill" : k == .failed ? "xmark.octagon.fill" : "arrow.triangle.branch"
+    }
+    static func resultTint(_ k: AgentNotice.Kind) -> Color {
+        k == .success ? AgentStyle.done : k == .failed ? AgentStyle.failed : AgentStyle.waiting
+    }
+    static func resultLead(_ k: AgentNotice.Kind) -> String {
+        k == .success ? "Done" : k == .failed ? "Failed" : "Needs your decision"
+    }
+
+    /// What a result card says: headline (type + title, else project, else tool), the one line,
+    /// where to go when Perch cannot bring the app forward, and the spoken form.
+    static func resultWords(_ n: AgentNotice, project: String, tool: String, app: String, canOpen: Bool)
+        -> (headline: String, line: String?, place: String?, spoken: String) {
+        let who = [n.title, project, tool].compactMap { $0 }.first { !$0.isEmpty } ?? tool
+        let headline = "\(resultLead(n.kind)) · \(who)"
+        let line: String? = {
+            if let t = n.text, !t.isEmpty { return t }
+            return n.kind == .needsDecision ? "A decision is needed" : nil
+        }()
+        let place: String? = canOpen ? nil : "Check your terminal"
+        var parts = [headline + "."]
+        if let line { parts.append(line + ".") }
+        parts.append(canOpen ? "Open in \(app)." : "Check your terminal.")
+        return (headline, line, place, parts.joined(separator: " "))
+    }
+
+    /// The notice as the ledger holds it now, else the kind alone.
+    private func liveNotice(_ k: AgentNotice.Kind) -> AgentNotice {
+        session.notice ?? card.session.notice ?? AgentNotice(kind: k, title: nil, text: nil, pending: false)
+    }
+
+    @ViewBuilder
+    private func resultCard(_ k: AgentNotice.Kind) -> some View {
+        let place: (app: String, canOpen: Bool) = { if case .goThere(let a, let c) = form { return (a, c) }; return ("", false) }()
+        let app = place.app, canOpen = place.canOpen
+        let n = liveNotice(k)
+        // The type comes from the card; the words from the live notice when it is the same type.
+        let words = Self.resultWords(n.kind == k ? n : AgentNotice(kind: k, title: nil, text: nil, pending: false),
+                                     project: session.project, tool: session.tool.name, app: app, canOpen: canOpen)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label(session.tool.name, systemImage: session.tool.symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(hex: session.tool.tintHex))
+                    .lineLimit(1)
+                Spacer(minLength: state.notchSize.width + 12)
+            }
+            .frame(height: max(state.notchSize.height, 32))
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: Self.resultSymbol(k))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Self.resultTint(k))
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(words.headline).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    if let line = words.line {
+                        Text(line).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.7))
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    if let where_ = words.place {
+                        Text(where_).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.7)).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                if canOpen {
+                    AgentPill(title: "Open", symbol: "arrow.up.forward") { openResult() }
+                        .accessibilityLabel("Open \(app)")
+                }
+                AgentPill(title: nil, symbol: "xmark") { closeResult() }
+                    .accessibilityLabel("Close")
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.bottom, 10)
+        .foregroundStyle(.primary)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(words.spoken)
+    }
+
+    private func openResult() {
+        agents.goThere(session)
+        agents.putAwayNotice(session.id)
+        onClose()
+    }
+    private func closeResult() {
+        agents.putAwayNotice(session.id)
+        onClose()
+    }
+
     /// The live wait words when this card is about a wait that says more than "waiting".
     private var wordsForWait: (title: String, header: String?, place: String?)? {
         guard card.kind == .question, let w = agents.ledger.sessions.first(where: { $0.id == card.session.id })?.wait, w.kind != .permission, case .goThere(let app, let canOpen) = form else { return nil }
@@ -251,6 +343,10 @@ struct AgentCardView: View {
     }
 
     var body: some View {
+        if case .result(let k) = card.kind { resultCard(k) } else { waitBody }
+    }
+
+    private var waitBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The camera row: the tool on the left, how long on the right.
             HStack {
@@ -379,6 +475,7 @@ struct AgentCardView: View {
             return card.kind == .approval ? "\(session.tool.name) needs your approval\(project)" : "\(session.tool.name) needs you\(project)"
         case .done: return "\(session.tool.name) finished\(project)"
         case .failed: return "\(session.tool.name) stopped\(project)"
+        case .result(let k): return Self.resultWords(AgentNotice(kind: k, title: nil, text: nil, pending: false), project: session.project, tool: session.tool.name, app: "", canOpen: true).headline
         }
     }
 
@@ -403,6 +500,7 @@ struct AgentCardView: View {
         case .approval, .question: return "hand.raised.fill"
         case .done: return "checkmark.circle.fill"
         case .failed: return "xmark.octagon.fill"
+        case .result(let k): return Self.resultSymbol(k)
         }
     }
     private var tint: Color {
@@ -410,6 +508,7 @@ struct AgentCardView: View {
         case .approval, .question: return AgentStyle.waiting
         case .done: return AgentStyle.done
         case .failed: return AgentStyle.failed
+        case .result(let k): return Self.resultTint(k)
         }
     }
 }
@@ -467,9 +566,9 @@ struct AgentRow: View {
         let approval = agents.approvals.first { $0.session == s.id }
         HStack(spacing: 10) {
             ZStack {
-                if s.state == .working { AgentSpinner(size: 16) } else {
-                    Image(systemName: AgentStyle.symbol(s.state)).font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(AgentStyle.color(s.state))
+                if s.state == .working && s.notice?.pending != true { AgentSpinner(size: 16) } else {
+                    Image(systemName: s.notice?.pending == true ? AgentStyle.symbol(.waiting) : AgentStyle.symbol(s.state)).font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(s.notice?.pending == true ? AgentStyle.waiting : AgentStyle.color(s.state))
                 }
             }
             .frame(width: 22)
@@ -510,6 +609,9 @@ struct AgentRow: View {
     private func rowLine(_ s: AgentSession, approval: AgentCenter.Approval?) -> String {
         if let approval, agents.canAnswer(approvalID: approval.id) {
             return approval.action == "Bash" ? "$ " + approval.detail : "\(approval.action): \(approval.detail)"
+        }
+        if s.notice?.pending == true {
+            return "Needs your decision: " + (s.notice?.text ?? "a decision is needed")
         }
         if s.state == .waiting {
             let w = AgentCardView.waitWords(s.wait, tool: s.tool.name, app: agents.hostName(s), canOpen: agents.canOpen(s))

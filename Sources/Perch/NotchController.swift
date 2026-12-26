@@ -713,6 +713,7 @@ final class NotchController: NSObject {
         center.onCard = { [weak self] card in self?.showAgentCard(card) }
         center.onApprovalGone = { [weak self] id in self?.islands.forEach { $0.state.dismissAgentCard(id) } }
         center.onWaitCleared = { [weak self] key in self?.islands.forEach { $0.state.dismissAgentCard(session: key) } }
+        center.onDecisionCleared = { [weak self] key in self?.islands.forEach { $0.state.dismissDecisionCard(session: key) } }
         center.start()
     }
 
@@ -722,28 +723,41 @@ final class NotchController: NSObject {
     private func showAgentCard(_ card: AgentCard) {
         let center = AgentCenter.shared
         guard prefs.isOn(.agents), let state = activeIsland?.state else { return }
-        if card.kind == .done, !prefs.agentsShowDone { return }
-        // Questions, plans, forms and idle waits show even when AI agents isn't Important.
-        let halts = card.halts
-        func hidden(_ reason: String) { AgentLog.note("card hidden reason=\(reason) kind=\(card.kind)") }
-        if card.kind != .approval, center.isWatched(card.session) {
-            center.markSeen(card.session.id)
-            if halts { center.holdWhileWatched(card.session.id) }
-            hidden("app-in-front"); return
-        }
-        guard halts || prefs.isImportant(.agents) else { hidden("not-important"); return }
-        guard !state.editing, !state.showsVoice else { hidden("editing"); return }
-        let inCall = AudioDevices.micInUse || AudioDevices.cameraInUse
-        if focusService.currentFocus != nil { hidden("focus"); return }
-        if inCall { hidden("call"); return }
-        if state.quiet != nil { hidden("quiet"); return }
-        if state.isOpenPanel {
-            // Don't cover what's open: a line along the top instead; the card waits in the list.
-            let title = card.kind == .done ? "\(card.session.tool.name) finished" : card.kind == .failed ? "\(card.session.tool.name) stopped" : "\(card.session.tool.name) needs you"
-            let tint: Transient.TintColor = card.kind == .done ? .green : card.kind == .failed ? .red : .yellow
-            state.present(Transient(kind: .alert(symbol: card.kind == .done ? "checkmark.circle.fill" : "hand.raised.fill",
-                                                 title: title, detail: card.session.project, tint: tint), duration: 3))
+        let ctx = AgentCardGate.Context(
+            agentsOn: true, showDone: prefs.agentsShowDone, resultsOn: prefs.agentsResultNotices,
+            important: prefs.isImportant(.agents),
+            watched: card.kind != .approval && center.isWatched(card.session),
+            editing: state.editing || state.showsVoice,
+            focus: focusService.currentFocus != nil,
+            call: AudioDevices.micInUse || AudioDevices.cameraInUse,
+            quiet: state.quiet != nil, panelOpen: state.isOpenPanel)
+        switch AgentCardGate.decide(card, ctx) {
+        case .hide(let reason):
+            if reason != "off" { AgentLog.note("card hidden reason=\(reason) kind=\(AgentCardGate.word(card.kind))") }
+            if reason == "app-in-front" {
+                center.markSeen(card.session.id)
+                if card.halts { center.holdWhileWatched(card.session.id) }
+            }
             return
+        case .line:
+            AgentLog.note("card hidden reason=panel-open kind=\(AgentCardGate.word(card.kind))")
+            // Don't cover what's open: a line along the top instead; the card waits in the list.
+            let tool = card.session.tool.name
+            var title = "\(tool) needs you", detail = card.session.project, symbol = "hand.raised.fill"
+            var tint: Transient.TintColor = .yellow
+            switch card.kind {
+            case .done: title = "\(tool) finished"; symbol = "checkmark.circle.fill"; tint = .green
+            case .failed: title = "\(tool) stopped"; tint = .red
+            case .result(let k):
+                // Fixed words only: the notice's title and text stay on the card and in the list.
+                title = AgentCardView.resultLead(k); symbol = AgentCardView.resultSymbol(k)
+                tint = k == .success ? .green : k == .failed ? .red : .yellow
+                detail = card.session.project.isEmpty ? "Script" : card.session.project
+            default: break
+            }
+            state.present(Transient(kind: .alert(symbol: symbol, title: title, detail: detail, tint: tint), duration: 3))
+            return
+        case .show: break
         }
         state.showAgentCard(card)
     }
@@ -1130,7 +1144,7 @@ final class NotchController: NSObject {
         // A folded wait card comes back when the island is hovered or clicked.
         if kind == .hover || kind == .click, prefs.isOn(.agents), let state = (island ?? activeIsland)?.state, !state.editing,
            state.unfoldWait(byHover: kind == .hover,
-                            stillWaiting: { id in AgentCenter.shared.ledger.sessions.contains { $0.id == id && $0.wait != nil } },
+                            stillWaiting: { id in AgentCenter.shared.ledger.sessions.contains { $0.id == id && $0.isHalted } },
                             fallback: { AgentCenter.shared.oldestWaitingCard(excluding: $0) }) {
             return
         }
@@ -2337,6 +2351,15 @@ final class NotchController: NSObject {
             default: break
             }
             AgentCenter.shared.inject(tool: tool, payload: payload)
+        } else if command.hasPrefix("notice:") {
+            // "notice:<type>:<title>:<text>[:<cwd>]" sends a result notice in, as `perch-hook notify` would.
+            let parts = command.dropFirst(7).split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+            guard let type = parts.first, !type.isEmpty else { return }
+            var payload: [String: Any] = ["status": type]
+            if parts.count > 1, !parts[1].isEmpty { payload["title"] = parts[1] }
+            if parts.count > 2, !parts[2].isEmpty { payload["message"] = parts[2] }
+            if parts.count > 3, !parts[3].isEmpty { payload["cwd"] = parts[3] }
+            AgentCenter.shared.inject(tool: .script, payload: payload, host: ("com.apple.Terminal", nil))
         } else if command == "agentanswer:allow" || command == "agentanswer:deny" {
             if let a = AgentCenter.shared.approvals.first { AgentCenter.shared.answer(a.id, allow: command.hasSuffix("allow")) }
         } else if command.hasPrefix("droppage:"), let tile = Tile(token: String(command.dropFirst(9))) {
@@ -2657,6 +2680,17 @@ final class NotchController: NSObject {
                 payload["tool_input"] = [bits[0] == "Grep" ? "pattern" : "file_path": bits.count > 1 ? bits[1] : ""]
             }
             AgentCenter.shared.inject(tool: .claudeCode, payload: payload)
+        case "notice":
+            // notice:success | failed | needs-decision | clear: a result card with fixed words
+            // (W-13, AC-13). `clear` puts away every pending decision, like a click on Open.
+            guard parts.count > 1 else { return }
+            if parts[1] == "clear" {
+                let c = AgentCenter.shared
+                c.ledger.sessions.filter { $0.notice?.pending == true }.forEach { c.putAwayNotice($0.id) }
+                return
+            }
+            let payload: [String: Any] = ["status": parts[1], "title": "Energy check", "message": "Energy check result", "cwd": "/tmp/energy-check"]
+            AgentCenter.shared.inject(tool: .script, payload: payload, host: ("com.apple.Terminal", 1))
         case "state":
             let c = AgentCenter.shared
             let state: [String: Any] = [

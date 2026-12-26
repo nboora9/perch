@@ -4,10 +4,10 @@ import AppKit
 
 /// REQ-32. Every test uses its own pasteboard and its own TextGrabStatus; never the user's clipboard.
 @MainActor
-@Suite("Text grab feedback")
+@Suite("Text grab feedback", .scratch)
 struct TextGrabFeedbackTests {
     private func pasteboard() -> NSPasteboard {
-        let pb = NSPasteboard(name: NSPasteboard.Name("perch.test.\(UUID().uuidString)"))
+        let pb = Scratch.pasteboard("perch.test.\(UUID().uuidString)")
         pb.clearContents()
         pb.setString("keep me", forType: .string)
         return pb

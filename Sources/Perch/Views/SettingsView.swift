@@ -168,6 +168,7 @@ struct SettingsView: View {
     @State private var installingShortcut = false
     @State private var confirmClearUsage = false
     @State private var confirmClearVitals = false
+    @State private var confirmResetAppTypes = false
     @State private var confirmClearShelf = false
     @State private var confirmClearPins = false
     /// The row search last jumped to; it stays lit briefly so the eye finds it.
@@ -284,12 +285,12 @@ struct SettingsView: View {
         }
     }
 
-    /// Every word typed must appear in the setting's label or its pane's name.
+    /// Every word typed must appear in the setting's label, its extra keywords or its pane's name.
     static func search(_ query: String) -> [(pane: Pane, label: String, anchor: String?)] {
         let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return [] }
         let labels = searchIndex.filter { entry in
-            let text = (entry.label + " " + entry.pane.title).lowercased()
+            let text = (entry.label + " " + entry.pane.title + " " + (labelKeywords[entry.label] ?? "")).lowercased()
             return words.allSatisfy { text.contains($0) }
         }
         // Panes that cover the words without naming them in a label still turn up, by title.
@@ -1364,6 +1365,36 @@ struct SettingsView: View {
             .setting("Screen Time widget")
         }
 
+        let appTypeIDs = AppTypes.settingsApps(usage.appUsage, overrides: prefs.appTypeOverrides)
+        Section {
+            if appTypeIDs.isEmpty {
+                Text("No app time recorded yet.").foregroundStyle(.secondary)
+                    .setting("Change an app's type")
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    InfoLabel("Change an app's type")
+                    ForEach(appTypeIDs, id: \.self) { id in
+                        appTypeRow(id)
+                    }
+                }
+                .padding(.vertical, 4)
+                .setting("Change an app's type")
+            }
+            Button("Reset All App Types to Automatic…") { confirmResetAppTypes = true }
+                .disabled(prefs.appTypeOverrides.isEmpty)
+                .setting("Reset All App Types to Automatic…")
+        } header: {
+            Text("App types")
+        } footer: {
+            Footnote(SettingsHelp.appTypesFootnote)
+        }
+        .confirmationDialog("Reset all app types?", isPresented: $confirmResetAppTypes) {
+            Button(role: .destructive) { prefs.resetAppTypes() } label: { Text("Reset All") }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every app goes back to its automatic type. Recorded time is kept.")
+        }
+
         Section {
             if usage.insights.isEmpty {
                 Text(prefs.learnFromUsage ? "\(Brand.name) is still learning. Patterns appear after a few days of normal use."
@@ -1439,6 +1470,28 @@ struct SettingsView: View {
                 } label: {
                     Label(row.action.title, systemImage: row.action.symbol)
                 }
+            }
+        }
+    }
+
+    // MARK: App types (Screen Time)
+
+    private func appTypeRow(_ id: String) -> some View {
+        let auto = AppTypeLookup.shared.automatic(id)
+        let autoTitle = AppTypeText.automaticTitle(auto)
+        let choice = Binding<AppType?>(
+            get: { prefs.appTypeOverrides[id].flatMap(AppType.init(rawValue:)) },
+            set: { prefs.setAppType($0, for: id) })
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        let name = url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id
+        return HStack(spacing: 8) {
+            if let url {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 20, height: 20)
+            }
+            Picker(name, selection: choice) {
+                Text(autoTitle).tag(AppType?.none)
+                Divider()
+                ForEach(AppType.allCases) { Text($0.title).tag(AppType?.some($0)) }
             }
         }
     }

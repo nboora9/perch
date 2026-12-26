@@ -4,11 +4,11 @@ import AppKit
 
 /// W-6 T-64: app exclusions and the type filter. Private pasteboard and temp folders only.
 @MainActor
-@Suite("Clipboard filter and exclusions", .serialized)
+@Suite("Clipboard filter and exclusions", .serialized, .scratch)
 struct ClipboardFilterTests {
     private func makeStore() -> (ClipboardStore, NSPasteboard, URL) {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("perch-clipf-\(UUID().uuidString)")
-        let pb = NSPasteboard(name: NSPasteboard.Name("app.perch.test.\(UUID().uuidString)"))
+        let pb = Scratch.pasteboard("app.perch.test.\(UUID().uuidString)")
         return (ClipboardStore(directory: d, pasteboard: pb), pb, d)
     }
     private func copy(_ s: String, _ pb: NSPasteboard) { pb.clearContents(); pb.setString(s, forType: .string) }
@@ -67,7 +67,7 @@ struct ClipboardFilterTests {
     @Test func AC13_exclusionListAddRemove() {
         let (store, _, d) = makeStore(); defer { try? FileManager.default.removeItem(at: d) }
         let suite = "app.perch.test.opts.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!; defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = Scratch.defaults(suite); defer { defaults.removePersistentDomain(forName: Scratch.domain(suite)) }
         let o = WidgetOptions(defaults: defaults)
         store.remember(.text("x"), sourceApp: "com.a")
         ClipboardExclusions.add("com.a", removeExisting: false, options: o, store: store)

@@ -18,7 +18,9 @@ struct ScreenTimePage: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
-            let s = ScreenTimeStats.make(usage.appUsage, now: ctx.date)
+            let lookup = AppTypeLookup.shared
+            let overrides = prefs.appTypeOverrides
+            let s = ScreenTimeStats.make(usage.appUsage, now: ctx.date, typeOf: { lookup.type(of: $0, overrides: overrides) })
             Group {
                 switch style {
                 case .rings: rings(s, now: ctx.date)
@@ -75,6 +77,7 @@ struct ScreenTimePage: View {
                     Text(ScreenTimeStats.short(s.today)).font(.system(size: 30, weight: .semibold)).monospacedDigit()
                     Text(header(s).detail).font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(over ? PKTint.orange : .primary.opacity(0.55)).lineLimit(1)
+                    if prefs.learnFromUsage { TopTypeLine(types: s.todayTypes, total: s.today) }
                 }
                 HourChart(hourly: s.hourly, now: Calendar.current.component(.hour, from: now),
                           tint: over ? PKTint.orange : PKTint.blue)
@@ -102,7 +105,7 @@ struct ScreenTimePage: View {
     // MARK: detailed (everything)
 
     private func detailed(_ s: ScreenTimeStats, now: Date) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 let h = header(s)
                 PageHeader(symbol: "hourglass", tint: h.tint, title: h.title, detail: h.detail, detailTint: h.detailTint) {
                     PageTabs(items: [Tab.today, .week], title: { $0 == .today ? "Today" : "Week" }, selection: $tab)
@@ -147,7 +150,7 @@ struct ScreenTimePage: View {
     private func today(_ s: ScreenTimeStats, now: Date) -> some View {
         HStack(alignment: .center, spacing: 14) {
             GoalRing(value: s.today / goal, over: s.today > goal, caption: "of \(Int(prefs.screenTimeGoal)) h")
-                .frame(width: 70, height: 70)
+                .frame(width: 60, height: 60)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     PageLabel("By hour")
@@ -159,17 +162,21 @@ struct ScreenTimePage: View {
                 }
                 HourChart(hourly: s.hourly, now: Calendar.current.component(.hour, from: now),
                           tint: s.today > goal ? PKTint.orange : PKTint.blue)
-                    .frame(height: 46)
+                    .frame(height: 40)
             }
         }
         .padding(.leading, 4)
+        if s.today >= 60 {
+            TypeBreakdown(types: s.todayTypes, total: s.today, scope: .today).padding(.leading, 4)
+        }
         if s.apps.isEmpty {
             PageEmpty(symbol: "app.dashed", title: "No apps yet today",
                       detail: "Time in each app shows here as you use your Mac.")
         } else {
             VStack(spacing: 1) {
-                ForEach(s.apps.prefix(3)) { app in appRow(app, of: s.today) }
+                ForEach(s.apps.prefix(2)) { app in appRow(app, of: s.today) }
             }
+            .padding(.bottom, 12)
         }
     }
 
@@ -178,15 +185,19 @@ struct ScreenTimePage: View {
         let name = usage.appNames[app.id].map(UsageStore.cleanName)
             ?? url?.deletingPathExtension().lastPathComponent ?? app.id
         let share = total > 0 ? app.seconds / total : 0
-        return Button { if let url { NSWorkspace.shared.open(url) } } label: {
-            PageRow(icon: { AppIcon(url: url) },
-                    title: name,
-                    subtitle: "\(Int((share * 100).rounded()))% of today · most around \(ScreenTimeStats.hourName(app.peakHour))",
-                    share: share, barTint: PKTint.blue,
-                    value: ScreenTimeStats.short(app.seconds))
+        let subtitle = AppTypeText.rowSubtitle(share: share, peakHour: app.peakHour)
+        return HStack(spacing: 4) {
+            Button { if let url { NSWorkspace.shared.open(url) } } label: {
+                PageRow(icon: { AppIcon(url: url) },
+                        title: name,
+                        subtitle: subtitle,
+                        share: share, barTint: app.type.tint,
+                        value: ScreenTimeStats.short(app.seconds))
+            }
+            .buttonStyle(.plain)
+            .help("Open \(name)")
+            TypeChip(type: app.type) { AppTypeMenu.show(for: app.id) }
         }
-        .buttonStyle(.plain)
-        .help("Open \(name)")
     }
 
     // MARK: week
@@ -194,9 +205,13 @@ struct ScreenTimePage: View {
     @ViewBuilder
     private func week(_ s: ScreenTimeStats) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            WeekChart(days: s.week, goal: goal)
-                .frame(maxWidth: .infinity)
-                .frame(height: 150)
+            VStack(alignment: .leading, spacing: 6) {
+                WeekChart(days: s.week, goal: goal)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: s.weekTotal >= 60 ? 104 : 150)
+                if s.weekTotal >= 60 { TypeBreakdown(types: s.weekTypes, total: s.weekTotal, scope: .week) }
+            }
+            .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 9) {
                 fact("Last 7 days", ScreenTimeStats.short(s.weekTotal))
                 fact("Daily average", s.weekAverage.map(ScreenTimeStats.short) ?? "—")

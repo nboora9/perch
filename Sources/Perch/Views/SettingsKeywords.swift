@@ -18,9 +18,17 @@ extension SettingsView.Pane {
         case .agents: return "ai agents claude code codex chatgpt cursor hooks approve allow deny permission done finished notify script terminal vs code"
         case .voice: return "voice speech siri claude ai assistant api key microphone dictation"
         case .phone: return "iphone ipad phone battery health steps rings activity shortcut"
-        case .insights: return "usage screen time patterns charts goal rings"
+        case .insights: return "usage screen time patterns charts goal rings app types productivity entertainment social"
         case .privacy: return "privacy data history clear delete erase keep usage learning keychain pinned pins clipboard focus blocks"
         case .about: return "about help feedback email bug glitch idea report crash diagnostics feature health permissions accessibility time sync server clock quit version"
         }
     }
+}
+
+extension SettingsView {
+    /// Extra words for single settings, so a search for "entertainment" lands on the right row.
+    static let labelKeywords: [String: String] = [
+        "Change an app's type": "app types type kind category work entertainment social other productivity productive",
+        "Reset All App Types to Automatic…": "reset app type types automatic",
+    ]
 }

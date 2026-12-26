@@ -3,7 +3,7 @@ import AppKit
 @testable import Perch
 
 /// W-8 QA (T-90): guards for privacy (REQ-6, 15) and test hygiene (REQ-8, testability).
-@Suite("Feedback sender safety")
+@Suite("Feedback sender safety", .scratch)
 struct FeedbackSafetyTests {
     static func source(_ rel: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -35,7 +35,7 @@ struct FeedbackSafetyTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: dir.appendingPathComponent("SecretProject-MARKER-FILE.ips"))
         try Data("x".utf8).write(to: dir.appendingPathComponent("Perch-2026-12-24-101503.ips"))
-        let s = ReportService(folder: dir, defaults: UserDefaults(suiteName: "perch-qa-\(UUID().uuidString)")!, now: Date.init, executable: "Perch")
+        let s = ReportService(folder: dir, defaults: Scratch.defaults("perch-qa-\(UUID().uuidString)"), now: Date.init, executable: "Perch")
         let names = s.recentCrashFiles(days: 7).map(\.lastPathComponent)
         #expect(names == ["Perch-2026-12-24-101503.ips"])
     }

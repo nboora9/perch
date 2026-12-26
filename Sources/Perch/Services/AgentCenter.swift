@@ -3,7 +3,7 @@ import Combine
 
 /// Something an agent did that may deserve the notch: a result, a question, a request.
 struct AgentCard: Identifiable, Equatable {
-    enum Kind: Equatable { case approval, done, failed, question }
+    enum Kind: Equatable { case approval, done, failed, question, result(AgentNotice.Kind) }
     let id = UUID()
     let kind: Kind
     var session: AgentSession
@@ -17,8 +17,15 @@ struct AgentCard: Identifiable, Equatable {
     /// A card for something that halts the agent (question, plan, form, idle wait from a hooked
     /// tool): it stays until the wait clears. Permission and script cards leave on their own.
     var halts: Bool {
-        kind == .question && AgentTool.hooked.contains(session.tool)
-            && [.question, .plan, .input, .idle].contains(session.wait?.kind)
+        switch kind {
+        case .question:
+            return AgentTool.hooked.contains(session.tool) && [.question, .plan, .input, .idle].contains(session.wait?.kind)
+        case .result(.needsDecision):
+            // A decision card stays until it is put away.
+            return session.notice?.pending == true
+        default:
+            return false
+        }
     }
 }
 
@@ -50,11 +57,14 @@ final class AgentCenter: ObservableObject {
     var onApprovalGone: (UUID) -> Void = { _ in }
     /// A session's wait is over (answered, resumed, finished, ended): its card should go.
     var onWaitCleared: (_ sessionKey: String) -> Void = { _ in }
+    /// A session's needs-decision notice is over (put away, new prompt, session end, host quit).
+    var onDecisionCleared: (_ sessionKey: String) -> Void = { _ in }
 
     // Seams, so tests never look at the real front app, the real preference or real windows.
     var isFront: (_ pid: Int32?, _ bundle: String?) -> Bool = { AgentCenter.isFront($0, bundle: $1) }
     var approveFromNotch: () -> Bool = { Preferences.shared.agentsApproveFromNotch }
     var now: () -> Date = { Date() }
+    var resultNoticesOn: () -> Bool = { Preferences.shared.agentsResultNotices }
     var activateHost: (_ bundle: String?, _ pid: Int32?) -> Void = { AgentCenter.activate(bundle: $0, pid: $1) }
 
     /// How long the hook waits for an answer before it gives up (AgentLink's deadline).
@@ -64,6 +74,9 @@ final class AgentCenter: ObservableObject {
     private var hostNames: [String: String] = [:]
     /// Sessions whose wait card was held back because you were looking at their app. Keys only.
     private var hiddenWhileWatched: Set<String> = []
+    /// Hash of (type, title, text) -> when a notice was last shown. No text is kept.
+    private var recentNotices: [Int: Date] = [:]
+    static let repeatWindow: TimeInterval = 10
 
     private let server = AgentSocketServer()
     private let chatWatch = ChatAppWatch()
@@ -124,6 +137,12 @@ final class AgentCenter: ObservableObject {
 
     /// One hook payload and the connection it came on. Shared with the debug injector.
     func handle(tool: AgentTool, payload: [String: Any], host: (bundle: String?, pid: Int32?), channel: any AgentReplyChannel) {
+        if tool == .script {
+            // A notice never gets a decision back (REQ-4).
+            channel.reply(nil)
+            receiveNotice(payload, host: host)
+            return
+        }
         guard let event = AgentHookParser.parse(tool: tool, payload) else {
             channel.reply(nil)
             return
@@ -173,8 +192,51 @@ final class AgentCenter: ObservableObject {
         case .resumed: return "resumed"
         case .finished: return "finished"
         case .failed: return "failed"
+        case .notice(let n): return "notice.\(n.kind.rawValue)"
         case .ended: return "ended"
         }
+    }
+
+    /// Every `perch-hook notify` payload, from the socket or the debug injector (REQ-1 to 7, 10).
+    /// Logs fixed words only, never the title, text or folder.
+    private func receiveNotice(_ payload: [String: Any], host: (bundle: String?, pid: Int32?)) {
+        let status = AgentHookParser.noticeStatus(payload)
+        if status == .unknown {
+            AgentLog.note("notice ignored reason=unknown-type")
+            return
+        }
+        guard var event = AgentHookParser.parse(tool: .script, payload) else { return }
+        lastHeard[.script] = Date()
+        guard case .notice(let n) = event.kind else {
+            // `--started`: as before.
+            apply(event, host: host)
+            return
+        }
+        guard resultNoticesOn() else {
+            AgentLog.note("notice ignored reason=switch-off")
+            return
+        }
+        // The same notice again within ten seconds: once is enough.
+        let at = now()
+        recentNotices = recentNotices.filter { at.timeIntervalSince($0.value) < Self.repeatWindow }
+        var hasher = Hasher()
+        hasher.combine(n.kind.rawValue); hasher.combine(n.title); hasher.combine(n.text)
+        let key = hasher.finalize()
+        if recentNotices[key] != nil {
+            AgentLog.note("notice ignored reason=repeat")
+            return
+        }
+        recentNotices[key] = at
+        // Join the followed session that sent it, so its own "finished" card is not a second one.
+        let found = ledger.joinResult(cwd: payload["cwd"] as? String, host: host)
+        if found.ambiguous { AgentLog.note("notice join ambiguous") }
+        var applyHost = host
+        if let target = found.target, let s = ledger.sessions.first(where: { $0.id == target }) {
+            event = AgentEvent(tool: s.tool, session: String(target.dropFirst(s.tool.rawValue.count + 1)), cwd: nil, kind: .notice(n))
+            applyHost = (nil, nil)
+        }
+        AgentLog.note("notice \(n.kind.rawValue) joined=\(found.target == nil ? "no" : "yes") host=\(host.bundle ?? "-")")
+        apply(event, host: applyHost)
     }
 
     @discardableResult
@@ -186,6 +248,9 @@ final class AgentCenter: ObservableObject {
         let live = approvals.contains { $0.session == event.key }
         let (session, change) = ledger.applyReporting(event, host: host, holdWaiting: live)
         if change == .cleared { clearedWait(event.key) }
+        if before?.notice?.pending == true, ledger.sessions.first(where: { $0.id == event.key })?.notice?.pending != true {
+            decisionCleared(event.key)
+        }
         switch event.kind {
         case .finished, .failed:
             if live { pendingStop[event.key] = (event, host) }
@@ -203,11 +268,18 @@ final class AgentCenter: ObservableObject {
             break   // a request is still open: no done card over it
         case .failed where live:
             break
+        case .finished where before?.notice?.duringTurn == true:
+            // Its result already showed this turn (REQ-6): no second card.
+            AgentLog.note("card skipped reason=notice-this-turn")
         case .finished:
             // Only a turn that was seen starting (or a script's one-off) is news.
             if before?.state != .done || event.tool == .script { announce(AgentCard(kind: .done, session: session)) }
+        case .failed where before?.notice?.kind == .failed && before?.notice?.duringTurn == true:
+            AgentLog.note("card skipped reason=notice-this-turn")
         case .failed:
             announce(AgentCard(kind: .failed, session: session))
+        case .notice(let n):
+            announce(AgentCard(kind: .result(n.kind), session: session))
         case .needsInput:
             announce(AgentCard(kind: .question, session: session))
         case .waits:
@@ -222,22 +294,45 @@ final class AgentCenter: ObservableObject {
     /// The card for the oldest session still halted on a question, plan, form or idle wait.
     func oldestWaitingCard(excluding: Set<String>) -> AgentCard? {
         ledger.sessions
-            .filter { $0.state == .waiting && !excluding.contains($0.id) }
+            .filter { $0.isHalted && !excluding.contains($0.id) }
             .sorted { $0.since < $1.since }
-            .map { AgentCard(kind: .question, session: $0) }
-            .first { $0.halts }
+            .compactMap { card(for: $0) }
+            .first
+    }
+
+    /// The card a halted session shows: its question, plan, form or idle wait, else its pending decision.
+    func card(for s: AgentSession) -> AgentCard? {
+        let q = AgentCard(kind: .question, session: s)
+        if q.halts { return q }
+        let r = AgentCard(kind: .result(.needsDecision), session: s)
+        return r.halts ? r : nil
     }
 
     /// An app quit: sessions that were waiting in it are gone, with their waits and cards.
     /// Matched by process when it is known, else by app. Other sessions are left alone.
     func hostQuit(pid: Int32, bundle: String?) {
-        for s in ledger.sessions where s.wait != nil {
+        for s in ledger.sessions where s.isHalted {
             let mine = s.hostPID != nil ? s.hostPID == pid : (s.hostBundle != nil && s.hostBundle == bundle)
             guard mine else { continue }
             if ledger.endWaiting(s.id) {
                 AgentLog.note("wait cleared host quit")
-                clearedWait(s.id)
+                if s.wait != nil { clearedWait(s.id) }
+                if s.notice?.pending == true { decisionCleared(s.id) }
             }
+        }
+    }
+
+    /// A needs-decision notice is over: its card goes. A wait of the same session keeps its hold.
+    private func decisionCleared(_ key: String) {
+        if ledger.sessions.first(where: { $0.id == key })?.wait == nil { hiddenWhileWatched.remove(key) }
+        onDecisionCleared(key)
+    }
+
+    /// Open or close on a result card: the decision is put away, the result counts as seen.
+    func putAwayNotice(_ sessionKey: String) {
+        if ledger.putAway(sessionKey) {
+            AgentLog.note("decision put away")
+            decisionCleared(sessionKey)
         }
     }
 
@@ -254,12 +349,12 @@ final class AgentCenter: ObservableObject {
     /// You moved to another app: waits held back for being watched show now, if still waiting.
     func reshowHiddenWaits() {
         for key in hiddenWhileWatched {
-            guard let s = ledger.sessions.first(where: { $0.id == key }), s.state == .waiting, s.wait != nil else {
+            guard let s = ledger.sessions.first(where: { $0.id == key }), let card = card(for: s) else {
                 hiddenWhileWatched.remove(key); continue
             }
             guard !isFront(s.hostPID, s.hostBundle ?? s.tool.bundleID) else { continue }
             hiddenWhileWatched.remove(key)
-            announce(AgentCard(kind: .question, session: s))
+            announce(card)
         }
     }
 
@@ -391,7 +486,11 @@ final class AgentCenter: ObservableObject {
 
     func markAllSeen() { ledger.markSeen() }
     func markSeen(_ sessionID: String) { ledger.markSeen(sessionID) }
-    func remove(_ sessionID: String) { ledger.remove(sessionID) }
+    func remove(_ sessionID: String) {
+        let pending = ledger.sessions.first { $0.id == sessionID }?.notice?.pending == true
+        ledger.remove(sessionID)
+        if pending { hiddenWhileWatched.remove(sessionID); onDecisionCleared(sessionID) }
+    }
 
     // MARK: hosts
 
@@ -428,6 +527,7 @@ final class AgentCenter: ObservableObject {
     #if DEBUG || ENERGY_PROBE
     /// Test channel: feeds a hook payload in as if a hook had sent it.
     func inject(tool: AgentTool, payload: [String: Any], host: (bundle: String?, pid: Int32?) = (nil, nil)) {
+        if tool == .script { receiveNotice(payload, host: host); return }
         guard let event = AgentHookParser.parse(tool: tool, payload) else { return }
         lastHeard[tool] = Date()
         apply(event, host: host)
@@ -438,4 +538,40 @@ final class AgentCenter: ObservableObject {
         handle(tool: tool, payload: payload, host: host, channel: channel)
     }
     #endif
+}
+
+/// When a card may show, as a pure function, so the type rules are tested without the island.
+enum AgentCardGate {
+    struct Context: Equatable {
+        var agentsOn, showDone, resultsOn, important, watched, editing, focus, call, quiet, panelOpen: Bool
+    }
+    /// `.line` is the short line along the top shown over an open panel.
+    enum Decision: Equatable { case show, line, hide(String) }
+
+    static func decide(_ card: AgentCard, _ c: Context) -> Decision {
+        guard c.agentsOn else { return .hide("off") }
+        if card.kind == .done, !c.showDone { return .hide("finish-off") }
+        if case .result = card.kind, !c.resultsOn { return .hide("results-off") }
+        if card.kind != .approval, c.watched { return .hide("app-in-front") }
+        // Waits, failed results and decisions show even when AI agents isn't Important.
+        let alwaysShows = card.halts || card.kind == .result(.failed) || card.kind == .result(.needsDecision)
+        if !alwaysShows, !c.important { return .hide("not-important") }
+        if c.editing { return .hide("editing") }
+        if c.focus { return .hide("focus") }
+        if c.call { return .hide("call") }
+        if c.quiet { return .hide("quiet") }
+        if c.panelOpen { return .line }
+        return .show
+    }
+
+    /// A fixed word for the log: never a title, text or folder.
+    static func word(_ kind: AgentCard.Kind) -> String {
+        switch kind {
+        case .approval: return "approval"
+        case .done: return "done"
+        case .failed: return "failed"
+        case .question: return "question"
+        case .result(let k): return "result.\(k.rawValue)"
+        }
+    }
 }
