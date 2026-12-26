@@ -1,0 +1,49 @@
+==> Building the probe…
+==> Quitting your Perch for the check
+==> Probe running (pid 15392); letting it settle
+==> Measuring 30s per state, limit 1.0% (agent rows 0.8%)
+==> Conditions
+    Date: 2026-12-25 16:12:02 IST
+    Window: 30 s per state (plus 6 s settle), limits: agent rows 0.8%, others 1.0%
+    Mode: agents-only
+    Displays: Resolution: 2560 x 1664 Retina Main Display: Yes
+    Agent settings: show finished=default-on, wing=bird
+    Idle seconds at start: 88
+    Audio assertion held at start: no; probe media playing: false
+    Busiest other processes at start: modelmanagerd 98.8%; kernel_task 2.1%; claude 1.4%; WindowServer 1.3%; com.apple.Driver 1.1%
+    Resting, nothing happening               0.33%  ok        0 wake/s  (limit 1.0%)  
+    Agent working, wing: bird                0.43%  ok        0 wake/s  (limit 0.8%)  
+    Agent working, wing: words               0.76%  ok        0 wake/s  (limit 0.8%)  
+    Agent working, wing: trail               0.73%  ok        0 wake/s  (limit 0.8%)  
+    Agent working, wing: timer               0.80%  ok        0 wake/s  (limit 0.8%)  
+    Agent working, wing: nothing             0.86%  OVER   0.03 wake/s  (limit 0.8%)  
+    Agent waiting for you                    0.63%  ok        0 wake/s  (limit 0.8%)  
+    Agent waiting, folded dot                0.33%  ok        0 wake/s  (limit 0.8%)  
+    Agent finished, not yet seen             0.63%  ok        0 wake/s  (limit 0.8%)  
+    Agent question card                      0.50%  ok        0 wake/s  (limit 0.8%)  
+    Agent approval card                      0.63%  ok        0 wake/s  (limit 0.8%)  
+==> Conditions at the end
+    Idle seconds at end: 576
+    Audio assertion held at end: no; probe media playing: false
+    Busiest other processes at end: modelmanagerd 98.9%; WhatsApp 13.2%; kernel_task 3.8%; WindowServer 1.6%; com.apple.Driver 1.4%
+
+Conditions (whole run, for the report):
+  Date: 2026-12-25 16:12:02 IST
+  Window: 30 s per state (plus 6 s settle), limits: agent rows 0.8%, others 1.0%
+  Mode: agents-only
+  Displays: Resolution: 2560 x 1664 Retina Main Display: Yes
+  Agent settings: show finished=default-on, wing=bird
+  Idle seconds at start: 88
+  Audio assertion held at start: no; probe media playing: false
+  Busiest other processes at start: modelmanagerd 98.8%; kernel_task 2.1%; claude 1.4%; WindowServer 1.3%; com.apple.Driver 1.1%
+  Idle seconds at end: 576
+  Audio assertion held at end: no; probe media playing: false
+  Busiest other processes at end: modelmanagerd 98.9%; WhatsApp 13.2%; kernel_task 3.8%; WindowServer 1.6%; com.apple.Driver 1.4%
+
+Highest: Agent working, wing: nothing 0.86%
+Results: /var/folders/bc/phy893x552ddjhyt6jm780h00000gn/T/perch-energy/last-results.tsv (columns: state, CPU %, verdict, notes, wake/s, limit)
+Conditions: /var/folders/bc/phy893x552ddjhyt6jm780h00000gn/T/perch-energy/last-conditions.txt
+FAIL: 1 state(s) over their limit (agent rows 0.8%, others 1.0%)
+==> Settings restored
+==> Your Perch is running again
+exit=1

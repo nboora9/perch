@@ -9,6 +9,11 @@
 #   scripts/energy-check.sh --packs [all|music,focus,...]
 #                                           only the starter packs: apply each, check it took,
 #                                           measure resting and every page (about 15 minutes)
+#   scripts/energy-check.sh --agent-limit 0.8      limit for the "Agent ..." rows (default 0.8); every
+#                                           other row is judged against --limit (default 1.0)
+#   scripts/energy-check.sh --agents-only   only "Resting, nothing happening", every agent row and the
+#                                           W-13 result-card rows
+#                                           (about 6 minutes at --seconds 30), for per-process runs
 #   scripts/energy-check.sh --wake-tolerance 0.5   most idle wake-ups/s the activity log may add
 #                                           (default: 10% of the log-off rate or 0.5/s, whichever is larger)
 #
@@ -24,6 +29,11 @@
 # needs-decision card stays until put away, so its row measures the card for the whole window and is
 # the AC-13 evidence. Before the probe starts, result notices are turned on and AI agents set to
 # Important; the settings restore on exit puts both back exactly.
+# The agent rows (five wing styles, waiting, folded dot, finished, question card, approval card) add
+# about 2 minutes. The question and approval cards are driven through Perch's own hook client, started
+# so its parent is not your terminal. Approve-from-notch is turned on for the run (restored with the rest).
+# Each run prints the conditions it ran under (date, window length, idle seconds, audio, displays, heavy
+# processes) and saves them next to the results, so a report can state them.
 #
 # Exit codes: 0 every state measured and within the limit; 1 a state is over the limit;
 # 2 the check could not run; 3 INCOMPLETE: a state could not be measured (NOT MEASURED).
@@ -33,6 +43,8 @@ cd "$(dirname "$0")/.."
 
 SECONDS_PER_STATE=20
 LIMIT=1.0
+AGENT_LIMIT=0.8
+AGENTS_ONLY=""
 BUILD=1
 PACKS=""
 PACK_IDS="standard music builder focus minimal scratch"   # every Onboarding.Preset raw value; keep in step with allCases
@@ -43,6 +55,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --seconds) SECONDS_PER_STATE="$2"; shift ;;
     --limit) LIMIT="$2"; shift ;;
+    --agent-limit) AGENT_LIMIT="$2"; shift ;;
+    --agents-only) AGENTS_ONLY=1 ;;
     --skip-build) BUILD="" ;;
     --packs)
       if [ $# -gt 1 ] && [[ "$2" != --* ]]; then
@@ -52,11 +66,13 @@ while [ $# -gt 0 ]; do
       fi
       [ "$PACKS" = "all" ] && PACKS="${PACK_IDS// /,}" ;;
     --wake-tolerance) WAKE_TOLERANCE="$2"; shift ;;
-    -h|--help) sed -n 2,23p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,38p "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
   shift
 done
+
+[ -n "$AGENTS_ONLY" ] && [ -n "$PACKS" ] && { echo "--agents-only and --packs can't be combined"; exit 2; }
 
 DOMAIN="com.nishant.perch"
 PROBE_APP="$PWD/Perch-Energy.app"
@@ -90,7 +106,7 @@ post() { "$POSTER" "$1"; }
 # MARK: your Perch and your settings, put back whatever happens
 
 WAS_RUNNING=""
-pgrep -f "/Applications/Perch.app/Contents/MacOS/Perch" >/dev/null && WAS_RUNNING=1
+pgrep -f '^/Applications/Perch\.app/Contents/MacOS/Perch$' >/dev/null && WAS_RUNNING=1
 BACKUP="$WORK/prefs-backup.plist"
 
 reopen() {
@@ -106,7 +122,7 @@ trap 'exit 130' INT TERM HUP
 echo "==> Quitting your Perch for the check"
 osascript -e 'tell application id "com.nishant.perch" to quit' >/dev/null 2>&1
 sleep 2
-pkill -f "/Applications/Perch.app/Contents/MacOS/Perch" 2>/dev/null
+pkill -f '^/Applications/Perch\.app/Contents/MacOS/Perch$' 2>/dev/null
 sleep 1
 
 # `defaults export` exits 0 even when it writes nothing, so the backup must lint as a plist and
@@ -116,11 +132,14 @@ defaults export "$DOMAIN" "$BACKUP" >/dev/null 2>&1
 backup_ok || { echo "Couldn't back up settings; nothing was changed"; exit 2; }
 
 restore() {
-  pkill -f "Perch-Energy.app/Contents/MacOS/Perch" 2>/dev/null
+  # Only the probe itself: its own pid, or (pid unknown) the bare binary, never a hook client
+  # (`... Perch --agent-hook`), which may belong to one of your real Claude sessions.
+  if [ -n "${PID:-}" ]; then kill "$PID" 2>/dev/null
+  else pkill -f 'Perch-Energy\.app/Contents/MacOS/Perch$' 2>/dev/null; fi
   sleep 1
   rm -rf "$HOME/Library/Application Support/Perch/Logs-probe"   # the probe keeps its own log folder
   # Exact restore: wipe the domain first (the probe has quit), so keys the check added that did
-  # not exist before (agentsResultNotices, featuresImportant, screenTimeStyle, focusUsesDoNotDisturb, clipboardLimit) do not stay behind. Only ever delete when the backup still
+  # not exist before (agentsResultNotices, featuresImportant, screenTimeStyle, focusUsesDoNotDisturb, clipboardLimit, agentsApproveFromNotch) do not stay behind. Only ever delete when the backup still
   # lints; otherwise touch nothing.
   if backup_ok; then
     defaults delete "$DOMAIN" 2>/dev/null
@@ -153,14 +172,20 @@ fi
 # the layout (or a starter pack) already has a Screen Time tile; otherwise add one by hand.
 defaults write "$DOMAIN" screenTimeStyle -string detailed
 
+# The approval card shows only with approve-from-notch on; restored by the trap's `defaults import`.
+defaults write "$DOMAIN" agentsApproveFromNotch -bool true
+
 open -n "$PROBE_APP"
 for _ in $(seq 20); do
-  PID="$(pgrep -f "Perch-Energy.app/Contents/MacOS/Perch" | head -1)"
+  PID="$(pgrep -f 'Perch-Energy\.app/Contents/MacOS/Perch$' | head -1)"
   [ -n "$PID" ] && break
   sleep 0.5
 done
 [ -n "${PID:-}" ] || { echo "The probe didn't start"; exit 2; }
 echo "==> Probe running (pid $PID); letting it settle"
+echo "!! WARNING: while the probe runs, the hooks of any real Claude sessions go to the probe, not to your"
+echo "!! Perch. Their questions and approvals can show on the probe's card and spoil the agent rows."
+echo "!! Best run with no agent sessions open. Any seen are counted in Conditions and flagged on the rows."
 sleep 20
 
 # MARK: measuring
@@ -176,17 +201,143 @@ state() {         # key from the probe's state report
   plutil -extract "$1" raw -o - "$STATE_FILE" 2>/dev/null
 }
 
+# Conditions the run happened under, so a report (AC-1, AC-12) can state them. Everything here is
+# read-only: it never touches what's playing.
+COND="$WORK/conditions.txt"
+: >"$COND"
+cond() { echo "$*" >>"$COND"; echo "    $*"; }
+audio_held() {     # yes/no: does any process hold an audio power assertion (something is playing)?
+  pmset -g assertions 2>/dev/null | grep -qi 'com.apple.audio' && echo yes || echo no
+}
+heavy_processes() {   # the 5 busiest other processes right now: "name cpu%", from top's second sample
+  top -l 2 -n 8 -o cpu -stats pid,command,cpu 2>/dev/null | awk -v me="$PID" '
+    /^PID/ { n++; next }
+    n == 2 && NF >= 3 && $1 ~ /^[0-9]+$/ && $1 != me && $2 != "top" && c < 5 { cpu = $NF; $1 = ""; $NF = ""; sub(/^ +/, ""); sub(/ +$/, ""); printf "%s%s %s%%", (c++ ? "; " : ""), $0, cpu }
+    END { print "" }'
+}
+REAL_AGENTS=0
+real_agents() {    # agent sessions the probe sees now (working + waiting); call only when the script's own sessions have ended
+  local w g; w="$(state working)"; g="$(state waiting)"
+  echo $(( ${w:-0} + ${g:-0} ))
+}
+conditions() {     # conditions start|end
+  local when="$1"
+  if [ "$when" = start ]; then
+    cond "Date: $(date '+%Y-%m-%d %H:%M:%S %Z')"
+    cond "Window: ${SECONDS_PER_STATE} s per state (plus ${SETTLE} s settle), limits: agent rows ${AGENT_LIMIT}%, others ${LIMIT}%"
+    cond "Mode: $([ -n "$AGENTS_ONLY" ] && echo agents-only || { [ -n "$PACKS" ] && echo "packs ($PACKS)" || echo full; })"
+    cond "Displays: $(system_profiler SPDisplaysDataType 2>/dev/null | grep -E 'Resolution:|Main Display' | sed 's/^ *//' | paste -sd ' ' - | cut -c1-200)"
+    cond "Agent settings: show finished=$(defaults read "$DOMAIN" agentsShowDone 2>/dev/null || echo default-on), wing=$(defaults read "$DOMAIN" agentsWing 2>/dev/null || echo default)"
+  fi
+  local real; real="$(real_agents)"
+  [ "${real:-0}" -gt "${REAL_AGENTS:-0}" ] && REAL_AGENTS="$real"
+  cond "Real agent sessions active at $when (working + waiting, before the script's own): ${real:-?}$([ "${real:-0}" -gt 0 ] && echo ' -- agent rows may be spoiled')"
+  cond "Idle seconds at $when: $(idle_seconds)"
+  cond "Audio assertion held at $when: $(audio_held); probe media playing: $(state playing)"
+  cond "Busiest other processes at $when: $(heavy_processes)"
+}
+
+# Hooks for the agent card rows. The hook client runs with launchd as its parent (double subshell),
+# not your terminal: otherwise Perch would treat Terminal as the agent's host and hold the card back
+# while Terminal is in front. It stays connected, waiting for an answer, until it is killed.
+hook_event() {     # hook_event <payload file>
+  # exec makes the recorded pid the hook client's own pid.
+  ( ( sleep 0.5; exec "$PROBE_APP/Contents/MacOS/Perch" --agent-hook claude <"$1" >/dev/null 2>&1 ) & echo $! >>"$WORK/hook.pids" )
+}
+kill_hooks() {     # releases a waiting request, which closes its card; kills only the hooks this script started
+  local p
+  if [ -s "$WORK/hook.pids" ]; then
+    while read -r p; do [ -n "$p" ] && kill "$p" 2>/dev/null; done <"$WORK/hook.pids"
+  fi
+  : >"$WORK/hook.pids"
+  sleep 1
+}
+pointer_over_island() {   # prints 1 / 0 for the pointer in the top-centre island area of the menu-bar screen; empty if unreadable
+  osascript -l JavaScript -e 'ObjC.import("AppKit"); var p = $.NSEvent.mouseLocation; var f = $.NSScreen.screens.objectAtIndex(0).frame; (p.y >= f.origin.y + f.size.height - 320 && Math.abs(p.x - (f.origin.x + f.size.width / 2)) <= 320) ? "1" : "0"' 2>/dev/null
+}
+cat >"$WORK/question.json" <<'JSON'
+{"hook_event_name":"PermissionRequest","session_id":"energy-question","cwd":"/tmp/energy-check","tool_name":"AskUserQuestion","tool_use_id":"energy-q1","tool_input":{"questions":[{"header":"Branch","question":"Which branch should I use?"}]}}
+JSON
+cat >"$WORK/approval.json" <<'JSON'
+{"hook_event_name":"PermissionRequest","session_id":"energy-approve","cwd":"/tmp/energy-check","tool_name":"Bash","tool_use_id":"energy-a1","tool_input":{"command":"echo energy"}}
+JSON
+
+conditions_real_sample() { local r; r="$(real_agents)"; [ "${r:-0}" -gt "${REAL_AGENTS:-0}" ] && REAL_AGENTS="$r"; }
+
+# The agent rows, in this order: working x5, waiting, folded dot, finished, question card, approval card.
+agent_rows() {
+  local wing
+  for wing in bird words trail timer nothing; do
+    post "wing:$wing"
+    post "agent:UserPromptSubmit:energy-$wing"
+    post "agent:PostToolUse:energy-$wing:Grep|energy"
+    measure "Agent working, wing: $wing"
+    post "agent:Stop:energy-$wing"; post "agent:SessionEnd:energy-$wing"
+  done
+
+  post "agent:UserPromptSubmit:energy-wait"
+  post "agent:Notification:energy-wait"
+  local wait_at; wait_at="$(date +%s)"
+  measure "Agent waiting for you"
+
+  # Folded dot: the card folds 60 s after the wait; start at least 64 s after it, pointer away.
+  local now; now="$(date +%s)"
+  [ $(( wait_at + 64 )) -gt "$now" ] && sleep $(( wait_at + 64 - now ))
+  local over; over="$(pointer_over_island)"
+  if [ "$over" = "1" ]; then
+    not_measured "Agent waiting, folded dot" "pointer is over the island, so it can't fold"
+  elif [ -z "$over" ]; then
+    not_measured "Agent waiting, folded dot" "pointer position couldn't be read"
+  elif [ "$(state waiting)" != "1" ]; then
+    not_measured "Agent waiting, folded dot" "no agent is waiting"
+  else
+    measure "Agent waiting, folded dot"
+  fi
+  post "agent:Stop:energy-wait"
+  measure "Agent finished, not yet seen"
+  post "agent:SessionEnd:energy-wait"
+  conditions_real_sample
+
+  post "agent:UserPromptSubmit:energy-question"
+  hook_event "$WORK/question.json"
+  sleep 2
+  if [ "$(state waiting)" = "1" ]; then
+    measure "Agent question card"
+  else
+    not_measured "Agent question card" "hook didn't arrive"
+  fi
+  kill_hooks
+  post "agent:SessionEnd:energy-question"
+  conditions_real_sample
+
+  post "agent:UserPromptSubmit:energy-approve"
+  hook_event "$WORK/approval.json"
+  sleep 2
+  if [ "$(state waiting)" = "1" ]; then
+    measure "Agent approval card"
+  else
+    not_measured "Agent approval card" "hook didn't arrive"
+  fi
+  kill_hooks
+  post "agent:SessionEnd:energy-approve"
+}
+
 RESULTS="$WORK/results.tsv"
 : >"$RESULTS"
 idle_seconds() {   # seconds since the last key press or pointer move
   ioreg -c IOHIDSystem | awk '/HIDIdleTime/ { print int($NF / 1000000000); exit }'
 }
+limit_for() {      # the limit a row is judged against: a row's own ROW_LIMIT if set, else
+  # "Agent ..." rows use --agent-limit, else the general limit
+  if [ -n "${ROW_LIMIT:-}" ]; then echo "$ROW_LIMIT"; return; fi
+  case "$1" in "Agent "*) echo "$AGENT_LIMIT" ;; *) echo "$LIMIT" ;; esac
+}
 not_measured() {   # not_measured "label" "reason": a state that could not be measured
-  printf "%s\t%s\t%s\t%s\n" "$1" "-" "NOT MEASURED" "$2" >>"$RESULTS"
+  printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$1" "-" "NOT MEASURED" "$2" "-" "$(limit_for "$1")" >>"$RESULTS"
   printf "    %-38s %6s   %-12s %s\n" "$1" "-" "NOT MEASURED" "$2"
 }
 measure() {        # measure "label" [page index to keep open]
-  local label="$1" keep="${2:-}" limit="${ROW_LIMIT:-$LIMIT}"
+  local label="$1" keep="${2:-}"
   sleep "$SETTLE"
   kill -0 "$PID" 2>/dev/null || { echo "The probe quit during: $label"; exit 2; }
   local a b pct note="" playing="" reopened=0 fronts="" chunk=5 left="$SECONDS_PER_STATE"
@@ -214,18 +365,24 @@ measure() {        # measure "label" [page index to keep open]
   [ -n "$busy" ] && note="${note:+$note, }Mac in use"
   echo "$fronts" | grep -q -E "claudefordesktop|com.openai.chat" && note="${note:+$note, }chat app in front"
   [ "$reopened" -gt 0 ] && note="${note:+$note, }reopened ${reopened}x"
-  local verdict="ok"
-  [ "$(echo "$pct > $limit" | bc)" = 1 ] && verdict="OVER"
-  printf "%s\t%s\t%s\t%s\t%s\n" "$label" "$pct" "$verdict" "$note" "$wakes" >>"$RESULTS"
-  printf "    %-38s %6s%%  %-4s %6s wake/s  %s\n" "$label" "$pct" "$verdict" "$wakes" "$note"
+  case "$label" in "Agent waiting"*|"Agent finished"*|"Agent question"*|"Agent approval"*)
+    [ "${REAL_AGENTS:-0}" -gt 0 ] && note="${note:+$note, }real agent active (${REAL_AGENTS})" ;; esac
+  local verdict="ok" lim
+  lim="$(limit_for "$label")"
+  [ "$(echo "$pct > $lim" | bc)" = 1 ] && verdict="OVER"
+  printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$label" "$pct" "$verdict" "$note" "$wakes" "$lim" >>"$RESULTS"
+  printf "    %-38s %6s%%  %-4s %6s wake/s  (limit %s%%)  %s\n" "$label" "$pct" "$verdict" "$wakes" "$lim" "$note"
 }
 
-echo "==> Measuring ${SECONDS_PER_STATE}s per state, limit ${LIMIT}%"
+echo "==> Measuring ${SECONDS_PER_STATE}s per state, limit ${LIMIT}% (agent rows ${AGENT_LIMIT}%)"
+echo "==> Conditions"
+conditions start
 
 if [ -z "$PACKS" ]; then
 post close
 measure "Resting, nothing happening"
 
+if [ -z "$AGENTS_ONLY" ]; then
 # Add-ons: every one on, nothing pressed. They only run with Accessibility allowed for the probe.
 post "addon:all:on"
 sleep 1
@@ -241,21 +398,9 @@ else
   measure "Every add-on on, resting"
 fi
 post "addon:all:off"
+fi
 
-for wing in bird words trail timer nothing; do
-  post "wing:$wing"
-  post "agent:UserPromptSubmit:energy-$wing"
-  post "agent:PostToolUse:energy-$wing:Grep|energy"
-  measure "Agent working, wing: $wing"
-  post "agent:Stop:energy-$wing"; post "agent:SessionEnd:energy-$wing"
-done
-
-post "agent:UserPromptSubmit:energy-wait"
-post "agent:Notification:energy-wait"
-measure "Agent waiting for you"
-post "agent:Stop:energy-wait"
-measure "Agent finished, not yet seen"
-post "agent:SessionEnd:energy-wait"
+agent_rows
 
 # MARK: W-13 Agent results on the island (AC-13): a success, a failed and a needs-decision result
 # card, each measured while it is showing, judged with the agent limit of 0.8%. A pending decision
@@ -272,6 +417,8 @@ for kind in success failed needs-decision; do
   post "notice:clear"
 done
 ROW_LIMIT=""
+
+if [ -z "$AGENTS_ONLY" ]; then
 
 # MARK: W-6 Better widgets (Focus, Meeting mode, Clipboard, Today timeline): each at rest, all on, all off.
 # Uses the probe's widget hooks. Never runs real Do Not Disturb Shortcuts (option forced off above);
@@ -372,6 +519,7 @@ else
 fi
 
 measure "Resting again"
+fi
 else
   # Starter packs: separate from the widget states above. Each pack is applied as a new user
   # has it (every feature switch on), then resting and every page are measured.
@@ -412,6 +560,18 @@ OVER="$(awk -F'\t' '$3 == "OVER"' "$RESULTS" | wc -l | tr -d ' ')"
 MISSING="$(awk -F'\t' '$3 == "NOT MEASURED"' "$RESULTS" | wc -l | tr -d ' ')"
 MAX="$(awk -F'\t' '$3 != "NOT MEASURED" && $2 != "-"' "$RESULTS" | sort -t$'\t' -k2 -n -r | head -1 | cut -f1,2 | tr '\t' ' ')"
 cp "$RESULTS" "${TMPDIR%/}/perch-energy/last-results.tsv"
+echo "==> Conditions at the end"
+conditions end
+cp "$COND" "${TMPDIR%/}/perch-energy/last-conditions.txt"
+echo
+echo "Conditions (whole run, for the report):"
+sed 's/^/  /' "$COND"
+if grep -q "Audio assertion held at [a-z]*: yes\|probe media playing: true" "$COND"; then
+  echo "Note: audio was playing at the start or end; this is not an idle, silent run."
+fi
+if awk -F': ' '/^Idle seconds at/ { if ($2 + 0 < 60) bad = 1 } END { exit !bad }' "$COND"; then
+  echo "Note: the Mac had been in use within the last minute at the start or end; this is not an idle run."
+fi
 echo
 echo "Highest: ${MAX}%"
 if grep -q "media playing" "$RESULTS"; then
@@ -420,13 +580,14 @@ fi
 if grep -q "Mac in use" "$RESULTS"; then
   echo "Note: the Mac was in use for some states; pointer moves near the notch cost CPU too. For a release check, start it and step away."
 fi
-echo "Results: ${TMPDIR%/}/perch-energy/last-results.tsv"
+echo "Results: ${TMPDIR%/}/perch-energy/last-results.tsv (columns: state, CPU %, verdict, notes, wake/s, limit)"
+echo "Conditions: ${TMPDIR%/}/perch-energy/last-conditions.txt"
 if [ "$OVER" -gt 0 ]; then
-  echo "FAIL: $OVER state(s) over ${LIMIT}%"
+  echo "FAIL: $OVER state(s) over their limit (agent rows ${AGENT_LIMIT}%, others ${LIMIT}%)"
   exit 1
 fi
 if [ "$MISSING" -gt 0 ]; then
   echo "INCOMPLETE: $MISSING state(s) NOT MEASURED (see above); this is not a pass"
   exit 3
 fi
-echo "PASS: every state at or under ${LIMIT}%"
+echo "PASS: agent states at or under ${AGENT_LIMIT}%, others at or under ${LIMIT}%"

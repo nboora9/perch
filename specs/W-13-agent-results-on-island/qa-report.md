@@ -63,3 +63,29 @@ All offline-checkable ACs pass, in the combined build too (see above). One scrip
 
 ## Known gaps
 - An unrelated script that runs in the same folder and the same app as a Claude Code turn can join that turn and hide its plain "finished" card. Joining is by folder and app only; an exact session id would remove this. The spec allows it, so it is accepted for now.
+
+## Live check (T-174, REQ-16)
+
+Claude Code 2.1.348, terminal CLI (haiku), test config dir with the kit hooks merged in (backup restored afterwards). Log: /private/tmp/claude-501/s/694256421171/scratchpad/live174/log.jsonl. Installed Perch 4890084 was not touched.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Turn A (message) | pass | UserPromptSubmit then Stop; Stop had `last_assistant_message` len 30, not empty |
+| Turn B (tools only, `ls`) | pass | PreToolUse, PostToolUse, Stop with `last_assistant_message` len 78 |
+| Long answer | pass | Stop `last_assistant_message` len 4645 (about 700 words), not truncated at that size |
+| Extra event seen | note | `SubagentStop` fires after each Stop in this CLI |
+| env-probe.sh (no PERCH_LIVE_BIN) | pass, with caveat | pwd is the live dir; `CLAUDE_CODE_SESSION_ID` equals the hook session id; ancestors include `claude`. Caveat: the probe env also showed `CLAUDE_CODE_ENTRYPOINT=claude-vscode`, inherited from the harness that launched the CLI, so it does not show what a clean terminal sets. |
+| AC-14 `perch-hook notify` timing | pass | needs-decision and failed both ran via the agent's Bash tool: real 0.014 s, exit 0 (expect-captured output; user 0.007 s, sys 0.004 s). Printed nothing beyond the timing wrapper. |
+| Yellow/red cards on the island, joined to session (REQ-6) | not verified | `screencapture -R` returned "could not create image from rect" (no screen-recording permission for this shell), so the island could not be seen. The commands did run while the CLI was the foreground app. |
+| Decision card folds after about 1 min | not verified | same reason |
+| "Check your terminal" / Open label (REQ-4) | not verified | same reason |
+| REQ-9 hold-back while terminal frontmost | not verified | same reason |
+| Codex | gap | `codex` not installed |
+| VS Code | gap | not launched, to avoid the user's open VS Code |
+
+Needs a human: run the two notify commands from a terminal Claude session, with Perch visible, and look at the island.
+
+### Live check: user hands-on (2026-12-26)
+- A needs-decision notice sent from a Claude Code session Perch follows (the lead's VS Code session) showed a yellow card labelled Claude Code: joined to the session (REQ-6, AC-6). It was held back while VS Code was in front and appeared once the user switched away (REQ-9).
+- An earlier card labelled "Script" came from a notice not sent inside a followed session. That is the expected fallback (REQ-7).
+- Gap: Codex is not installed.

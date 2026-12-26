@@ -1,0 +1,213 @@
+import Testing
+import AppKit
+import SwiftUI
+import QuartzCore
+import ObjectiveC
+@testable import Perch
+
+// QA-only (W-11). Offscreen renders, no window is shown. Uses only API that exists on 4890084 too,
+// so the same file runs on the old and the fixed build and the PNGs can be compared pixel by pixel.
+
+@MainActor
+private func qaOut() -> URL {
+    let p = ProcessInfo.processInfo.environment["QA_OUT"] ?? "/private/tmp/claude-501/s/694256421171/scratchpad/qa-out/fixed"
+    let u = URL(fileURLWithPath: p); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); return u
+}
+
+@MainActor
+private func render<V: View>(_ v: V, size: CGSize, dark: Bool, scale: CGFloat = 2, name: String, settle: TimeInterval = 0.25) -> NSBitmapImageRep {
+    let bg: NSColor = dark ? .black : .white
+    let root = v.environment(\.colorScheme, dark ? .dark : .light)
+        .environmentObject(IslandState()).environmentObject(Preferences.shared)
+        .frame(width: size.width, height: size.height).background(Color(nsColor: bg))
+    let host = NSHostingView(rootView: root)
+    host.frame = CGRect(origin: .zero, size: size)
+    let win = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    win.contentView = host
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(settle))
+    host.layoutSubtreeIfNeeded()
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = size
+    host.cacheDisplay(in: host.bounds, to: rep)
+    save(rep, name)
+    return rep
+}
+@MainActor private func save(_ rep: NSBitmapImageRep, _ name: String) {
+    try? rep.representation(using: .png, properties: [:])?.write(to: qaOut().appendingPathComponent(name + ".png"))
+}
+private func inkBounds(_ rep: NSBitmapImageRep, bg: UInt8) -> (minX: Int, maxX: Int, count: Int)? {
+    var lo = Int.max, hi = -1, n = 0
+    for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
+        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+        if abs(Int(c.redComponent * 255) - Int(bg)) > 24 || abs(Int(c.greenComponent * 255) - Int(bg)) > 24 { lo = min(lo, x); hi = max(hi, x); n += 1 }
+    } }
+    return hi < 0 ? nil : (lo, hi, n)
+}
+private func findSpinner(_ v: NSView) -> SpinnerNSView? {
+    if let s = v as? SpinnerNSView { return s }
+    for c in v.subviews { if let s = findSpinner(c) { return s } }
+    return nil
+}
+@MainActor private func mkSession(state: AgentSession.State = .working, since: Date = Date(), steps: Int = 3, stepAgo: TimeInterval = 1, turnAgo: TimeInterval = 90) -> AgentSession {
+    var s = AgentSession(id: "claude:qa", tool: .claudeCode, project: "Perch", state: state, since: since)
+    s.step = "Bash"; s.stepDetail = "swift test"; s.steps = steps; s.stepAt = Date().addingTimeInterval(-stepAgo)
+    s.turnStarted = Date().addingTimeInterval(-turnAgo); s.trail = ["Read", "Grep", "Edit", "Bash"]
+    return s
+}
+
+@Suite("W11 QA renders", .serialized)
+@MainActor
+struct W11QARenderTests {
+    // Ring: still spins (animation present, 1.1 s, endless), and looks right at several phases.
+    @Test func ringFrames() throws {
+        for dark in [true, false] {
+            let host = NSHostingView(rootView: AgentSpinner().environment(\.colorScheme, dark ? .dark : .light).frame(width: 20, height: 20))
+            host.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+            let win = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            win.contentView = host; host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.2)); host.layoutSubtreeIfNeeded()
+            let sp = try #require(findSpinner(host))
+            let arc = try #require(sp.layer?.sublayers?.last)
+            let a = try #require(arc.animation(forKey: "spin") as? CABasicAnimation)
+            let range = a.preferredFrameRateRange
+            print("QA ring dark=\(dark) dur=\(a.duration) repeat=\(a.repeatCount) from=\(String(describing: a.fromValue)) to=\(String(describing: a.toValue)) fps=\(range.minimum)-\(range.maximum) pref=\(range.preferred)")
+            #expect(a.duration == 1.1 && a.repeatCount == .infinity)
+            #expect(a.toValue as? Double == -2 * Double.pi)
+            arc.removeAnimation(forKey: "spin")
+            for (i, p) in [0.0, 0.25, 0.5, 0.75].enumerated() {
+                arc.transform = CATransform3DMakeRotation(CGFloat(-2 * Double.pi * p), 0, 0, 1)
+                let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 160, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                rep.size = CGSize(width: 20, height: 20)
+                // white/black behind
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                (dark ? NSColor.black : NSColor.white).setFill(); NSRect(x: 0, y: 0, width: 20, height: 20).fill()
+                NSGraphicsContext.restoreGraphicsState()
+                host.cacheDisplay(in: host.bounds, to: rep)
+                save(rep, "ring-\(dark ? "dark" : "light")-phase\(i)")
+            }
+        }
+    }
+
+    // Reduce Motion: with the system flag on, no spin animation is added.
+    @Test func ringReduceMotion() throws {
+        let sel = NSSelectorFromString("accessibilityDisplayShouldReduceMotion")
+        let m = try #require(class_getInstanceMethod(NSWorkspace.self, sel))
+        let orig = method_getImplementation(m)
+        let blk: @convention(block) (AnyObject) -> Bool = { _ in true }
+        method_setImplementation(m, imp_implementationWithBlock(blk))
+        defer { method_setImplementation(m, orig) }
+        #expect(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == true)
+        let host = NSHostingView(rootView: AgentSpinner().frame(width: 20, height: 20))
+        host.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+        let win = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        win.contentView = host; host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.3)); host.layoutSubtreeIfNeeded()
+        let sp = try #require(findSpinner(host))
+        let arc = try #require(sp.layer?.sublayers?.last)
+        #expect(arc.animation(forKey: "spin") == nil, "ring must be still with Reduce Motion")
+        #expect(arc.animationKeys() == nil || arc.animationKeys()!.isEmpty)
+        // and a full island with a bird: no animations on any layer of the compact view
+        let c = AgentCenter()
+        c.inject(tool: .claudeCode, payload: ["hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": "/x/Perch", "prompt_id": "p"])
+        c.inject(tool: .claudeCode, payload: ["hook_event_name": "PreToolUse", "session_id": "s1", "cwd": "/x/Perch", "tool_name": "Bash", "tool_input": ["command": "ls"], "tool_use_id": "t1"])
+        let h2 = NSHostingView(rootView: AgentCompactView(agents: c).environmentObject(IslandState()).environmentObject(Preferences.shared).frame(width: 400, height: 32))
+        h2.frame = CGRect(x: 0, y: 0, width: 400, height: 32)
+        let w2 = NSWindow(contentRect: h2.frame, styleMask: .borderless, backing: .buffered, defer: false); w2.contentView = h2
+        h2.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        var animated = 0
+        func walk(_ l: CALayer) { if let k = l.animationKeys(), !k.isEmpty { animated += 1; print("QA animated layer keys \(k)") }; l.sublayers?.forEach(walk) }
+        if let l = h2.layer { walk(l) }
+        print("QA reduce-motion animated layers in compact view: \(animated)")
+        #expect(animated == 0)
+    }
+
+    // Each wing style, light and dark, working agent.
+    @Test func wings() throws {
+        let c = AgentCenter()
+        c.inject(tool: .claudeCode, payload: ["hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": "/x/Perch", "prompt_id": "p"])
+        c.inject(tool: .claudeCode, payload: ["hook_event_name": "PreToolUse", "session_id": "s1", "cwd": "/x/Perch", "tool_name": "Bash", "tool_input": ["command": "swift test"], "tool_use_id": "t1"])
+        #expect(c.working == 1)
+        let prefs = Preferences.shared
+        let keep = prefs.agentsWing
+        defer { prefs.agentsWing = keep }
+        for w in AgentWingStyle.allCases { for dark in [true, false] {
+            prefs.agentsWing = w
+            _ = render(AgentCompactView(agents: c), size: CGSize(width: 420, height: 32), dark: dark, scale: 3, name: "wing-\(w.rawValue)-\(dark ? "dark" : "light")")
+        } }
+    }
+
+    // Bird before and after 12 s without a step.
+    @Test func bird() throws {
+        for dark in [true, false] {
+            for (label, ago) in [("5s", 5.0), ("11s", 11.0), ("13s", 13.0), ("40s", 40.0)] {
+                _ = render(AgentBird(session: mkSession(stepAgo: ago)), size: CGSize(width: 60, height: 40), dark: dark, scale: 6, name: "bird-\(label)-\(dark ? "dark" : "light")")
+            }
+        }
+    }
+
+    // Cards: waiting clock at many ages; done card static.
+    @Test func cards() throws {
+        let c = AgentCenter()
+        var widths: [(Int, Int, Int)] = []
+        for dark in [true, false] {
+            for age in [1, 5, 9, 10, 11, 30, 59, 60, 61, 125, 600] {
+                let s = mkSession(state: .waiting, since: Date().addingTimeInterval(-Double(age)))
+                let rep = render(AgentCardView(card: AgentCard(kind: .question, session: s), onClose: {}, agents: c), size: CGSize(width: 420, height: 130), dark: dark, scale: 2, name: "card-wait-\(age)s-\(dark ? "dark" : "light")")
+                if dark, let b = inkBounds(rep, bg: 0) { widths.append((age, b.minX, b.maxX)) }
+            }
+            var d = mkSession(state: .done, since: Date()); d.turnAgoFix()
+            _ = render(AgentCardView(card: AgentCard(kind: .done, session: d), onClose: {}, agents: c), size: CGSize(width: 420, height: 130), dark: dark, scale: 2, name: "card-done-\(dark ? "dark" : "light")")
+            let ap = mkSession(state: .waiting, since: Date().addingTimeInterval(-20))
+            _ = render(AgentCardView(card: AgentCard(kind: .approval, session: ap, action: "Bash"), onClose: {}, agents: c), size: CGSize(width: 420, height: 150), dark: dark, scale: 2, name: "card-approval-\(dark ? "dark" : "light")")
+        }
+        print("QA card ink bounds (age, minX, maxX): \(widths)")
+    }
+
+    // The clock really ticks on its own: render twice 2.2 s apart in the same live view.
+    @Test func clockTicksLive() throws {
+        let c = AgentCenter()
+        let s = mkSession(state: .waiting, since: Date().addingTimeInterval(-5.2))
+        let root = AgentCardView(card: AgentCard(kind: .question, session: s), onClose: {}, agents: c)
+            .environmentObject(IslandState()).environmentObject(Preferences.shared).environment(\.colorScheme, .dark)
+            .frame(width: 420, height: 130).background(Color.black)
+        let host = NSHostingView(rootView: root); host.frame = CGRect(x: 0, y: 0, width: 420, height: 130)
+        let win = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false); win.contentView = host
+        func snap(_ n: String) -> NSBitmapImageRep {
+            host.layoutSubtreeIfNeeded()
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 840, pixelsHigh: 260, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep.size = CGSize(width: 420, height: 130); host.cacheDisplay(in: host.bounds, to: rep); save(rep, "live-" + n); return rep
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3)); let a = snap("t0")
+        RunLoop.main.run(until: Date().addingTimeInterval(1.1)); let b = snap("t1")
+        RunLoop.main.run(until: Date().addingTimeInterval(1.1)); let c2 = snap("t2")
+        func diff(_ x: NSBitmapImageRep, _ y: NSBitmapImageRep) -> (n: Int, minX: Int, maxX: Int, minY: Int, maxY: Int) {
+            var n = 0, lx = Int.max, hx = -1, ly = Int.max, hy = -1
+            for yy in 0..<x.pixelsHigh { for xx in 0..<x.pixelsWide where x.colorAt(x: xx, y: yy) != y.colorAt(x: xx, y: yy) { n += 1; lx = min(lx, xx); hx = max(hx, xx); ly = min(ly, yy); hy = max(hy, yy) } }
+            return (n, lx, hx, ly, hy)
+        }
+        print("QA live tick diff t0->t1 \(diff(a, b)); t1->t2 \(diff(b, c2))")
+    }
+
+    // Turn timer wing, live ticks.
+    @Test func timerTicksLive() throws {
+        let s = mkSession(turnAgo: 59.4)
+        let root = AgentTurnTimer(session: s).environment(\.colorScheme, .dark).frame(width: 120, height: 32).background(Color.black)
+        let host = NSHostingView(rootView: root); host.frame = CGRect(x: 0, y: 0, width: 120, height: 32)
+        let win = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false); win.contentView = host
+        var reps: [NSBitmapImageRep] = []
+        for i in 0..<4 {
+            RunLoop.main.run(until: Date().addingTimeInterval(i == 0 ? 0.2 : 0.9)); host.layoutSubtreeIfNeeded()
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 128, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            rep.size = CGSize(width: 120, height: 32); host.cacheDisplay(in: host.bounds, to: rep); save(rep, "timer-live-\(i)"); reps.append(rep)
+        }
+        var changed = 0
+        for i in 1..<4 { var d = 0; for y in 0..<128 { for x in 0..<480 where reps[i].colorAt(x: x, y: y) != reps[i-1].colorAt(x: x, y: y) { d += 1 } }; print("QA timer frame \(i-1)->\(i) differing px \(d)"); if d > 0 { changed += 1 } }
+        print("QA timer frames that changed: \(changed)/3")
+    }
+}
+
+extension AgentSession { fileprivate mutating func turnAgoFix() { state = .done; turnStarted = since.addingTimeInterval(-132) } }

@@ -112,6 +112,9 @@ final class SpinnerNSView: NSView {
         spin()
     }
 
+    /// Frames a second the ring is drawn at.
+    static let spinFrameRate: Float = 30
+
     private func spin() {
         guard window != nil, arc.animation(forKey: "spin") == nil,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -120,6 +123,9 @@ final class SpinnerNSView: NSView {
         a.toValue = -2 * Double.pi
         a.duration = 1.1
         a.repeatCount = .infinity
+        // A 14 pt ring reads the same at 30 frames a second; this keeps the window server from
+        // drawing it at 60 or 120 (the main cost of a working agent at rest).
+        a.preferredFrameRateRange = CAFrameRateRange(minimum: Self.spinFrameRate, maximum: Self.spinFrameRate, preferred: Self.spinFrameRate)
         a.isRemovedOnCompletion = false
         arc.add(a, forKey: "spin")
     }
@@ -355,12 +361,8 @@ struct AgentCardView: View {
                     .foregroundStyle(Color(hex: session.tool.tintHex))
                     .lineLimit(1)
                 Spacer(minLength: state.notchSize.width + 12)
-                // Counts up while it waits.
-                TimelineView(AgentElapsedSchedule(since: session.since)) { _ in
-                    Text(elapsed).font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.primary.opacity(0.55))
-                        .lineLimit(1)
-                }
+                // Counts up while it waits. A finished card's text never changes, so it has no clock.
+                clock
             }
             .frame(height: max(state.notchSize.height, 32))
 
@@ -486,13 +488,37 @@ struct AgentCardView: View {
         return "\(action): \(detail)"
     }
 
-    private var elapsed: String {
-        switch card.kind {
-        case .approval, .question: return "waiting \(agentDuration(Date().timeIntervalSince(session.since)))"
+    /// The clock text: "waiting 5 s" on a wait, "took 2 min" on a finished card.
+    static func clockText(kind: AgentCard.Kind, since: Date, turnStarted: Date?, now: Date) -> String {
+        switch kind {
+        case .approval, .question: return "waiting \(agentDuration(now.timeIntervalSince(since)))"
         default:
-            guard let start = session.turnStarted else { return "" }
-            return "took \(agentDuration(session.since.timeIntervalSince(start)))"
+            guard let start = turnStarted else { return "" }
+            return "took \(agentDuration(since.timeIntervalSince(start)))"
         }
+    }
+
+    /// Everything the tick needs is read once here, so a tick only formats text: no ledger
+    /// lookup, no reading of `self` inside the timeline.
+    @ViewBuilder private var clock: some View {
+        let s = session
+        let kind = card.kind
+        let since = s.since
+        let turnStarted = s.turnStarted
+        if kind == .approval || kind == .question {
+            TimelineView(AgentElapsedSchedule(since: since)) { ctx in
+                clockLabel(Self.clockText(kind: kind, since: since, turnStarted: turnStarted, now: ctx.date))
+            }
+        } else {
+            clockLabel(Self.clockText(kind: kind, since: since, turnStarted: turnStarted, now: since))
+        }
+    }
+
+    private func clockLabel(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(.primary.opacity(0.55))
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private var symbol: String {
@@ -789,12 +815,21 @@ private extension String {
 struct AgentBird: View {
     let session: AgentSession
 
+    /// No step for this long and the bird shows "thinking".
+    static let thinkingAfter: TimeInterval = 12
+    static func thinkingAt(_ s: AgentSession) -> Date { (s.stepAt ?? s.since).addingTimeInterval(thinkingAfter) }
+    /// "Thinking" is judged on the timeline entry's own date, never the wall clock (an entry that fires a hair early must still flip).
+    static func isThinking(at: Date, date: Date) -> Bool { date >= at }
+    /// Redraw now and once more when "thinking" begins (nothing after it).
+    static func thinkingEntries(at: Date, now: Date) -> [Date] { at > now ? [now, at] : [at] }
+
     var body: some View {
         let kind = AgentStep.describe(session.step)
         let searching = kind.symbol == "magnifyingglass" || kind.symbol == "globe"
-        // Only to notice "thinking" (no step for a while); nothing animates on this tick.
-        TimelineView(.periodic(from: .now, by: 3)) { ctx in
-            let thinking = ctx.date.timeIntervalSince(session.stepAt ?? session.since) > 12
+        // Only to notice "thinking" (no step for a while): one entry, when it begins, instead of a tick every 3 s.
+        let at = Self.thinkingAt(session)
+        TimelineView(.explicit(Self.thinkingEntries(at: at, now: Date()))) { ctx in
+            let thinking = Self.isThinking(at: at, date: ctx.date)
             ZStack(alignment: .bottom) {
                 // The perch.
                 Capsule().fill(Color.primary.opacity(0.35)).frame(width: 22, height: 2)
@@ -858,14 +893,16 @@ struct AgentTurnTimer: View {
 
     var body: some View {
         let step = AgentStep.describe(session.step)
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            HStack(spacing: 5) {
-                Image(systemName: step.symbol)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(AgentStyle.working)
-                    .frame(width: 14)
-                    .contentTransition(.symbolEffect(.replace))
-                Text(AgentCompactView.clock(ctx.date.timeIntervalSince(session.turnStarted ?? session.since)))
+        let start = session.turnStarted ?? session.since
+        // Only the clock text is inside the tick; the icon is drawn once.
+        HStack(spacing: 5) {
+            Image(systemName: step.symbol)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(AgentStyle.working)
+                .frame(width: 14)
+                .contentTransition(.symbolEffect(.replace))
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(AgentCompactView.clock(ctx.date.timeIntervalSince(start)))
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.primary.opacity(0.8))
                     .lineLimit(1)
